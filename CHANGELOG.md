@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bumped `fastapi[standard]` to 0.165.0 (additive: configurable request body and form parsing limits; no behavioral impact, basic route usage only), `ipython` to 9.19.1 (not imported at runtime; interactive-shell convenience), `pydantic` to 2.14.4, `redis` to 8.2.0 (its client-side caching, cluster-routing and OCSP breaking changes are unused; only basic key/value and locks), `sentry-sdk` to 2.76.0 (bug fixes only; `init` usage unchanged), `ruff` to 0.17.6, `pyproject-fmt` to 2.31.2, and `pytest-env` to 1.8.7.
+
 ### Fixed
 
 - Every browser start failed with `503 browser image unavailable` once the browser image was removed from the host (for example by `docker system prune --all`), while `GET /-/capabilities/` kept reporting `{"browser": true}`. A start that finds the image missing now pulls it, and a failed pull is logged.
