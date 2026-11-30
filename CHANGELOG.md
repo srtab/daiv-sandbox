@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bumped `fastapi[standard]` to 0.165.0 (additive: configurable request body and form parsing limits; no behavioral impact, basic route usage only), `ipython` to 9.19.1 (not imported at runtime; interactive-shell convenience), `pydantic` to 2.14.4, `redis` to 8.2.0 (its client-side caching, cluster-routing and OCSP breaking changes are unused; only basic key/value and locks), `sentry-sdk` to 2.76.0 (bug fixes only; `init` usage unchanged), `ruff` to 0.17.6, `pyproject-fmt` to 2.31.2, and `pytest-env` to 1.8.7.
+- Bumped `fastapi[standard]` to 0.165.0 (additive: configurable request body and form parsing limits; no behavioral impact, basic route usage only), `ipython` to 9.19.1 (not imported at runtime; interactive-shell convenience), `pydantic` to 2.14.4, `redis` to 8.2.0 (its client-side caching, cluster-routing and OCSP breaking changes are unused; only basic key/value and locks), `ruff` to 0.17.6, `pyproject-fmt` to 2.31.3, and `pytest-env` to 1.8.8.
+- Migrated `sentry-sdk` to 3.0.2. 3.0 removed the `enable_logs`, `profiles_sample_rate` and `send_default_pii` `init()` options (passing them now raises `TypeError`); the call now uses `data_collection` instead. The `DAIV_SANDBOX_SENTRY_ENABLE_LOGS` and `DAIV_SANDBOX_SENTRY_PROFILES_SAMPLE_RATE` settings are removed (no 3.0 equivalent; the logs API works without a flag and profiling stays off unless `profile_session_sample_rate` is configured). `DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII` is kept; `False` (the default) reproduces the former `send_default_pii=False` via the `data_collection` block. **Breaking change** — remove the two dropped env vars from your deployment.
 
 ### Fixed
 

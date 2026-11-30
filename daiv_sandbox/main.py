@@ -87,6 +87,8 @@ from daiv_sandbox.sessions import (
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
+    from sentry_sdk._types import DataCollectionUserOptions
+
 logger = logging.getLogger(__name__)
 
 HEADER_API_KEY_NAME = "X-API-Key"
@@ -105,6 +107,22 @@ READ_TRUNCATION_MARKER = (
     "Continue with a larger offset or smaller limit to read the rest.]"
 )
 
+# sentry-sdk 3.0 dropped `send_default_pii`; this `data_collection` block reproduces its False
+# behavior (no user identity, request bodies, cookies, ...). Used when SENTRY_SEND_DEFAULT_PII is False.
+SENTRY_DATA_COLLECTION_OFF: DataCollectionUserOptions = {
+    "user_info": False,
+    "http_bodies": [],
+    "graphql": {"document": False, "variables": False},
+    "gen_ai": {"inputs": False, "outputs": False},
+    "mcp": {"inputs": False, "outputs": False},
+    "database_query_data": False,
+    "queues": False,
+    "stack_frame_variables": {"mode": "denylist"},
+    "http_headers": {"request": {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]}},
+    "cookies": {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]},
+    "url_query_params": {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]},
+}
+
 
 # Configure Sentry
 
@@ -112,11 +130,9 @@ if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
     sentry_sdk.init(
         dsn=str(settings.SENTRY_DSN),
         environment=settings.ENVIRONMENT,
-        enable_logs=settings.SENTRY_ENABLE_LOGS,
         traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
-        profiles_sample_rate=settings.SENTRY_PROFILES_SAMPLE_RATE,
-        send_default_pii=settings.SENTRY_SEND_DEFAULT_PII,
         release=__version__,
+        data_collection={} if settings.SENTRY_SEND_DEFAULT_PII else SENTRY_DATA_COLLECTION_OFF,
     )
 
 description = """\
