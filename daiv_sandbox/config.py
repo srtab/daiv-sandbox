@@ -28,9 +28,9 @@ class Settings(BaseSettings):
 
     # Sentry
     SENTRY_DSN: HttpUrl | None = None
-    SENTRY_ENABLE_LOGS: bool = False
     SENTRY_TRACES_SAMPLE_RATE: float = 0.0
-    SENTRY_PROFILES_SAMPLE_RATE: float = 0.0
+    # sentry-sdk 3.0 replaced `send_default_pii` with the `data_collection` option; False keeps the
+    # previous conservative default (no user IP, request bodies, cookies, ...). See `SENTRY_DATA_COLLECTION_OFF`.
     SENTRY_SEND_DEFAULT_PII: bool = False
 
     # Execution
