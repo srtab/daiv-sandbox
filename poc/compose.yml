@@ -1,0 +1,130 @@
+# Two routers and two nodes on the host Docker daemon. make -C poc ca images up; make -C poc down.
+name: poc
+
+x-secrets: &secrets ./.secrets:/run/secrets/poc:ro
+
+x-node-env: &node-env
+  POC_RUNTIME: ${POC_RUNTIME:-runsc}
+  POC_AGENT_DELIVERY: ${POC_AGENT_DELIVERY:-volume}
+  POC_FRAME_TAP_FILE: ${POC_FRAME_TAP_FILE:-}
+  POC_STATE_DIR: /var/lib/poc
+  POC_CA_CERT_FILE: /run/secrets/poc/egress-ca.crt
+  POC_CA_KEY_FILE: /run/secrets/poc/egress-ca.key
+  POC_UPSTREAM_EXTRA_CA_FILE: /run/secrets/poc/upstream-ca.crt
+  POC_DIALER_SOCKET: /run/poc-dialer/dialer.sock
+
+x-node: &node
+  image: poc-sandboxd
+  command:
+    - sh
+    - -c
+    - POC_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec sandboxd
+  group_add: ["${DOCKER_GID:-999}", "${POC_SECRETS_GID:-1000}"]
+  networks: [poc-internal]
+  healthcheck:
+    test:
+      - CMD
+      - bash
+      - -c
+      - 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf "GET /-/health/ HTTP/1.0\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "'
+    interval: 2s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+
+x-router: &router
+  image: poc-router
+  command:
+    - sh
+    - -c
+    - POC_API_KEY=$$(cat /run/secrets/poc/api-key) POC_NODE_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec router
+  environment:
+    POC_ROUTER_NODES: node-a=http://node-a:8000,node-b=http://node-b:8000
+  group_add: ["${POC_SECRETS_GID:-1000}"]
+  volumes: [*secrets]
+  networks: [poc-internal]
+  healthcheck:
+    test:
+      - CMD
+      - bash
+      - -c
+      - 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /-/health/ HTTP/1.0\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "'
+    interval: 2s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+
+x-dialer: &dialer
+  image: poc-dialer
+  networks: [default, poc-egress]
+
+services:
+  router-1:
+    <<: *router
+    ports: ["127.0.0.1:9001:9000"]
+
+  router-2:
+    <<: *router
+    ports: ["127.0.0.1:9002:9000"]
+
+  node-a:
+    <<: *node
+    environment:
+      <<: *node-env
+      POC_NODE: node-a
+    ports: ["127.0.0.1:9101:8000"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - dialer-a:/run/poc-dialer
+      - state-a:/var/lib/poc
+      - *secrets
+    depends_on: [dialer-a]
+
+  node-b:
+    <<: *node
+    environment:
+      <<: *node-env
+      POC_NODE: node-b
+    ports: ["127.0.0.1:9102:8000"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - dialer-b:/run/poc-dialer
+      - state-b:/var/lib/poc
+      - *secrets
+    depends_on: [dialer-b]
+
+  dialer-a:
+    <<: *dialer
+    volumes: [dialer-a:/run/poc-dialer]
+
+  dialer-b:
+    <<: *dialer
+    volumes: [dialer-b:/run/poc-dialer]
+
+  poc-redis:
+    image: alpine:latest
+    command: ["nc", "-lk", "-p", "6379", "-e", "cat"]
+    init: true
+    networks: [poc-internal]
+
+  poc-upstream:
+    image: poc-upstream
+    init: true
+    volumes: [*secrets]
+    networks:
+      poc-egress:
+        aliases: [upstream.poc.test]
+
+networks:
+  poc-internal:
+    name: poc-internal
+  poc-egress:
+    name: poc-egress
+
+volumes:
+  dialer-a:
+  dialer-b:
+  state-a:
+  state-b:

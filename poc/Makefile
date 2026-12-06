@@ -12,6 +12,14 @@ LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/poc/internal/node.Version=poc-$
 
 DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid ./internal/router ./cmd/router
 
+# Go module downloads in docker build need the host network (bridge DNS gives Go only IPv6 here).
+BUILD = docker build --network host
+COMPOSE = DOCKER_GID=$(shell stat -c %g $(DOCKER_SOCK)) POC_SECRETS_GID=$(shell id -g) docker compose -f compose.yml
+CTX = testinfra/context
+DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
+K ?=
+export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE
+
 .PHONY: build test lint fuzz test-docker docker-free images up down e2e ca
 
 build:
@@ -34,17 +42,26 @@ docker-free:
 		n=$$(printf "%s\n" "$$deps" | grep -c github.com/docker/docker || true); \
 		echo "docker client deps: $$n"; test "$$n" = 0'
 
-images:
-	@echo "filled in a later task"
+images: ca
+	@test -f $(DJANGO_TARBALL) || { echo "missing $(DJANGO_TARBALL): run the benchmarks once to fetch it" >&2; exit 1; }
+	install -D -m 0644 $(DJANGO_TARBALL) $(CTX)/django.tar.gz
+	install -D -m 0644 .secrets/upstream-ca.crt $(CTX)/upstream-ca.crt
+	set -e; for t in sandboxd router dialer; do \
+		$(BUILD) --build-arg VERSION=poc-$(GIT_SHA) --target $$t -t poc-$$t .; done
+	set -e; for t in upstream bench-sandbox sidecar-baseline; do \
+		$(BUILD) -f testinfra/Dockerfile --target $$t -t poc-$$t .; done
+	$(BUILD) -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
 
 up:
-	@echo "filled in a later task"
+	$(COMPOSE) up -d --wait
 
 down:
-	@echo "filled in a later task"
+	$(COMPOSE) down -v --remove-orphans
+	ids=$$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$$ids" ] || docker rm -f -v $$ids
+	vols=$$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$$vols" ] || docker volume rm $$vols
 
 e2e:
-	@echo "filled in a later task"
+	cd .. && E2E=1 uv run --all-extras pytest poc/tests/e2e --no-cov -v -k "$(K)"
 
 ca:
-	@echo "filled in a later task"
+	./scripts/gen-ca.sh
