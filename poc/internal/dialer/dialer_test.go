@@ -101,18 +101,37 @@ func TestInvalidTargets(t *testing.T) {
 	}
 }
 
-func TestRequestTooLong(t *testing.T) {
-	sock := startServer(t)
+func rawRequest(t *testing.T, sock string, n int) string {
+	t.Helper()
 	c, err := net.Dial("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.Write([]byte(strings.Repeat("a", 600) + ":80\n"))
-	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	c.Write([]byte(strings.Repeat("a", n-3) + ":80\n"))
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	got, _ := io.ReadAll(c)
-	if strings.HasPrefix(string(got), "OK") {
-		t.Fatalf("dialed: %q", got)
+	return string(got)
+}
+
+func TestRequestTooLong(t *testing.T) {
+	sock := startServer(t)
+	if got := rawRequest(t, sock, 513); got != "" {
+		t.Fatalf("513-byte line: want silent close, got %q", got)
+	}
+	if got := rawRequest(t, sock, 600); got != "" {
+		t.Fatalf("600-byte line: want silent close, got %q", got)
+	}
+	if got := rawRequest(t, sock, 512); !strings.HasPrefix(got, "ERR ") {
+		t.Fatalf("512-byte line: want ERR reply (accepted, dial fails), got %q", got)
+	}
+}
+
+func TestLongErrorStillReportsERR(t *testing.T) {
+	sock := startServer(t)
+	_, err := Dial(context.Background(), sock, strings.Repeat("a", 509)+":80")
+	if err == nil || !strings.Contains(err.Error(), "ERR") || strings.Contains(err.Error(), "too long") {
+		t.Fatalf("got %v", err)
 	}
 }
 

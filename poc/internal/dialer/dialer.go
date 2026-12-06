@@ -15,6 +15,7 @@ import (
 const (
 	maxRequestLine = 512
 	requestTimeout = 10 * time.Second
+	maxErrMessage  = 400
 )
 
 type closeWriter interface{ CloseWrite() error }
@@ -65,6 +66,9 @@ func validTarget(target string) error {
 
 func reply(c net.Conn, msg string) {
 	msg = strings.NewReplacer("\n", " ", "\r", " ").Replace(msg)
+	if len(msg) > maxErrMessage {
+		msg = msg[:maxErrMessage]
+	}
 	c.Write([]byte("ERR " + msg + "\n"))
 }
 
