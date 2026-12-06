@@ -413,6 +413,8 @@ async def test_the_reaper_removes_the_browser_with_its_sandbox(api, docker_clien
 
     sandbox = docker_client.containers.get(session_id)
     assert await _remove_guarded(sandbox, NoopSessionLockManager()) is True
+    # As in _reap_once: a sandbox without egress loses its browser to the orphan sweep, not to _remove_guarded.
+    await _reap_orphan_browsers(_ScopedClient(docker_client, session_id))
 
     assert _container_gone(docker_client, browser_id)
 
