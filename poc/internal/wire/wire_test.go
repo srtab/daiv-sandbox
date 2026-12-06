@@ -9,8 +9,11 @@ import (
 	"io"
 	"net"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/hashicorp/yamux"
 )
 
 func TestMsgRoundTrip(t *testing.T) {
@@ -196,5 +199,114 @@ func TestBothSidesOpenStreams(t *testing.T) {
 	var out string
 	if err := Call(context.Background(), srv, OpEgress, nil, &out); err != nil || out != OpEgress {
 		t.Fatalf("out=%q err=%v", out, err)
+	}
+}
+
+func sessionPair(t *testing.T) (cli, srv *yamux.Session) {
+	t.Helper()
+	a, b := net.Pipe()
+	cli, err := ClientSession(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err = ServerSession(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cli.Close()
+		srv.Close()
+	})
+	return cli, srv
+}
+
+func serve(srv *yamux.Session, handle func(st net.Conn, req Request)) {
+	go func() {
+		for {
+			st, err := srv.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer st.Close()
+				var req Request
+				if ReadMsg(st, &req) == nil {
+					handle(st, req)
+				}
+			}()
+		}
+	}()
+}
+
+func TestReplyFallsBackToInternalError(t *testing.T) {
+	cases := map[string]any{
+		"unencodable": func() {},
+		"oversized":   strings.Repeat("x", MaxMsgBytes),
+	}
+	for name, result := range cases {
+		t.Run(name, func(t *testing.T) {
+			cli, srv := sessionPair(t)
+			replyErr := make(chan error, 1)
+			serve(srv, func(st net.Conn, _ Request) { replyErr <- Reply(st, result, nil) })
+
+			err := Call(context.Background(), cli, OpPing, nil, nil)
+			var re *RemoteError
+			if !errors.As(err, &re) || re.Code != CodeInternal {
+				t.Fatalf("got %v, want RemoteError code %q", err, CodeInternal)
+			}
+			if err := <-replyErr; err == nil {
+				t.Fatal("Reply reported success for a reply it could not send")
+			}
+		})
+	}
+}
+
+func TestCallReadBody(t *testing.T) {
+	cli, srv := sessionPair(t)
+	body := bytes.Repeat([]byte("0123456789abcdef"), (MaxMsgBytes+1<<20)/16)
+	serve(srv, func(st net.Conn, req Request) {
+		if req.Op == "fail" {
+			_ = Reply(st, nil, &RemoteError{Code: "x", Message: "boom"})
+			return
+		}
+		_ = ReplyWithBody(st, map[string]int{"n": len(body)}, bytes.NewReader(body))
+	})
+	ctx := context.Background()
+
+	var out map[string]int
+	got, err := CallReadBody(ctx, cli, OpExecGet, nil, &out, int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, body) || out["n"] != len(body) {
+		t.Fatalf("body %d bytes (want %d), header %v", len(got), len(body), out)
+	}
+
+	got, err = CallReadBody(ctx, cli, OpExecGet, nil, &out, int64(len(body)-1))
+	if !errors.Is(err, ErrTooLarge) || got != nil {
+		t.Fatalf("got %d bytes, err %v; want ErrTooLarge", len(got), err)
+	}
+
+	got, err = CallReadBody(ctx, cli, "fail", nil, &out, 1)
+	var re *RemoteError
+	if !errors.As(err, &re) || re.Code != "x" || got != nil {
+		t.Fatalf("got %q, err %v", got, err)
+	}
+}
+
+type discardConn struct{ net.Conn }
+
+func (discardConn) Write(p []byte) (int, error) { return len(p), nil }
+
+func TestReplyWithBodyDoesNotCopyStringBody(t *testing.T) {
+	body := strings.Repeat("x", 8<<20)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if err := ReplyWithBody(discardConn{}, map[string]int{"n": 1}, strings.NewReader(body)); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if d := after.TotalAlloc - before.TotalAlloc; d > 1<<20 {
+		t.Fatalf("allocated %d bytes to stream an %d-byte body", d, len(body))
 	}
 }

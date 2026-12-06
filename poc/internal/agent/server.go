@@ -1,0 +1,386 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"math"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/yamux"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/wire"
+)
+
+const (
+	SocketName     = "agent.sock"
+	maxEgressConns = 256
+)
+
+type Config struct {
+	SocketDir     string
+	WorkspaceRoot string
+	EgressListen  string
+	Prune         []string
+}
+
+type Agent struct {
+	cfg   Config
+	ws    *Workspace
+	execs *Execs
+	ops   map[string]op
+
+	seedMu      sync.Mutex
+	egressSlots chan struct{}
+	ready       chan struct{}
+	egressAddr  net.Addr
+
+	mu       sync.Mutex
+	attaches []*yamux.Session
+}
+
+type handler func(args json.RawMessage, in io.Reader) (result any, out io.Reader, err error)
+
+type op struct {
+	fn        handler
+	readsBody bool
+}
+
+// New builds an agent; a nil cfg.Prune means DefaultPrune.
+func New(cfg Config) *Agent {
+	prune := cfg.Prune
+	if prune == nil {
+		prune = DefaultPrune
+	}
+	a := &Agent{
+		cfg:         cfg,
+		ws:          &Workspace{Root: cfg.WorkspaceRoot, Prune: prune},
+		execs:       NewExecs(os.Environ(), cfg.WorkspaceRoot),
+		egressSlots: make(chan struct{}, maxEgressConns),
+		ready:       make(chan struct{}),
+	}
+	a.ops = map[string]op{
+		wire.OpPing:      {fn: pingOp},
+		wire.OpFsLs:      {fn: plain(a.ws.Ls)},
+		wire.OpFsRead:    {fn: plain(a.ws.Read)},
+		wire.OpFsGrep:    {fn: plain(a.ws.Grep)},
+		wire.OpFsGlob:    {fn: plain(a.ws.Glob)},
+		wire.OpFsEdit:    {fn: plain(a.ws.Edit)},
+		wire.OpFsDelete:  {fn: plain(a.ws.Delete)},
+		wire.OpFsWrite:   {fn: a.fsWrite, readsBody: true},
+		wire.OpExecStart: {fn: a.execStart},
+		wire.OpExecGet:   {fn: a.execGet},
+		wire.OpExecKill:  {fn: a.execKill},
+		wire.OpSeed:      {fn: a.seed, readsBody: true},
+	}
+	return a
+}
+
+func (a *Agent) Run(ctx context.Context) error {
+	if err := os.MkdirAll(a.cfg.SocketDir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(a.cfg.SocketDir, 0o700); err != nil {
+		return err
+	}
+	sock := filepath.Join(a.cfg.SocketDir, SocketName)
+	if err := os.Remove(sock); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	if err := os.Chmod(sock, 0o600); err != nil {
+		return err
+	}
+	eln, err := net.Listen("tcp", a.cfg.EgressListen)
+	if err != nil {
+		return err
+	}
+	defer eln.Close()
+	a.egressAddr = eln.Addr()
+	close(a.ready)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if os.Getpid() == 1 {
+		go a.execs.RunReaper(ctx)
+	}
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+		eln.Close()
+		a.closeAttaches()
+	}()
+	go a.acceptEgress(ctx, eln)
+	return a.acceptAttaches(ctx, ln)
+}
+
+func (a *Agent) acceptAttaches(ctx context.Context, ln net.Listener) error {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if errors.Is(err, net.ErrClosed) {
+				return err
+			}
+			log.Printf("accept attach: %v", err)
+			pause(ctx)
+			continue
+		}
+		go func() {
+			if err := a.ServeAttach(c); err != nil {
+				log.Printf("attach: %v", err)
+			}
+		}()
+	}
+}
+
+func pause(ctx context.Context) {
+	t := time.NewTimer(100 * time.Millisecond)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+// ServeAttach serves node calls over rwc until either side closes it; it also becomes the
+// attach that receives egress streams until a newer one arrives.
+func (a *Agent) ServeAttach(rwc io.ReadWriteCloser) error {
+	sess, err := wire.ServerSession(rwc)
+	if err != nil {
+		rwc.Close()
+		return err
+	}
+	a.mu.Lock()
+	a.attaches = append(a.attaches, sess)
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if i := indexOf(a.attaches, sess); i >= 0 {
+			a.attaches = append(a.attaches[:i], a.attaches[i+1:]...)
+		}
+		a.mu.Unlock()
+		sess.Close()
+	}()
+	for {
+		st, err := sess.AcceptStream()
+		if err != nil {
+			return nil
+		}
+		go a.serveStream(st)
+	}
+}
+
+func indexOf(ss []*yamux.Session, s *yamux.Session) int {
+	for i, x := range ss {
+		if x == s {
+			return i
+		}
+	}
+	return -1
+}
+
+func (a *Agent) newestAttach() *yamux.Session {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.attaches) == 0 {
+		return nil
+	}
+	return a.attaches[len(a.attaches)-1]
+}
+
+func (a *Agent) closeAttaches() {
+	a.mu.Lock()
+	attaches := append([]*yamux.Session(nil), a.attaches...)
+	a.mu.Unlock()
+	for _, s := range attaches {
+		s.Close()
+	}
+}
+
+func (a *Agent) serveStream(st net.Conn) {
+	defer st.Close()
+	replied := false
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("panic serving stream: %v\n%s", r, debug.Stack())
+			if !replied {
+				_ = wire.Reply(st, nil, &wire.RemoteError{Code: wire.CodeInternal, Message: fmt.Sprintf("panic: %v", r)})
+			}
+		}
+	}()
+	var req wire.Request
+	if err := wire.ReadMsg(st, &req); err != nil {
+		return
+	}
+	o, ok := a.ops[req.Op]
+	if !ok {
+		replied = true
+		_ = wire.Reply(st, nil, &wire.RemoteError{Code: wire.CodeUnknownOp, Message: fmt.Sprintf("unknown op %q", req.Op)})
+		return
+	}
+	if o.readsBody {
+		// The caller reads the reply only after sending its whole body.
+		defer func() { _, _ = io.Copy(io.Discard, st) }()
+	}
+	result, out, err := o.fn(req.Args, st)
+	replied = true
+	if err == nil && out != nil {
+		err = wire.ReplyWithBody(st, result, out)
+	} else {
+		err = wire.Reply(st, result, err)
+	}
+	if err != nil {
+		log.Printf("reply to %s: %v", req.Op, err)
+	}
+}
+
+func decode[T any](raw json.RawMessage) (T, error) {
+	var v T
+	if len(raw) == 0 {
+		return v, nil
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return v, &wire.RemoteError{Code: wire.CodeBadRequest, Message: "invalid args: " + err.Error()}
+	}
+	return v, nil
+}
+
+func plain[Req, Resp any](f func(Req) Resp) handler {
+	return func(raw json.RawMessage, _ io.Reader) (any, io.Reader, error) {
+		req, err := decode[Req](raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		return f(req), nil, nil
+	}
+}
+
+func pingOp(json.RawMessage, io.Reader) (any, io.Reader, error) {
+	return wire.PingResult{PID: os.Getpid()}, nil, nil
+}
+
+func (a *Agent) fsWrite(raw json.RawMessage, in io.Reader) (any, io.Reader, error) {
+	args, err := decode[wire.FsWriteArgs](raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return a.ws.Write(args.Path, uint32(args.Mode), in), nil, nil
+}
+
+func (a *Agent) execStart(raw json.RawMessage, _ io.Reader) (any, io.Reader, error) {
+	args, err := decode[wire.ExecStartArgs](raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	id, err := a.execs.Start(args.Command, args.Workdir, seconds(args.TimeoutSeconds), args.Env)
+	if err != nil {
+		return nil, nil, err
+	}
+	return api.ExecStartResponse{ExecID: id}, nil, nil
+}
+
+func (a *Agent) execGet(raw json.RawMessage, _ io.Reader) (any, io.Reader, error) {
+	args, err := decode[wire.ExecGetArgs](raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := a.execs.Get(args.ExecID, seconds(args.WaitSeconds))
+	if err != nil {
+		return nil, nil, execErr(err)
+	}
+	out := strings.NewReader(st.Output)
+	st.Output = ""
+	return st, out, nil
+}
+
+func (a *Agent) execKill(raw json.RawMessage, _ io.Reader) (any, io.Reader, error) {
+	args, err := decode[wire.ExecKillArgs](raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := a.execs.Kill(args.ExecID); err != nil {
+		return nil, nil, execErr(err)
+	}
+	return struct{}{}, nil, nil
+}
+
+func execErr(err error) error {
+	if errors.Is(err, ErrUnknownExec) {
+		return &wire.RemoteError{Code: wire.CodeUnknownExec, Message: err.Error()}
+	}
+	return err
+}
+
+func seconds(n int) time.Duration {
+	if n <= 0 {
+		return 0
+	}
+	if int64(n) > math.MaxInt64/int64(time.Second) {
+		return math.MaxInt64
+	}
+	return time.Duration(n) * time.Second
+}
+
+func (a *Agent) seed(raw json.RawMessage, in io.Reader) (any, io.Reader, error) {
+	args, err := decode[wire.SeedArgs](raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.seedMu.Lock()
+	defer a.seedMu.Unlock()
+	if IsSeeded(a.cfg.SocketDir) {
+		return nil, nil, &wire.RemoteError{Code: wire.CodeAlreadySeeded, Message: "Session already seeded"}
+	}
+	if !seedKinds[args.Kind] {
+		return nil, nil, &wire.RemoteError{Code: wire.CodeInvalidKind, Message: fmt.Sprintf("unknown seed kind %q", args.Kind)}
+	}
+	if err := Seed(a.ws, args.Kind, in); err != nil {
+		if errors.Is(err, ErrInvalidArchive) {
+			reason := strings.TrimPrefix(err.Error(), ErrInvalidArchive.Error()+": ")
+			return nil, nil, &wire.RemoteError{Code: wire.CodeInvalidArchive, Message: reason}
+		}
+		return nil, nil, err
+	}
+	if args.Last {
+		if err := MarkSeeded(a.cfg.SocketDir); err != nil {
+			return nil, nil, err
+		}
+	}
+	return struct{}{}, nil, nil
+}
+
+func Attach(socketDir string, in io.Reader, out io.Writer) error {
+	c, err := net.Dial("unix", filepath.Join(socketDir, SocketName))
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	done := make(chan error, 2)
+	go func() {
+		_, err := io.Copy(c, in)
+		done <- err
+	}()
+	go func() {
+		_, err := io.Copy(out, c)
+		done <- err
+	}()
+	return <-done
+}

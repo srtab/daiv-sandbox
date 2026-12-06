@@ -31,7 +31,47 @@ const (
 	OpEgress    = "egress"
 )
 
+const (
+	CodeInternal       = "internal"
+	CodeBadRequest     = "bad_request"
+	CodeUnknownOp      = "unknown_op"
+	CodeUnknownExec    = "unknown_exec"
+	CodeAlreadySeeded  = "already_seeded"
+	CodeInvalidArchive = "invalid_archive"
+	CodeInvalidKind    = "invalid_kind"
+)
+
 var ErrTooLarge = errors.New("wire: message exceeds maximum size")
+
+type PingResult struct {
+	PID int `json:"pid"`
+}
+
+type FsWriteArgs struct {
+	Path string `json:"path"`
+	Mode int    `json:"mode"`
+}
+
+type ExecStartArgs struct {
+	Command        string            `json:"command"`
+	Workdir        string            `json:"workdir"`
+	TimeoutSeconds int               `json:"timeout_seconds"`
+	Env            map[string]string `json:"env"`
+}
+
+type ExecGetArgs struct {
+	ExecID      string `json:"exec_id"`
+	WaitSeconds int    `json:"wait_seconds"`
+}
+
+type ExecKillArgs struct {
+	ExecID string `json:"exec_id"`
+}
+
+type SeedArgs struct {
+	Kind string `json:"kind"`
+	Last bool   `json:"last"`
+}
 
 type Request struct {
 	Op   string          `json:"op"`
@@ -58,18 +98,26 @@ func (e *RemoteError) Error() string {
 }
 
 func WriteMsg(w io.Writer, v any) error {
-	data, err := json.Marshal(v)
+	buf, err := frame(v)
 	if err != nil {
 		return err
 	}
+	_, err = w.Write(buf)
+	return err
+}
+
+func frame(v any) ([]byte, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
 	if len(data) > MaxMsgBytes {
-		return ErrTooLarge
+		return nil, ErrTooLarge
 	}
 	buf := make([]byte, 4+len(data))
 	binary.BigEndian.PutUint32(buf, uint32(len(data)))
 	copy(buf[4:], data)
-	_, err = w.Write(buf)
-	return err
+	return buf, nil
 }
 
 func ReadMsg(r io.Reader, v any) error {
@@ -113,6 +161,30 @@ func Call(ctx context.Context, s *yamux.Session, op string, args, out any) error
 }
 
 func CallWithBody(ctx context.Context, s *yamux.Session, op string, args any, body io.Reader, out any) error {
+	return roundTrip(ctx, s, op, args, func(st *yamux.Stream, req *Request) error {
+		return exchange(st, req, body, out)
+	})
+}
+
+// CallReadBody is Call for ops answered with ReplyWithBody: it returns the body that follows the
+// response, failing with ErrTooLarge past maxBody bytes.
+func CallReadBody(ctx context.Context, s *yamux.Session, op string, args, out any, maxBody int64) ([]byte, error) {
+	var body []byte
+	err := roundTrip(ctx, s, op, args, func(st *yamux.Stream, req *Request) error {
+		if err := exchange(st, req, nil, out); err != nil {
+			return err
+		}
+		var err error
+		body, err = readBody(st, maxBody)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+func roundTrip(ctx context.Context, s *yamux.Session, op string, args any, fn func(*yamux.Stream, *Request) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -144,7 +216,7 @@ func CallWithBody(ctx context.Context, s *yamux.Session, op string, args any, bo
 		_ = st.SetDeadline(dl)
 	}
 
-	err = exchange(st, &req, body, out)
+	err = fn(st, &req)
 	if errors.Is(err, yamux.ErrTimeout) {
 		return context.DeadlineExceeded
 	}
@@ -155,6 +227,17 @@ func CallWithBody(ctx context.Context, s *yamux.Session, op string, args any, bo
 		}
 	}
 	return err
+}
+
+func readBody(r io.Reader, maxBody int64) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxBody+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > maxBody {
+		return nil, fmt.Errorf("%w: body over %d bytes", ErrTooLarge, maxBody)
+	}
+	return body, nil
 }
 
 func exchange(st *yamux.Stream, req *Request, body io.Reader, out any) error {
@@ -182,23 +265,46 @@ func exchange(st *yamux.Stream, req *Request, body io.Reader, out any) error {
 	return nil
 }
 
+// Reply answers a call. A reply that cannot be encoded or exceeds MaxMsgBytes is replaced by a
+// CodeInternal error, and the encoding error is still returned.
 func Reply(stream net.Conn, result any, err error) error {
-	var resp Response
 	if err != nil {
-		resp.Error = err.Error()
+		resp := Response{Error: err.Error()}
 		var re *RemoteError
 		if errors.As(err, &re) {
 			resp.Code, resp.Error = re.Code, re.Message
 		}
-	} else {
-		resp.OK = true
-		if result != nil {
-			raw, merr := json.Marshal(result)
-			if merr != nil {
-				return merr
-			}
-			resp.Result = raw
-		}
+		return writeReply(stream, &resp)
 	}
-	return WriteMsg(stream, &resp)
+	return writeReply(stream, &okResponse{OK: true, Result: result})
+}
+
+// ReplyWithBody sends result followed by body; close the stream afterwards so the caller sees the
+// end of the body.
+func ReplyWithBody(stream net.Conn, result any, body io.Reader) error {
+	if err := Reply(stream, result, nil); err != nil {
+		return err
+	}
+	// Hides WriterTo: strings.Reader's would copy the whole body into one []byte.
+	_, err := io.Copy(stream, struct{ io.Reader }{body})
+	return err
+}
+
+type okResponse struct {
+	OK     bool `json:"ok"`
+	Result any  `json:"result,omitempty"`
+}
+
+func writeReply(w io.Writer, resp any) error {
+	buf, encErr := frame(resp)
+	if encErr != nil {
+		buf, _ = frame(&Response{Code: CodeInternal, Error: "reply could not be sent: " + encErr.Error()})
+	}
+	if _, err := w.Write(buf); err != nil {
+		return err
+	}
+	if encErr != nil {
+		return fmt.Errorf("wire: replied with an internal error: %w", encErr)
+	}
+	return nil
 }
