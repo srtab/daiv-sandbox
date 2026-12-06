@@ -16,7 +16,7 @@ func FuzzReadMsg(f *testing.F) {
 		runtime.ReadMemStats(&before)
 		_ = ReadMsg(bytes.NewReader(data), &Request{})
 		runtime.ReadMemStats(&after)
-		if after.TotalAlloc-before.TotalAlloc > 2*MaxMsgBytes {
+		if after.TotalAlloc-before.TotalAlloc > uint64(4*len(data)+(64<<10)) {
 			t.Fatalf("allocated %d bytes for %d input bytes", after.TotalAlloc-before.TotalAlloc, len(data))
 		}
 	})

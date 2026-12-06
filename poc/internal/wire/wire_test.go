@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -30,9 +31,29 @@ func TestMsgRoundTrip(t *testing.T) {
 func TestReadMsgTooLarge(t *testing.T) {
 	var hdr [4]byte
 	binary.BigEndian.PutUint32(hdr[:], MaxMsgBytes+1)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	err := ReadMsg(bytes.NewReader(hdr[:]), &Request{})
+	runtime.ReadMemStats(&after)
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("got %v want ErrTooLarge", err)
+	}
+	if d := after.TotalAlloc - before.TotalAlloc; d > 1<<20 {
+		t.Fatalf("allocated %d bytes", d)
+	}
+}
+
+func TestReadMsgClaimedSizeNotAllocated(t *testing.T) {
+	data := []byte{0x00, 0x40, 0x00, 0x00}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := ReadMsg(bytes.NewReader(data), &Request{})
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("got %v", err)
+	}
+	if d := after.TotalAlloc - before.TotalAlloc; d > 1<<20 {
+		t.Fatalf("allocated %d bytes for a 4-byte input", d)
 	}
 }
 

@@ -81,12 +81,12 @@ func ReadMsg(r io.Reader, v any) error {
 	if n > MaxMsgBytes {
 		return fmt.Errorf("%w: %d bytes", ErrTooLarge, n)
 	}
-	buf := make([]byte, n)
-	if _, err := io.ReadFull(r, buf); err != nil {
-		if errors.Is(err, io.EOF) {
-			err = io.ErrUnexpectedEOF
-		}
+	buf, err := io.ReadAll(io.LimitReader(r, int64(n)))
+	if err != nil {
 		return err
+	}
+	if len(buf) != int(n) {
+		return io.ErrUnexpectedEOF
 	}
 	return json.Unmarshal(buf, v)
 }
@@ -145,6 +145,9 @@ func CallWithBody(ctx context.Context, s *yamux.Session, op string, args any, bo
 	}
 
 	err = exchange(st, &req, body, out)
+	if errors.Is(err, yamux.ErrTimeout) {
+		return context.DeadlineExceeded
+	}
 	if cerr := ctx.Err(); cerr != nil && err != nil {
 		var re *RemoteError
 		if !errors.As(err, &re) {
