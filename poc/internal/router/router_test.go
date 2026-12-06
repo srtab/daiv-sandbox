@@ -26,6 +26,8 @@ type fakeNode struct {
 	name     string
 	sessions atomic.Int64
 	creates  atomic.Int64
+	polls    atomic.Int64
+	status   atomic.Int64
 	mu       sync.Mutex
 	keys     []string
 }
@@ -34,12 +36,18 @@ func newFakeNode(t *testing.T, name string, sessions int) *fakeNode {
 	t.Helper()
 	n := &fakeNode{name: name}
 	n.sessions.Store(int64(sessions))
+	n.status.Store(http.StatusOK)
 	n.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.mu.Lock()
 		n.keys = append(n.keys, r.Header.Get("X-API-Key"))
 		n.mu.Unlock()
 		switch {
 		case r.URL.Path == "/-/node/":
+			n.polls.Add(1)
+			if code := int(n.status.Load()); code != http.StatusOK {
+				w.WriteHeader(code)
+				return
+			}
 			fmt.Fprintf(w, `{"node":%q,"sessions":%d}`, name, n.sessions.Load())
 		case r.Method == http.MethodPost && r.URL.Path == "/session/":
 			n.creates.Add(1)
@@ -57,7 +65,12 @@ func newFakeNode(t *testing.T, name string, sessions int) *fakeNode {
 
 func newRouter(t *testing.T, nodes ...*fakeNode) *httptest.Server {
 	t.Helper()
-	cfg := Config{Nodes: map[string]*url.URL{}, ClientKey: clientKey, NodeKey: nodeKey, StatusTTL: time.Millisecond}
+	return newRouterTTL(t, time.Millisecond, nodes...)
+}
+
+func newRouterTTL(t *testing.T, ttl time.Duration, nodes ...*fakeNode) *httptest.Server {
+	t.Helper()
+	cfg := Config{Nodes: map[string]*url.URL{}, ClientKey: clientKey, NodeKey: nodeKey, StatusTTL: ttl}
 	for _, n := range nodes {
 		u, _ := url.Parse(n.URL)
 		cfg.Nodes[n.name] = u
@@ -230,5 +243,60 @@ func TestStreamsUpload(t *testing.T) {
 	}
 	if growth := int64(peak.Load()) - int64(base.HeapAlloc); growth > 16<<20 {
 		t.Fatalf("heap grew %d MiB", growth>>20)
+	}
+}
+
+func TestStatusPolledOncePerTTL(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 0)
+	r := newRouterTTL(t, time.Minute, a, b)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			do(t, "GET", r.URL+"/-/health/", nil, "")
+		}()
+	}
+	wg.Wait()
+	for range 5 {
+		do(t, "GET", r.URL+"/-/health/", nil, "")
+	}
+	if a.polls.Load() != 1 || b.polls.Load() != 1 {
+		t.Fatalf("polls a=%d b=%d, want 1 each", a.polls.Load(), b.polls.Load())
+	}
+}
+
+func TestFailedPollKeepsNodeUnhealthyForTTL(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 9)
+	a.status.Store(http.StatusForbidden)
+	r := newRouterTTL(t, time.Minute, a, b)
+	for range 3 {
+		do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+	}
+	a.status.Store(http.StatusOK)
+	do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+	if a.creates.Load() != 0 || b.creates.Load() != 4 {
+		t.Fatalf("creates a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+	if a.polls.Load() != 1 {
+		t.Fatalf("a polled %d times within TTL", a.polls.Load())
+	}
+}
+
+func TestConcurrentCreatesSpread(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 0)
+	r := newRouterTTL(t, time.Minute, a, b)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+		}()
+	}
+	wg.Wait()
+	ca, cb := a.creates.Load(), b.creates.Load()
+	if ca+cb != 20 || ca < 9 || ca > 11 {
+		t.Fatalf("creates a=%d b=%d", ca, cb)
 	}
 }

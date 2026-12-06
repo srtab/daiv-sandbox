@@ -89,6 +89,8 @@ type router struct {
 	nodes  []*nodeState
 	byName map[string]*nodeState
 	client *http.Client
+
+	pickMu sync.Mutex
 }
 
 func NewHandler(cfg Config) http.Handler {
@@ -202,55 +204,50 @@ func (rt *router) proxyError(w http.ResponseWriter, r *http.Request, _ error) {
 // pick returns the healthy node with the fewest sessions, ties by name. With reserve it counts
 // the placement locally so a burst of creates inside one TTL spreads out.
 func (rt *router) pick(ctx context.Context, reserve bool) *nodeState {
-	type snapshot struct {
-		n        *nodeState
-		sessions int
-		healthy  bool
-	}
-	snaps := make([]snapshot, len(rt.nodes))
 	var wg sync.WaitGroup
-	for i, n := range rt.nodes {
+	for _, n := range rt.nodes {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sessions, healthy := rt.status(ctx, n)
-			snaps[i] = snapshot{n, sessions, healthy}
+			rt.refresh(ctx, n)
 		}()
 	}
 	wg.Wait()
 
-	var best *snapshot
-	for i := range snaps {
-		if snaps[i].healthy && (best == nil || snaps[i].sessions < best.sessions) {
-			best = &snaps[i]
+	rt.pickMu.Lock()
+	defer rt.pickMu.Unlock()
+	var best *nodeState
+	bestSessions := 0
+	for _, n := range rt.nodes {
+		n.mu.Lock()
+		healthy, sessions := n.healthy, n.sessions
+		n.mu.Unlock()
+		if healthy && (best == nil || sessions < bestSessions) {
+			best, bestSessions = n, sessions
 		}
 	}
-	if best == nil {
-		return nil
+	if best != nil && reserve {
+		best.mu.Lock()
+		best.sessions++
+		best.mu.Unlock()
 	}
-	if reserve {
-		best.n.mu.Lock()
-		best.n.sessions++
-		best.n.mu.Unlock()
-	}
-	return best.n
+	return best
 }
 
-func (rt *router) status(ctx context.Context, n *nodeState) (sessions int, healthy bool) {
+func (rt *router) refresh(ctx context.Context, n *nodeState) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if !n.fetched.IsZero() && time.Since(n.fetched) < rt.cfg.StatusTTL {
-		return n.sessions, n.healthy
+		return
 	}
 	st, err := rt.fetchStatus(ctx, n)
 	if ctx.Err() != nil {
-		return n.sessions, false
+		return
 	}
 	n.fetched, n.healthy = time.Now(), err == nil
 	if err == nil {
 		n.sessions = st.Sessions
 	}
-	return n.sessions, n.healthy
 }
 
 func (rt *router) fetchStatus(ctx context.Context, n *nodeState) (api.NodeStatus, error) {
