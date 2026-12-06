@@ -65,19 +65,6 @@ func readPids(path string) []int {
 	return pids
 }
 
-// Zombies count as gone: in tests, orphans reparent to the container's PID 1 (`go`), which never reaps them.
-func processGone(pid int) bool {
-	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-		return true
-	}
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return true
-	}
-	state, _, _, ok := parseStat(b)
-	return ok && state == 'Z'
-}
-
 func TestExecOutputAndExit(t *testing.T) {
 	st := runExec(t, newExecs(t), "echo a; echo b >&2; exit 3", 0)
 	if !strings.Contains(st.Output, "a\n") || !strings.Contains(st.Output, "b\n") {
@@ -118,7 +105,7 @@ sleep 300`, pidFile)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for _, p := range pids {
-		for !processGone(p) {
+		for !errors.Is(syscall.Kill(p, 0), syscall.ESRCH) {
 			if time.Now().After(deadline) {
 				t.Fatalf("pid %d still alive 5s after the timeout", p)
 			}

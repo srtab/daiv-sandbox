@@ -1,4 +1,4 @@
-GO = docker run --rm -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
+GO = docker run --rm --init -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
 	-v $(CURDIR):/src -w /src -v poc-go:/go golang:1.25-trixie
 
 FUZZTIME ?= 10m
