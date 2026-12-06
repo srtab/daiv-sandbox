@@ -1,0 +1,31 @@
+GO = docker run --rm -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
+	-v $(CURDIR):/src -w /src -v poc-go:/go golang:1.25-trixie
+
+.PHONY: test lint fuzz test-docker images up down e2e ca
+
+test:
+	$(GO) go test ./...
+
+lint:
+	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
+
+fuzz:
+	@echo "filled in Task 3"
+
+test-docker:
+	@echo "filled in a later task"
+
+images:
+	@echo "filled in a later task"
+
+up:
+	@echo "filled in a later task"
+
+down:
+	@echo "filled in a later task"
+
+e2e:
+	@echo "filled in a later task"
+
+ca:
+	@echo "filled in a later task"

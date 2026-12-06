@@ -1,0 +1,6 @@
+{
+  "new": "b",
+  "old": "a",
+  "path": "/workspace/repo/a.txt",
+  "replace_all": true
+}

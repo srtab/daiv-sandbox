@@ -1,0 +1,16 @@
+{
+  "results": [
+    {
+      "command": "ls",
+      "exit_code": 0,
+      "output": "a\nb\n",
+      "timed_out": false
+    },
+    {
+      "command": "sleep 9",
+      "exit_code": 124,
+      "output": "",
+      "timed_out": true
+    }
+  ]
+}

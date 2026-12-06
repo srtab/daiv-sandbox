@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "is_dir": true,
+      "path": "/workspace/repo/a"
+    },
+    {
+      "is_dir": false,
+      "path": "/workspace/repo/b"
+    }
+  ],
+  "error": {
+    "code": "not_found",
+    "message": "no such file: /workspace/repo/x"
+  }
+}
