@@ -138,7 +138,7 @@ func unquote(s string) string {
 	return b.String()
 }
 
-func hasDotSegment(path string) bool {
+func HasDotSegment(path string) bool {
 	for seg := range strings.FieldsFuncSeq(unquote(path), func(c rune) bool { return c == '/' || c == '\\' }) {
 		if seg == "." || seg == ".." {
 			return true
@@ -150,5 +150,5 @@ func hasDotSegment(path string) bool {
 func ValidPathPrefix(prefix string) bool {
 	return strings.HasPrefix(prefix, "/") && !strings.HasSuffix(prefix, "/") &&
 		strings.IndexFunc(prefix, func(c rune) bool { return unicode.IsSpace(c) || !unicode.IsPrint(c) || c == '?' || c == '#' }) < 0 &&
-		!hasDotSegment(prefix)
+		!HasDotSegment(prefix)
 }
