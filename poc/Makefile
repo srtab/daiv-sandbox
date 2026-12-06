@@ -1,6 +1,8 @@
 GO = docker run --rm -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
 	-v $(CURDIR):/src -w /src -v poc-go:/go golang:1.25-trixie
 
+FUZZTIME ?= 10m
+
 .PHONY: test lint fuzz test-docker images up down e2e ca
 
 test:
@@ -10,7 +12,7 @@ lint:
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
 
 fuzz:
-	@echo "filled in Task 3"
+	$(GO) go test ./internal/wire -run=^$$ -fuzz=FuzzReadMsg -fuzztime=$(FUZZTIME)
 
 test-docker:
 	@echo "filled in a later task"
