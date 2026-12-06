@@ -555,14 +555,35 @@ func TestFrameTap(t *testing.T) {
 
 func TestCount(t *testing.T) {
 	m, f := newTestManager(t, testConfig())
+	ctx := testCtx(t)
+	stopped, _ := create(t, m, api.StartSessionRequest{})
+	_, paused := create(t, m, api.StartSessionRequest{})
 	create(t, m, api.StartSessionRequest{})
-	create(t, m, api.StartSessionRequest{})
-	if _, err := f.Create(testCtx(t), driver.SandboxSpec{Node: "node-b"}); err != nil {
+	other, err := f.Create(ctx, driver.SandboxSpec{Node: "node-b"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := m.Count(testCtx(t)); err != nil || n != 2 {
-		t.Fatalf("Count = %d, %v; want 2", n, err)
+	if err := f.Start(ctx, other); err != nil {
+		t.Fatal(err)
 	}
+	want := func(n int) {
+		t.Helper()
+		if got, err := m.Count(ctx); err != nil || got != n {
+			t.Fatalf("Count = %d, %v; want %d", got, err, n)
+		}
+	}
+	want(3)
+	if err := m.Stop(ctx, stopped); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Pause(ctx, paused); err != nil {
+		t.Fatal(err)
+	}
+	want(2)
+	if err := m.Ensure(ctx, stopped); err != nil {
+		t.Fatal(err)
+	}
+	want(3)
 }
 
 type egressRig struct {

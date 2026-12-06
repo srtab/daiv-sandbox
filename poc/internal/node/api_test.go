@@ -650,12 +650,20 @@ func TestExecEndpoints(t *testing.T) {
 
 func TestNodeStatus(t *testing.T) {
 	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
 	a.createSession(api.StartSessionRequest{})
-	a.createSession(api.StartSessionRequest{})
-	st := decode[api.NodeStatus](t, a.expect(200, "GET", "/-/node/", nil, withKey("")))
-	if st.Node != "node-a" || st.Sessions != 2 || st.Goroutines <= 0 || st.RSSBytes <= 0 {
-		t.Fatalf("node status %+v", st)
+	status := func(sessions int) {
+		t.Helper()
+		st := decode[api.NodeStatus](t, a.expect(200, "GET", "/-/node/", nil, withKey("")))
+		if st.Node != "node-a" || st.Sessions != sessions || st.Goroutines <= 0 || st.RSSBytes <= 0 {
+			t.Fatalf("node status %+v, want %d sessions", st, sessions)
+		}
 	}
+	status(2)
+	a.expect(204, "DELETE", "/session/"+id+"/", nil)
+	status(1)
+	a.expect(204, "GET", "/session/"+id+"/", nil)
+	status(2)
 	for path, want := range map[string]string{
 		"/-/health/":       `{"status":"ok"}`,
 		"/-/version/":      `{"version":"poc-dev"}`,

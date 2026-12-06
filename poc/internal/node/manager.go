@@ -240,7 +240,13 @@ func (m *Manager) SetEgress(ctx context.Context, id string, cfg api.EgressConfig
 
 func (m *Manager) Count(ctx context.Context) (int, error) {
 	states, err := m.d.List(ctx, m.cfg.Node)
-	return len(states), err
+	n := 0
+	for _, s := range states {
+		if s.Running {
+			n++
+		}
+	}
+	return n, err
 }
 
 // ExecEnv is the proxy environment for commands of a session with egress, nil otherwise.
