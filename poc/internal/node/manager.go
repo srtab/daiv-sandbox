@@ -1,0 +1,317 @@
+package node
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/yamux"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/agent"
+	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/egress"
+	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
+	"github.com/srtab/daiv-sandbox/poc/internal/wire"
+)
+
+const (
+	agentRunDir    = "/run/daiv-agent"
+	caInstallPath  = "/usr/local/share/ca-certificates/daiv-egress.crt"
+	caBundlePath   = "/etc/ssl/certs/ca-certificates.crt"
+	stopTimeout    = 10 * time.Second
+	cleanupTimeout = 30 * time.Second
+	callTimeout    = 10 * time.Minute
+	execOutputMax  = agent.OutputCap + 4096
+	maxNanoCPUs    = 1 << 62
+)
+
+var (
+	ErrSessionNotFound   = errors.New("Session not found")
+	ErrEgressUnavailable = errors.New("egress requires the egress proxy, which is not configured on this deployment")
+	ErrNoEgress          = errors.New("Session has no egress proxy; nothing to refresh")
+	ErrInvalidEgress     = errors.New("invalid egress config")
+)
+
+// egressError keeps the validation message as is while matching ErrInvalidEgress.
+type egressError struct{ err error }
+
+func (e egressError) Error() string   { return e.err.Error() }
+func (e egressError) Unwrap() []error { return []error{ErrInvalidEgress, e.err} }
+
+// Manager owns this node's sandboxes and one link per running sandbox. It takes no session
+// locks: callers hold Locks around every call on a session.
+type Manager struct {
+	cfg   Config
+	d     driver.Driver
+	store *egress.Store
+	proxy *egress.Proxy
+
+	mu    sync.Mutex
+	slots map[string]*slot
+}
+
+func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.Proxy) *Manager {
+	return &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}}
+}
+
+func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (string, error) {
+	var policy *api.EgressConfigRequest
+	var caCert []byte
+	if req.Egress != nil {
+		if m.cfg.CACertFile == "" || m.cfg.CAKeyFile == "" || m.store == nil || m.proxy == nil {
+			return "", ErrEgressUnavailable
+		}
+		cfg := *req.Egress
+		if err := cfg.Validate(); err != nil {
+			return "", egressError{err}
+		}
+		pem, err := os.ReadFile(m.cfg.CACertFile)
+		if err != nil {
+			return "", fmt.Errorf("node: egress CA: %w", err)
+		}
+		policy, caCert = &cfg, pem
+	}
+	cid, err := m.d.Create(ctx, m.spec(req, caCert))
+	if err != nil {
+		return "", err
+	}
+	id := sessionid.Format(m.cfg.Node, cid)
+	if err := m.bootstrap(ctx, id, cid, policy); err != nil {
+		m.discard(ctx, id, cid)
+		return "", err
+	}
+	return id, nil
+}
+
+func (m *Manager) spec(req api.StartSessionRequest, caCert []byte) driver.SandboxSpec {
+	s := driver.SandboxSpec{
+		Image: req.BaseImage, Node: m.cfg.Node, Runtime: m.cfg.Runtime,
+		User: fmt.Sprintf("%d:%d", m.cfg.RunUID, m.cfg.RunGID), Env: req.Environment,
+		PidsLimit: m.cfg.PidsLimit, InitFiles: m.initFiles(caCert),
+	}
+	if req.MemoryBytes != nil {
+		s.MemoryBytes = *req.MemoryBytes
+	}
+	if req.Cpus != nil && *req.Cpus > 0 {
+		s.NanoCPUs = int64(min(*req.Cpus*1e9, maxNanoCPUs))
+	}
+	if m.cfg.AgentDelivery == DeliveryVolume {
+		s.AgentVolume = m.cfg.AgentVolume
+	}
+	return s
+}
+
+func (m *Manager) initFiles(caCert []byte) []driver.InitFile {
+	owned := func(path string, mode int64) driver.InitFile {
+		return driver.InitFile{Path: path, Dir: true, Mode: mode, UID: m.cfg.RunUID, GID: m.cfg.RunGID}
+	}
+	files := []driver.InitFile{owned(agent.LogicalRoot, 0o755)}
+	for _, d := range []string{"repo", "repos", "skills", "tmp"} {
+		files = append(files, owned(agent.LogicalRoot+"/"+d, 0o755))
+	}
+	files = append(files, owned(agentRunDir, 0o700))
+	if m.cfg.AgentDelivery == DeliveryCopy {
+		files = append(files,
+			driver.InitFile{Path: driver.AgentDir, Dir: true, Mode: 0o755},
+			driver.InitFile{Path: driver.AgentPath, Mode: 0o555, Content: m.cfg.AgentBinary})
+	}
+	if caCert != nil {
+		files = append(files, driver.InitFile{Path: caInstallPath, Mode: 0o644, Content: caCert})
+	}
+	return files
+}
+
+func (m *Manager) bootstrap(ctx context.Context, id, cid string, policy *api.EgressConfigRequest) error {
+	if policy != nil {
+		if err := m.store.Set(id, *policy); err != nil {
+			return err
+		}
+	}
+	if err := m.d.Start(ctx, cid); err != nil {
+		return err
+	}
+	if policy != nil {
+		code, out, err := m.d.ExecRoot(ctx, cid, []string{"update-ca-certificates"}, nil)
+		if err != nil {
+			return fmt.Errorf("node: update-ca-certificates: %w", err)
+		}
+		if code != 0 {
+			return fmt.Errorf("node: update-ca-certificates exited %d: %s", code, bytes.TrimSpace(out[:min(len(out), 1024)]))
+		}
+	}
+	return m.waitAgent(ctx, id, cid)
+}
+
+func (m *Manager) discard(ctx context.Context, id, cid string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	m.forget(id)
+	if err := m.d.Remove(ctx, cid, true); err != nil {
+		log.Printf("node: removing failed sandbox %s: %v", id, err)
+	}
+	if m.store != nil {
+		if err := m.store.Delete(id); err != nil {
+			log.Printf("node: deleting egress policy of %s: %v", id, err)
+		}
+	}
+}
+
+// Ensure resumes a paused sandbox and starts a stopped one; its init files persist across restarts.
+func (m *Manager) Ensure(ctx context.Context, id string) error {
+	cid, err := m.resolve(id)
+	if err != nil {
+		return err
+	}
+	st, err := m.inspect(ctx, cid)
+	switch {
+	case err != nil:
+		return err
+	case st.Paused:
+		return notFound(m.d.Unpause(ctx, cid))
+	case st.Running:
+		return nil
+	}
+	m.closeLink(id)
+	if err := m.d.Start(ctx, cid); err != nil {
+		return notFound(err)
+	}
+	return m.waitAgent(ctx, id, cid)
+}
+
+func (m *Manager) Stop(ctx context.Context, id string) error {
+	cid, err := m.resolve(id)
+	if err != nil {
+		return err
+	}
+	if _, err := m.inspect(ctx, cid); err != nil {
+		return err
+	}
+	m.closeLink(id)
+	return notFound(m.d.Stop(ctx, cid, stopTimeout))
+}
+
+func (m *Manager) Remove(ctx context.Context, id string) error {
+	cid, err := m.resolve(id)
+	if err != nil {
+		return err
+	}
+	if _, err := m.inspect(ctx, cid); err != nil {
+		return err
+	}
+	m.forget(id)
+	if err := m.d.Remove(ctx, cid, true); err != nil {
+		return notFound(err)
+	}
+	if m.store == nil {
+		return nil
+	}
+	return m.store.Delete(id)
+}
+
+func (m *Manager) SetEgress(ctx context.Context, id string, cfg api.EgressConfigRequest) error {
+	if err := cfg.Validate(); err != nil {
+		return egressError{err}
+	}
+	cid, err := m.resolve(id)
+	if err != nil {
+		return err
+	}
+	if _, err := m.inspect(ctx, cid); err != nil {
+		return err
+	}
+	if m.store == nil {
+		return ErrNoEgress
+	}
+	if _, ok := m.store.Get(id); !ok {
+		return ErrNoEgress
+	}
+	return m.store.Set(id, cfg)
+}
+
+func (m *Manager) Count(ctx context.Context) (int, error) {
+	states, err := m.d.List(ctx, m.cfg.Node)
+	return len(states), err
+}
+
+// ExecEnv is the proxy environment for commands of a session with egress, nil otherwise.
+func (m *Manager) ExecEnv(id string) map[string]string {
+	if m.store == nil {
+		return nil
+	}
+	if _, ok := m.store.Get(id); !ok {
+		return nil
+	}
+	return egress.ExecEnv(caBundlePath)
+}
+
+// Call runs op on the session's agent; exec.get takes wire.ExecGetArgs and *api.ExecStatus.
+func (m *Manager) Call(ctx context.Context, id, op string, args, out any) error {
+	if op == wire.OpExecGet {
+		return m.execGet(ctx, id, args, out)
+	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	return m.do(ctx, id, nil, func(s *yamux.Session) error { return wire.Call(ctx, s, op, args, out) })
+}
+
+func (m *Manager) execGet(ctx context.Context, id string, args, out any) error {
+	a, okArgs := args.(wire.ExecGetArgs)
+	st, okOut := out.(*api.ExecStatus)
+	if !okArgs || !okOut {
+		return fmt.Errorf("node: %s takes wire.ExecGetArgs and *api.ExecStatus", wire.OpExecGet)
+	}
+	wait := time.Duration(min(max(a.WaitSeconds, 0), math.MaxInt32)) * time.Second
+	ctx, cancel := context.WithTimeout(ctx, callTimeout+wait)
+	defer cancel()
+	return m.do(ctx, id, nil, func(s *yamux.Session) error {
+		body, err := wire.CallReadBody(ctx, s, wire.OpExecGet, a, st, execOutputMax)
+		st.Output = string(body)
+		return err
+	})
+}
+
+func (m *Manager) CallWithBody(ctx context.Context, id, op string, args any, body io.Reader, out any) error {
+	if body == nil {
+		body = strings.NewReader("")
+	}
+	rb := newReplayBody(body)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	return m.do(ctx, id, rb, func(s *yamux.Session) error { return wire.CallWithBody(ctx, s, op, args, rb, out) })
+}
+
+func notFound(err error) error {
+	if errors.Is(err, driver.ErrNotFound) {
+		return ErrSessionNotFound
+	}
+	return err
+}
+
+// resolve accepts only this node's ids; inspect then pins the container Docker resolved.
+func (m *Manager) resolve(id string) (string, error) {
+	node, cid, err := sessionid.Parse(id)
+	if err != nil || node != m.cfg.Node {
+		return "", ErrSessionNotFound
+	}
+	return cid, nil
+}
+
+func (m *Manager) inspect(ctx context.Context, cid string) (driver.State, error) {
+	st, err := m.d.Inspect(ctx, cid)
+	if err != nil {
+		return st, notFound(err)
+	}
+	if st.ID != cid || st.Node != m.cfg.Node {
+		return st, ErrSessionNotFound
+	}
+	return st, nil
+}

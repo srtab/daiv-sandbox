@@ -8,7 +8,9 @@ GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat 
 
 FUZZTIME ?= 10m
 
-.PHONY: test lint fuzz test-docker images up down e2e ca
+DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid
+
+.PHONY: test lint fuzz test-docker docker-free images up down e2e ca
 
 test:
 	$(GO) go test ./...
@@ -21,6 +23,9 @@ fuzz:
 
 test-docker:
 	$(GO_DOCKER) go test -count=1 -tags docker ./internal/driver/...
+
+docker-free:
+	$(GO) sh -c 'n=$$(go list -deps $(DOCKER_FREE_PKGS) | grep -c github.com/docker/docker); echo "docker client deps: $$n"; test "$$n" = 0'
 
 images:
 	@echo "filled in a later task"

@@ -142,7 +142,7 @@ func ReadMsg(r io.Reader, v any) error {
 	return json.Unmarshal(buf, v)
 }
 
-func config() *yamux.Config {
+func Config() *yamux.Config {
 	cfg := yamux.DefaultConfig()
 	cfg.MaxStreamWindowSize = 1 << 20
 	cfg.KeepAliveInterval = 15 * time.Second
@@ -152,11 +152,11 @@ func config() *yamux.Config {
 }
 
 func ClientSession(rwc io.ReadWriteCloser) (*yamux.Session, error) {
-	return yamux.Client(rwc, config())
+	return yamux.Client(rwc, Config())
 }
 
 func ServerSession(rwc io.ReadWriteCloser) (*yamux.Session, error) {
-	return yamux.Server(rwc, config())
+	return yamux.Server(rwc, Config())
 }
 
 func Call(ctx context.Context, s *yamux.Session, op string, args, out any) error {
