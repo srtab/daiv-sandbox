@@ -32,12 +32,12 @@ func Seed(ws *Workspace, kind string, r io.Reader) error {
 	if !seedKinds[kind] {
 		return fmt.Errorf("unknown seed kind %q", kind)
 	}
-	skipped, err := extractArchive(filepath.Join(ws.Root, kind), r)
+	report, err := extractArchive(filepath.Join(ws.Root, kind), r)
 	if err != nil {
 		return err
 	}
-	if len(skipped) > 0 {
-		log.Printf("seed %s: archive sanitization dropped %d members: %s", kind, len(skipped), strings.Join(skipped, ", "))
+	if report.Count > 0 {
+		log.Printf("seed %s: %s", kind, report.Summary())
 	}
 	return nil
 }
@@ -62,32 +62,40 @@ func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidArchive, fmt.Sprintf(format, args...))
 }
 
-func openDecompressed(r io.Reader) (io.Reader, error) {
+func openDecompressed(r io.Reader) (io.Reader, func(), error) {
 	br := bufio.NewReader(r)
 	head, _ := br.Peek(6)
 	if len(head) == 0 {
-		return nil, invalid("Invalid or truncated archive: empty stream")
+		return nil, nil, invalid("Invalid or truncated archive: empty stream")
 	}
 	var (
-		dr  io.Reader
-		err error
+		dr    io.Reader
+		err   error
+		close = func() {}
 	)
 	switch {
 	case bytes.HasPrefix(head, []byte{0x1f, 0x8b}):
-		dr, err = gzip.NewReader(br)
+		var gz *gzip.Reader
+		if gz, err = gzip.NewReader(br); err == nil {
+			dr, close = gz, func() { _ = gz.Close() }
+		}
 	case bytes.HasPrefix(head, []byte("BZh")):
 		dr = bzip2.NewReader(br)
 	case bytes.HasPrefix(head, []byte{0xfd, '7', 'z', 'X', 'Z', 0x00}):
 		dr, err = xz.NewReader(br)
 	case bytes.HasPrefix(head, []byte{0x28, 0xb5, 0x2f, 0xfd}):
-		dr, err = zstd.NewReader(br)
+		var zd *zstd.Decoder
+		zd, err = zstd.NewReader(br, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(128<<20))
+		if err == nil {
+			dr, close = zd, zd.Close
+		}
 	default:
 		dr = br
 	}
 	if err != nil {
-		return nil, invalid("Invalid or truncated archive: %v", err)
+		return nil, nil, invalid("Invalid or truncated archive: %v", err)
 	}
-	return dr, nil
+	return dr, close, nil
 }
 
 func normalizeMemberName(name string) (string, error) {
@@ -184,14 +192,41 @@ func clearDir(dest string) error {
 	return nil
 }
 
-func extractArchive(dest string, r io.Reader) (skipped []string, err error) {
+const maxReportedSkips = 20
+
+type skipReport struct {
+	Count int
+	Total int
+	Names []string
+}
+
+func (s *skipReport) Summary() string {
+	msg := fmt.Sprintf("Archive sanitization dropped %d of %d members: ", s.Count, s.Total)
+	quoted := make([]string, len(s.Names))
+	for i, n := range s.Names {
+		quoted[i] = fmt.Sprintf("%q", n)
+	}
+	msg += strings.Join(quoted, ", ")
+	if s.Count > len(s.Names) {
+		msg += ", …"
+	}
+	return msg
+}
+
+func extractArchive(dest string, r io.Reader) (report skipReport, err error) {
+	defer func() {
+		if err != nil {
+			_ = clearDir(dest)
+		}
+	}()
 	if err := clearDir(dest); err != nil {
-		return nil, err
+		return report, err
 	}
-	dr, err := openDecompressed(r)
+	dr, closeDecoder, err := openDecompressed(r)
 	if err != nil {
-		return nil, err
+		return report, err
 	}
+	defer closeDecoder()
 	x := &extractor{
 		dest: dest, now: time.Now(), seenDirs: map[string]bool{}, seenSymlinks: map[string]bool{},
 	}
@@ -202,28 +237,32 @@ func extractArchive(dest string, r io.Reader) (skipped []string, err error) {
 			break
 		}
 		if err != nil {
-			return skipped, invalid("Invalid or truncated archive: %v", err)
+			return report, invalid("Invalid or truncated archive: %v", err)
 		}
 		if h.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
 		name, err := normalizeMemberName(h.Name)
 		if err != nil {
-			return skipped, err
+			return report, err
 		}
 		if name == "" {
 			continue
 		}
 		ok, err := x.member(h, name, tr)
 		if err != nil {
-			return skipped, err
+			return report, err
 		}
+		report.Total++
 		if !ok {
-			skipped = append(skipped, h.Name)
+			report.Count++
+			if len(report.Names) < maxReportedSkips {
+				report.Names = append(report.Names, h.Name)
+			}
 		}
 	}
 	x.stampDirs()
-	return skipped, nil
+	return report, nil
 }
 
 func (x *extractor) traversesSymlink(name string) bool {
@@ -237,7 +276,7 @@ func (x *extractor) traversesSymlink(name string) bool {
 }
 
 func (x *extractor) member(h *tar.Header, name string, body io.Reader) (kept bool, err error) {
-	isFile := h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeRegA
+	isFile := h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeRegA || h.Typeflag == tar.TypeCont || h.Typeflag == tar.TypeGNUSparse
 	isDir := h.Typeflag == tar.TypeDir
 	isSym := h.Typeflag == tar.TypeSymlink
 	if !isFile && !isDir && !isSym {

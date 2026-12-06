@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,14 +77,14 @@ func (tb *tarBuilder) bytes() []byte {
 	return tb.b.Bytes()
 }
 
-func runSeed(t *testing.T, data []byte) (dir string, skipped []string, err error) {
+func runSeed(t *testing.T, data []byte) (dir string, skipped skipReport, err error) {
 	t.Helper()
 	dir = filepath.Join(t.TempDir(), "repo")
 	skipped, err = extractArchive(dir, bytes.NewReader(data))
 	return dir, skipped, err
 }
 
-func mustSeed(t *testing.T, tb *tarBuilder) (string, []string) {
+func mustSeed(t *testing.T, tb *tarBuilder) (string, skipReport) {
 	t.Helper()
 	dir, skipped, err := runSeed(t, tb.bytes())
 	if err != nil {
@@ -119,7 +120,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 				t.Errorf("%s mtime = %d, want %d", name, got, want)
 			}
 		}
-		if len(skipped) != 0 {
+		if skipped.Count != 0 {
 			t.Errorf("skipped = %v", skipped)
 		}
 	})
@@ -134,7 +135,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 				t.Errorf("%s mtime = %d, want within [%d, %d]", name, got, before, after)
 			}
 		}
-		if len(skipped) != 0 {
+		if skipped.Count != 0 {
 			t.Errorf("skipped = %v", skipped)
 		}
 	})
@@ -156,7 +157,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 		if b, err := os.ReadFile(filepath.Join(dir, "a/b/link.txt")); err != nil || string(b) != "hello" {
 			t.Errorf("symlink does not resolve: %q %v", b, err)
 		}
-		if len(skipped) != 0 {
+		if skipped.Count != 0 {
 			t.Errorf("skipped = %v", skipped)
 		}
 	})
@@ -174,7 +175,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 		for _, n := range []string{"abs-link", "up-link", "sneaky-link", "dotdot-link", "a/nested-up", "empty-link"} {
 			absent(t, dir, n)
 		}
-		if len(skipped) != 6 {
+		if skipped.Count != 6 {
 			t.Errorf("skipped = %v, want 6", skipped)
 		}
 	})
@@ -183,7 +184,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 		dir, skipped := mustSeed(t, newTar(t).dir("a", 0).sym("a/b", "..", 0).sym("c", "a/b/../z", 0))
 		lstat(t, dir, "a/b")
 		absent(t, dir, "c")
-		if len(skipped) != 1 {
+		if skipped.Count != 1 {
 			t.Errorf("skipped = %v, want 1", skipped)
 		}
 	})
@@ -200,7 +201,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 		lstat(t, dir, "a/alias")
 		absent(t, dir, "real/file.txt")
 		absent(t, dir, "real/b")
-		if len(skipped) != 2 {
+		if skipped.Count != 2 {
 			t.Errorf("skipped = %v, want 2", skipped)
 		}
 	})
@@ -211,7 +212,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 			t.Error("alias should stay a directory")
 		}
 		lstat(t, dir, "alias/file.txt")
-		if len(skipped) != 1 {
+		if skipped.Count != 1 {
 			t.Errorf("skipped = %v, want 1", skipped)
 		}
 	})
@@ -225,7 +226,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 		if got, _ := os.Readlink(filepath.Join(dir, "alias")); got != "real" {
 			t.Errorf("alias -> %q, want real", got)
 		}
-		if len(skipped) != 2 {
+		if skipped.Count != 2 {
 			t.Errorf("skipped = %v, want 2", skipped)
 		}
 	})
@@ -238,7 +239,38 @@ func TestSanitizeArchiveStream(t *testing.T) {
 		if lstat(t, dir, "pkg/link").Mode()&os.ModeSymlink == 0 {
 			t.Error("pkg/link should be a symlink")
 		}
-		if len(skipped) != 0 {
+		if skipped.Count != 0 {
+			t.Errorf("skipped = %v", skipped)
+		}
+	})
+
+	t.Run("logs_one_skip_summary", func(t *testing.T) {
+		_, skipped := mustSeed(t, newTar(t).file("file.txt", "x", 0).sym("abs-link", "/etc/passwd", 0).sym("up-link", "../outside", 0))
+		got := skipped.Summary()
+		if skipped.Count != 2 || !strings.Contains(got, "dropped 2 of 3 members") ||
+			!strings.Contains(got, `"abs-link"`) || !strings.Contains(got, `"up-link"`) {
+			t.Errorf("summary = %q", got)
+		}
+	})
+
+	t.Run("summary_bounds_reported_names", func(t *testing.T) {
+		tb := newTar(t)
+		for i := 0; i < 25; i++ {
+			tb.sym(fmt.Sprintf("l%d", i), "/abs", 0)
+		}
+		_, skipped := mustSeed(t, tb)
+		if skipped.Count != 25 || len(skipped.Names) != 20 || !strings.HasSuffix(skipped.Summary(), ", …") {
+			t.Errorf("count=%d names=%d", skipped.Count, len(skipped.Names))
+		}
+	})
+
+	t.Run("keeps_contiguous_file_members", func(t *testing.T) {
+		tb := newTar(t)
+		tb.hdr(&tar.Header{Name: "cont", Typeflag: tar.TypeCont, Mode: 0o644, Size: 1, ModTime: time.Unix(1_600_000_000, 0)})
+		_, _ = tb.tw.Write([]byte("x"))
+		dir, skipped := mustSeed(t, tb)
+		lstat(t, dir, "cont")
+		if skipped.Count != 0 {
 			t.Errorf("skipped = %v", skipped)
 		}
 	})
@@ -247,7 +279,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 		dir, skipped := mustSeed(t, newTar(t).file("file.txt", "hello", 0).special("hardlink.txt", tar.TypeLink, "file.txt"))
 		lstat(t, dir, "file.txt")
 		absent(t, dir, "hardlink.txt")
-		if len(skipped) != 1 {
+		if skipped.Count != 1 {
 			t.Errorf("skipped = %v, want 1", skipped)
 		}
 	})
@@ -262,7 +294,7 @@ func TestSanitizeArchiveStream(t *testing.T) {
 			absent(t, dir, n)
 		}
 		lstat(t, dir, "ok")
-		if len(skipped) != 3 {
+		if skipped.Count != 3 {
 			t.Errorf("skipped = %v, want 3", skipped)
 		}
 	})
@@ -396,6 +428,18 @@ func TestSeedKindMapping(t *testing.T) {
 	}
 	if err := Seed(ws, "bogus", bytes.NewReader(nil)); err == nil {
 		t.Error("unknown kind should fail")
+	}
+}
+
+func TestSeedRejectedArchiveLeavesDestinationEmpty(t *testing.T) {
+	ws := &Workspace{Root: t.TempDir()}
+	bad := newTar(t).dir("d", 0).file("d/partial.txt", "x", 0).file("../evil", "x", 0).bytes()
+	if err := Seed(ws, "repo", bytes.NewReader(bad)); !errors.Is(err, ErrInvalidArchive) {
+		t.Fatalf("err = %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(ws.Root, "repo"))
+	if err != nil || len(entries) != 0 {
+		t.Errorf("entries = %v, err = %v", entries, err)
 	}
 }
 
