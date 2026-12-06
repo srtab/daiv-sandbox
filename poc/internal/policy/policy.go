@@ -148,52 +148,46 @@ func (e *Evaluator) Evaluate(host, method string, path *string) Decision {
 	return Decision{Block: &BlockReason{Code: ReasonHostNotListed}}
 }
 
+// globMatch backtracks only to the most recent '*': every other token consumes exactly one rune,
+// so an earlier star never needs a different split and matching stays polynomial, not exponential.
 func globMatch(pattern, s string) bool {
-	return globRunes([]rune(pattern), []rune(s))
-}
-
-func globRunes(p, s []rune) bool {
-	for len(p) > 0 {
-		switch p[0] {
-		case '*':
-			for len(p) > 0 && p[0] == '*' {
-				p = p[1:]
-			}
-			if len(p) == 0 {
-				return true
-			}
-			for i := 0; i <= len(s); i++ {
-				if globRunes(p, s[i:]) {
-					return true
-				}
-			}
-			return false
-		case '?':
-			if len(s) == 0 {
-				return false
-			}
-			p, s = p[1:], s[1:]
-		case '[':
-			end := classEnd(p)
-			if end < 0 {
-				if len(s) == 0 || s[0] != '[' {
-					return false
-				}
-				p, s = p[1:], s[1:]
+	p, r := []rune(pattern), []rune(s)
+	pi, si, star, resume := 0, 0, -1, 0
+	for si < len(r) {
+		if pi < len(p) && p[pi] == '*' {
+			star, resume = pi, si
+			pi++
+			continue
+		}
+		if pi < len(p) {
+			if width, ok := matchToken(p[pi:], r[si]); ok {
+				pi += width
+				si++
 				continue
 			}
-			if len(s) == 0 || !classMatch(p[1:end], s[0]) {
-				return false
-			}
-			p, s = p[end+1:], s[1:]
-		default:
-			if len(s) == 0 || s[0] != p[0] {
-				return false
-			}
-			p, s = p[1:], s[1:]
+		}
+		if star < 0 {
+			return false
+		}
+		resume++
+		pi, si = star+1, resume
+	}
+	for pi < len(p) && p[pi] == '*' {
+		pi++
+	}
+	return pi == len(p)
+}
+
+func matchToken(p []rune, c rune) (width int, ok bool) {
+	switch p[0] {
+	case '?':
+		return 1, true
+	case '[':
+		if end := classEnd(p); end >= 0 {
+			return end + 1, classMatch(p[1:end], c)
 		}
 	}
-	return len(s) == 0
+	return 1, p[0] == c
 }
 
 func classEnd(p []rune) int {

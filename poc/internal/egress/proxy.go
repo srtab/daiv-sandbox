@@ -1,0 +1,575 @@
+package egress
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"maps"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/netip"
+	"net/textproto"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/policy"
+)
+
+const (
+	maxHeaderBytes     = 1 << 20
+	maxHostLen         = 253
+	maxDrainBytes      = 256 << 10
+	drainTimeout       = 2 * time.Second
+	handshakeTimeout   = 30 * time.Second
+	tlsHandshakeRecord = 0x16
+	reasonInvalidHost  = "invalid-host"
+)
+
+var (
+	errHeaderTooLarge = errors.New("egress: request header too large")
+	statusBodies      = map[int]string{
+		http.StatusBadRequest: "egress: bad request\n",
+		http.StatusForbidden:  "egress: destination not allowed\n",
+		http.StatusBadGateway: "egress: upstream request failed\n",
+	}
+	hopByHop  = []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
+	authority = regexp.MustCompile(`^(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::[0-9]{1,5})?$`)
+)
+
+type DialFunc func(ctx context.Context, hostport string) (net.Conn, error)
+
+type Proxy struct {
+	store *Store
+	dial  DialFunc
+	certs *leafCache
+	roots *x509.CertPool
+}
+
+func NewProxy(store *Store, caCertPEM, caKeyPEM []byte, dial DialFunc, extraRootsPEM []byte) (*Proxy, error) {
+	certs, err := newLeafCache(caCertPEM, caKeyPEM)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := x509.SystemCertPool()
+	if err != nil {
+		return nil, fmt.Errorf("egress: system roots: %w", err)
+	}
+	if len(extraRootsPEM) > 0 && !roots.AppendCertsFromPEM(extraRootsPEM) {
+		return nil, errors.New("egress: extra roots PEM holds no certificate")
+	}
+	return &Proxy{store: store, dial: dial, certs: certs, roots: roots}, nil
+}
+
+// ServeConn serves one connection the sandbox opened to its proxy port, then closes c.
+func (p *Proxy) ServeConn(ctx context.Context, sessionID string, c net.Conn) {
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	x := p.newExchange(sessionID, c, c)
+	defer x.closeUpstream()
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("egress: session %q: panic serving connection, closing it: %v", sessionID, r)
+		}
+	}()
+	x.serveProxy(ctx)
+}
+
+func (p *Proxy) evaluate(sessionID, host, method string, path *string) (d policy.Decision) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("egress: session %q: evaluating %s %q panicked, failing closed: %v", sessionID, method, host, r)
+			d = policy.Decision{}
+		}
+	}()
+	ev, ok := p.store.Get(sessionID)
+	if !ok {
+		log.Printf("egress: session %q has no egress policy, failing closed", sessionID)
+		return policy.Decision{}
+	}
+	return ev.Evaluate(host, method, path)
+}
+
+func (p *Proxy) transport(target string) *http.Transport {
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	return &http.Transport{
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			if addr != target {
+				return nil, fmt.Errorf("egress: transport for %s asked to dial %s", target, addr)
+			}
+			return p.dial(ctx, target)
+		},
+		TLSClientConfig:     &tls.Config{RootCAs: p.roots},
+		TLSHandshakeTimeout: handshakeTimeout,
+		DisableCompression:  true,
+		MaxIdleConnsPerHost: 1,
+		Protocols:           &protocols,
+	}
+}
+
+// headerLimit caps how much a request's header may read; http.ReadRequest itself is unbounded.
+type headerLimit struct {
+	r      io.Reader
+	remain int64
+}
+
+func (l *headerLimit) Read(p []byte) (int, error) {
+	if l.remain <= 0 {
+		return 0, errHeaderTooLarge
+	}
+	if int64(len(p)) > l.remain {
+		p = p[:l.remain]
+	}
+	n, err := l.r.Read(p)
+	l.remain -= int64(n)
+	return n, err
+}
+
+type bufferedConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+// requestBody never drains on Close: the transport may close it from its own goroutine
+// while the next request is being read from the same connection.
+type requestBody struct {
+	r   io.Reader
+	eof atomic.Bool
+}
+
+func (b *requestBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err == io.EOF {
+		b.eof.Store(true)
+	}
+	return n, err
+}
+
+func (b *requestBody) Close() error { return nil }
+
+type exchange struct {
+	p       *Proxy
+	session string
+	conn    net.Conn
+	limit   *headerLimit
+	br      *bufio.Reader
+	bw      *bufio.Writer
+	upKey   string
+	up      *http.Transport
+}
+
+func (p *Proxy) newExchange(session string, conn net.Conn, r io.Reader) *exchange {
+	limit := &headerLimit{r: r, remain: math.MaxInt64}
+	return &exchange{
+		p: p, session: session, conn: conn, limit: limit,
+		br: bufio.NewReader(limit), bw: bufio.NewWriterSize(conn, 16<<10),
+	}
+}
+
+func (x *exchange) readRequest() (*http.Request, error) {
+	x.limit.remain = maxHeaderBytes
+	req, err := http.ReadRequest(x.br)
+	x.limit.remain = math.MaxInt64
+	if err != nil && !errors.Is(err, io.EOF) {
+		x.writeStatus(http.StatusBadRequest)
+	}
+	return req, err
+}
+
+func (x *exchange) serveProxy(ctx context.Context) {
+	req, err := x.readRequest()
+	if err != nil {
+		return
+	}
+	if req.Method == http.MethodConnect {
+		x.connect(ctx, req)
+		return
+	}
+	for {
+		port, ok := parsePort(req.URL.Port(), "80")
+		if req.URL.Scheme != "http" || req.URL.Host == "" || !ok {
+			x.writeStatus(http.StatusBadRequest)
+			return
+		}
+		if !x.forward(ctx, req, "http", req.URL.Hostname(), port) {
+			return
+		}
+		if req, err = x.readRequest(); err != nil {
+			return
+		}
+	}
+}
+
+func (x *exchange) connect(ctx context.Context, req *http.Request) {
+	host, port, err := net.SplitHostPort(req.RequestURI)
+	port, ok := parsePort(port, "")
+	if err != nil || !ok {
+		x.writeStatus(http.StatusBadRequest)
+		return
+	}
+	label := "CONNECT " + strconv.Quote(host)
+	if !validHost(host) {
+		x.deny(req, label, &policy.BlockReason{Code: reasonInvalidHost})
+		return
+	}
+	d := x.p.evaluate(x.session, host, http.MethodConnect, nil)
+	if !d.Allow {
+		x.deny(req, label, d.Block)
+		return
+	}
+	if d.Intercept {
+		x.intercept(ctx, host, port)
+		return
+	}
+	x.passthrough(ctx, net.JoinHostPort(host, port))
+}
+
+func (x *exchange) established() bool {
+	x.bw.WriteString("HTTP/1.1 200 Connection established\r\n\r\n")
+	return x.bw.Flush() == nil
+}
+
+func (x *exchange) passthrough(ctx context.Context, target string) {
+	up, err := x.p.dial(ctx, target)
+	if err != nil {
+		log.Printf("egress: session %q: dial %q: %v", x.session, target, err)
+		x.writeStatus(http.StatusBadGateway)
+		return
+	}
+	defer up.Close()
+	stop := context.AfterFunc(ctx, func() { up.Close() })
+	defer stop()
+	if !x.established() {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		halfCopy(up, x.br, x.conn)
+	}()
+	halfCopy(x.conn, up, up)
+	<-done
+}
+
+func halfCopy(dst net.Conn, src io.Reader, srcConn net.Conn) {
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		srcConn.Close()
+		return
+	}
+	if cw, ok := dst.(interface{ CloseWrite() error }); ok && cw.CloseWrite() == nil {
+		return
+	}
+	dst.Close()
+}
+
+func (x *exchange) intercept(ctx context.Context, host, port string) {
+	if !x.established() {
+		return
+	}
+	x.conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	first, err := x.br.Peek(1)
+	if err != nil {
+		return
+	}
+	var inner net.Conn = &bufferedConn{Conn: x.conn, r: x.br}
+	scheme := "http"
+	if first[0] == tlsHandshakeRecord {
+		tc := tls.Server(inner, x.p.certs.serverTLS(host))
+		if err := tc.Handshake(); err != nil {
+			log.Printf("egress: session %q: TLS handshake for %q: %v", x.session, host, err)
+			return
+		}
+		inner, scheme = tc, "https"
+	}
+	x.conn.SetDeadline(time.Time{})
+	t := x.p.newExchange(x.session, inner, inner)
+	defer t.closeUpstream()
+	for {
+		req, err := t.readRequest()
+		if err != nil {
+			return
+		}
+		if req.Method == http.MethodConnect || req.URL.Opaque != "" {
+			t.writeStatus(http.StatusBadRequest)
+			return
+		}
+		if !t.forward(ctx, req, scheme, host, port) {
+			return
+		}
+	}
+}
+
+// forward evaluates req against host (the CONNECT target or absolute-URL host, never the Host
+// header) and relays it; it reports whether the client connection may carry another request.
+func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host, port string) bool {
+	label := req.Method + " " + strconv.Quote(host)
+	if !validHost(host) {
+		x.deny(req, label, &policy.BlockReason{Code: reasonInvalidHost})
+		return false
+	}
+	target := net.JoinHostPort(host, port)
+	u := &url.URL{
+		Scheme: scheme, Host: target, Path: req.URL.Path, RawPath: req.URL.RawPath,
+		RawQuery: req.URL.RawQuery, ForceQuery: req.URL.ForceQuery,
+	}
+	path := u.RequestURI()
+	d := x.p.evaluate(x.session, host, req.Method, &path)
+	if !d.Allow {
+		x.deny(req, label, d.Block)
+		return false
+	}
+	if d.Inject != nil && !hostHeaderMatches(req.Host, host) {
+		label = fmt.Sprintf("%s (Host header %q)", label, req.Host)
+		x.deny(req, label, &policy.BlockReason{Code: policy.ReasonHostHeaderMismatch})
+		return false
+	}
+	removeHopByHop(req.Header)
+	if d.Inject != nil {
+		setHeader(req.Header, d.Inject.Name, d.Inject.Value)
+	}
+	if _, ok := req.Header["User-Agent"]; !ok {
+		req.Header["User-Agent"] = []string{""}
+	}
+	body := &requestBody{r: req.Body}
+	out := &http.Request{
+		Method: req.Method, URL: u, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header: req.Header, Host: req.Host, Body: http.NoBody, ContentLength: req.ContentLength,
+		TransferEncoding: req.TransferEncoding, Trailer: req.Trailer,
+	}
+	if req.Body == http.NoBody {
+		body.eof.Store(true)
+	} else {
+		out.Body = body
+	}
+	if strings.EqualFold(req.Header.Get("Expect"), "100-continue") {
+		delete(req.Header, "Expect")
+		if out.Body != http.NoBody && req.ProtoAtLeast(1, 1) {
+			x.bw.WriteString("HTTP/1.1 100 Continue\r\n\r\n")
+			if x.bw.Flush() != nil {
+				return false
+			}
+		}
+	}
+	resp, err := x.upstream(scheme, target).RoundTrip(out.WithContext(ctx))
+	if err != nil {
+		log.Printf("egress: session %q: %s: upstream: %v", x.session, label, err)
+		x.writeStatus(http.StatusBadGateway)
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusSwitchingProtocols {
+		x.writeStatus(http.StatusBadGateway)
+		return false
+	}
+	return x.writeResponse(req, resp, req.Close || !body.eof.Load())
+}
+
+func (x *exchange) upstream(scheme, target string) *http.Transport {
+	if key := scheme + "://" + target; x.up == nil || x.upKey != key {
+		x.closeUpstream()
+		x.up, x.upKey = x.p.transport(target), key
+	}
+	return x.up
+}
+
+func (x *exchange) closeUpstream() {
+	if x.up != nil {
+		x.up.CloseIdleConnections()
+	}
+}
+
+func (x *exchange) writeResponse(req *http.Request, resp *http.Response, closeConn bool) bool {
+	removeHopByHop(resp.Header)
+	bodyless := req.Method == http.MethodHead || resp.StatusCode < 200 ||
+		resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified
+	chunked := false
+	if !bodyless {
+		delete(resp.Header, "Content-Length")
+		switch {
+		case resp.ContentLength >= 0:
+			resp.Header.Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+		case req.ProtoAtLeast(1, 1):
+			chunked = true
+			resp.Header.Set("Transfer-Encoding", "chunked")
+			if len(resp.Trailer) > 0 {
+				resp.Header.Set("Trailer", strings.Join(slices.Sorted(maps.Keys(resp.Trailer)), ", "))
+			}
+		default:
+			closeConn = true
+		}
+	}
+	if closeConn {
+		resp.Header.Set("Connection", "close")
+	}
+	_, reason, _ := strings.Cut(resp.Status, " ")
+	if reason == "" {
+		reason = http.StatusText(resp.StatusCode)
+	}
+	fmt.Fprintf(x.bw, "HTTP/1.1 %03d %s\r\n", resp.StatusCode, reason)
+	resp.Header.Write(x.bw)
+	x.bw.WriteString("\r\n")
+	var err error
+	switch {
+	case bodyless:
+	case resp.ContentLength >= 0:
+		_, err = io.CopyN(x.bw, resp.Body, resp.ContentLength)
+	case chunked:
+		cw := httputil.NewChunkedWriter(x.bw)
+		if err = copyFlushing(cw, resp.Body, x.bw); err == nil {
+			cw.Close()
+			resp.Trailer.Write(x.bw)
+			x.bw.WriteString("\r\n")
+		}
+	default:
+		err = copyFlushing(x.bw, resp.Body, x.bw)
+	}
+	if err == nil {
+		err = x.bw.Flush()
+	}
+	return err == nil && !closeConn
+}
+
+// copyFlushing flushes the headers and then every chunk as it arrives, so a streamed response
+// (SSE, git progress) is never held back waiting for the buffer to fill.
+func copyFlushing(dst io.Writer, src io.Reader, bw *bufio.Writer) error {
+	if err := bw.Flush(); err != nil {
+		return err
+	}
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			if ferr := bw.Flush(); ferr != nil {
+				return ferr
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// deny commits the 403 before formatting the reason, as addon.py's _deny does.
+func (x *exchange) deny(req *http.Request, label string, block *policy.BlockReason) {
+	x.writeStatus(http.StatusForbidden)
+	log.Printf("egress: session %q: blocked %s — %s", x.session, label, describe(block))
+	if req.Body == http.NoBody || strings.EqualFold(req.Header.Get("Expect"), "100-continue") {
+		return
+	}
+	x.conn.SetReadDeadline(time.Now().Add(drainTimeout))
+	io.CopyN(io.Discard, req.Body, maxDrainBytes)
+}
+
+func (x *exchange) writeStatus(code int) {
+	body := statusBodies[code]
+	fmt.Fprintf(x.bw, "HTTP/1.1 %d %s\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+		code, http.StatusText(code), len(body), body)
+	x.bw.Flush()
+}
+
+func describe(b *policy.BlockReason) string {
+	if b == nil {
+		return "reason=blocked"
+	}
+	switch b.Code {
+	case policy.ReasonMethodNotAllowed:
+		return fmt.Sprintf("reason=method-not-allowed (matched rule host=%q, allows methods=[%s])",
+			deref(b.Host), strings.Join(b.Methods, ", "))
+	case policy.ReasonHostNotListed:
+		return "reason=host-not-listed (no rule matched; default=deny)"
+	case policy.ReasonPathNotListed:
+		return fmt.Sprintf("reason=path-not-listed (no path_prefix rule covers path=%q; default=deny)", deref(b.Path))
+	}
+	return "reason=" + b.Code
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// validHost admits only what Evaluate lower-cases exactly as policy.py does: Go and Python
+// fold non-ASCII differently, so anything else is denied before evaluation.
+func validHost(h string) bool {
+	if h == "" || len(h) > maxHostLen {
+		return false
+	}
+	if strings.Contains(h, ":") {
+		a, err := netip.ParseAddr(h)
+		return err == nil && a.Zone() == ""
+	}
+	for i := range len(h) {
+		c := h[i]
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func parsePort(s, def string) (string, bool) {
+	if s == "" {
+		s = def
+	}
+	n, err := strconv.ParseUint(s, 10, 16)
+	if err != nil || n == 0 {
+		return "", false
+	}
+	return strconv.FormatUint(n, 10), true
+}
+
+// hostHeaderMatches ports addon.py's _host_header_matches: an absent Host header matches, and
+// the port is ignored. hostHeader is req.Host, which for absolute-form is the URL authority.
+func hostHeaderMatches(hostHeader, host string) bool {
+	if hostHeader == "" {
+		return true
+	}
+	m := authority.FindStringSubmatch(hostHeader)
+	return m != nil && strings.EqualFold(m[1]+m[2], host)
+}
+
+func setHeader(h http.Header, name, value string) {
+	for k := range h {
+		if strings.EqualFold(k, name) {
+			delete(h, k)
+		}
+	}
+	h.Set(name, value)
+}
+
+func removeHopByHop(h http.Header) {
+	for _, v := range h["Connection"] {
+		for name := range strings.SplitSeq(v, ",") {
+			if name = textproto.TrimString(name); name != "" {
+				h.Del(name)
+			}
+		}
+	}
+	for _, name := range hopByHop {
+		delete(h, name)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 )
@@ -241,9 +242,36 @@ func TestGlob(t *testing.T) {
 		{"[x", "[x", true},
 		{"a*b*c", "aXbYbZc", true},
 		{"a*b*c", "aXbYbZ", false},
+		{"*a*b", "aab", true},
+		{"a*a", "a", false},
+		{"*?", "", false},
+		{"**", "", true},
+		{"*[ab]", "xxb", true},
+		{"*.example.com", ".example.com", true},
+		{"*x*", "abc", false},
+		{"a*", "a", true},
 	} {
 		if got := globMatch(c.pat, c.s); got != c.want {
 			t.Errorf("globMatch(%q, %q) = %v, want %v", c.pat, c.s, got, c.want)
 		}
+	}
+}
+
+func TestGlobPathologicalIsFast(t *testing.T) {
+	pattern := strings.Repeat("*a", 12) + "*b"
+	host := strings.Repeat("a", 300)
+	done := make(chan bool, 1)
+	start := time.Now()
+	go func() { done <- globMatch(pattern, host) }()
+	select {
+	case got := <-done:
+		if got {
+			t.Fatal("pathological pattern must not match")
+		}
+		if d := time.Since(start); d > 100*time.Millisecond {
+			t.Fatalf("globMatch took %v, want < 100ms", d)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("globMatch did not finish within 100ms")
 	}
 }

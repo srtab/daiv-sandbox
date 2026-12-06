@@ -1,0 +1,732 @@
+package egress
+
+import (
+	"bufio"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"maps"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/api"
+)
+
+const forbiddenText = "egress: destination not allowed\n"
+
+type pki struct {
+	certPEM, keyPEM []byte
+	cert            *x509.Certificate
+	key             *ecdsa.PrivateKey
+}
+
+func pemBlock(typ string, der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: typ, Bytes: der})
+}
+
+func newKey(t *testing.T) *ecdsa.PrivateKey {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func newCA(t *testing.T, name string) *pki {
+	t.Helper()
+	key := newKey(t)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &pki{certPEM: pemBlock("CERTIFICATE", der), keyPEM: pemBlock("EC PRIVATE KEY", keyDER), cert: cert, key: key}
+}
+
+func (ca *pki) serverCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key := newKey(t)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "upstream"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, DNSNames: []string{"localhost", "mixed.test"},
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, &key.PublicKey, ca.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+type testEnv struct {
+	t       *testing.T
+	store   *Store
+	proxy   *Proxy
+	proxyCA *pki
+	upCA    *pki
+
+	mu     sync.Mutex
+	dialed []string
+	routes map[string]string
+}
+
+func newEnv(t *testing.T) *testEnv {
+	t.Helper()
+	e := &testEnv{t: t, proxyCA: newCA(t, "proxy-ca"), upCA: newCA(t, "upstream-ca"), routes: map[string]string{}}
+	store, err := OpenStore(filepath.Join(t.TempDir(), "egress.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewProxy(store, e.proxyCA.certPEM, e.proxyCA.keyPEM, e.dial, e.upCA.certPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.store, e.proxy = store, p
+	return e
+}
+
+func (e *testEnv) dial(ctx context.Context, hostport string) (net.Conn, error) {
+	e.mu.Lock()
+	e.dialed = append(e.dialed, hostport)
+	addr, ok := e.routes[hostport]
+	e.mu.Unlock()
+	if !ok {
+		if host, _, _ := net.SplitHostPort(hostport); host != "127.0.0.1" {
+			return nil, fmt.Errorf("test dialer: %s is not routable", hostport)
+		}
+		addr = hostport
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp", addr)
+}
+
+func (e *testEnv) dials() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.dialed)
+}
+
+func (e *testEnv) route(hostport, addr string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.routes[hostport] = addr
+}
+
+func (e *testEnv) set(session string, cfg api.EgressConfigRequest) {
+	e.t.Helper()
+	if err := e.store.Set(session, cfg); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *testEnv) client(session string, trustUpstream bool) *http.Client {
+	pool := x509.NewCertPool()
+	pool.AddCert(e.proxyCA.cert)
+	if trustUpstream {
+		pool.AddCert(e.upCA.cert)
+	}
+	tr := &http.Transport{
+		Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "egress.invalid:3128"}),
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			a, b := net.Pipe()
+			go e.proxy.ServeConn(context.Background(), session, b)
+			return a, nil
+		},
+		TLSClientConfig: &tls.Config{RootCAs: pool},
+	}
+	e.t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Transport: tr}
+}
+
+type rawConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func (e *testEnv) open(session string) *rawConn {
+	a, b := net.Pipe()
+	done := make(chan struct{})
+	go func() {
+		e.proxy.ServeConn(context.Background(), session, b)
+		close(done)
+	}()
+	e.t.Cleanup(func() {
+		a.Close()
+		<-done
+	})
+	a.SetDeadline(time.Now().Add(10 * time.Second))
+	return &rawConn{Conn: a, br: bufio.NewReader(a)}
+}
+
+func (c *rawConn) roundTrip(t *testing.T, request string) (*http.Response, string) {
+	t.Helper()
+	go c.Write([]byte(request))
+	resp, err := http.ReadResponse(c.br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode == http.StatusOK && strings.HasPrefix(request, "CONNECT ") {
+		return resp, ""
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, string(body)
+}
+
+func (e *testEnv) raw(session, request string) (*http.Response, string) {
+	e.t.Helper()
+	return e.open(session).roundTrip(e.t, request)
+}
+
+type seen struct {
+	method, uri, host string
+	auth              []string
+}
+
+type upstream struct {
+	*httptest.Server
+	mu   sync.Mutex
+	reqs []seen
+}
+
+func (u *upstream) requests() []seen {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return slices.Clone(u.reqs)
+}
+
+func (u *upstream) hostport() string { return u.Listener.Addr().String() }
+
+func (e *testEnv) upstream(useTLS bool, h http.HandlerFunc) *upstream {
+	u := &upstream{}
+	u.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u.mu.Lock()
+		u.reqs = append(u.reqs, seen{r.Method, r.RequestURI, r.Host, r.Header.Values("Authorization")})
+		u.mu.Unlock()
+		if h != nil {
+			h(w, r)
+			return
+		}
+		io.WriteString(w, "ok")
+	}))
+	if useTLS {
+		u.TLS = &tls.Config{Certificates: []tls.Certificate{e.upCA.serverCert(e.t)}}
+		u.StartTLS()
+	} else {
+		u.Start()
+	}
+	e.t.Cleanup(u.Close)
+	return u
+}
+
+func do(t *testing.T, c *http.Client, req *http.Request) (*http.Response, string) {
+	t.Helper()
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, string(body)
+}
+
+func newRequest(t *testing.T, method, target string, body io.Reader) *http.Request {
+	t.Helper()
+	req, err := http.NewRequest(method, target, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
+func wantForbidden(t *testing.T, resp *http.Response, body string) {
+	t.Helper()
+	if resp.StatusCode != http.StatusForbidden || body != forbiddenText {
+		t.Fatalf("got %d %q, want 403 %q", resp.StatusCode, body, forbiddenText)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "text/plain" {
+		t.Fatalf("Content-Type = %q, want text/plain", ct)
+	}
+}
+
+func TestInjectsToken(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	req := newRequest(t, "GET", up.URL+"/g/app.git/info/refs?service=git-upload-pack", nil)
+	req.Header.Set("Authorization", "Bearer client")
+	req.Header["authorization"] = []string{"Bearer lower"}
+	resp, body := do(t, e.client("s", false), req)
+	if resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Fatalf("got %d %q", resp.StatusCode, body)
+	}
+	if issuer := resp.TLS.PeerCertificates[0].Issuer.CommonName; issuer != "proxy-ca" {
+		t.Fatalf("leaf issued by %q, want the proxy CA", issuer)
+	}
+	got := up.requests()
+	if len(got) != 1 || !slices.Equal(got[0].auth, []string{"Bearer A"}) {
+		t.Fatalf("upstream saw %+v, want exactly Authorization: Bearer A", got)
+	}
+	if got[0].uri != "/g/app.git/info/refs?service=git-upload-pack" {
+		t.Fatalf("upstream request-target = %q", got[0].uri)
+	}
+}
+
+func TestConnectDenied(t *testing.T) {
+	e := newEnv(t)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	resp, body := e.raw("s", "CONNECT evil.example:443 HTTP/1.1\r\nHost: evil.example:443\r\n\r\n")
+	wantForbidden(t, resp, body)
+	if d := e.dials(); len(d) != 0 {
+		t.Fatalf("denied CONNECT dialed %v", d)
+	}
+}
+
+func TestMethodDenied(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", api.EgressConfigRequest{Policy: api.EgressPolicy{
+		Default: "deny", Rules: []api.EgressRule{{Host: "127.0.0.1", Methods: []string{"GET"}}},
+	}})
+	c := e.client("s", false)
+	if resp, _ := do(t, c, newRequest(t, "GET", up.URL+"/x", nil)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET = %d, want 200", resp.StatusCode)
+	}
+	resp, body := do(t, c, newRequest(t, "POST", up.URL+"/x", strings.NewReader("payload")))
+	wantForbidden(t, resp, body)
+	got := up.requests()
+	if len(got) != 1 || got[0].method != "GET" {
+		t.Fatalf("upstream saw %+v, want only the GET", got)
+	}
+}
+
+func TestHostHeaderMismatch(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c := e.client("s", false)
+	for _, host := range []string{"other.example", "127.0.0.1.evil", "[::1]", "127.0.0.1:443:1"} {
+		req := newRequest(t, "GET", up.URL+"/x", nil)
+		req.Host = host
+		resp, body := do(t, c, req)
+		wantForbidden(t, resp, body)
+	}
+	tunnel := e.open("s")
+	if resp, _ := tunnel.roundTrip(t, "CONNECT 127.0.0.1:1 HTTP/1.1\r\n\r\n"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT = %d", resp.StatusCode)
+	}
+	resp, body := tunnel.roundTrip(t, "GET http://other.example/x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+	wantForbidden(t, resp, body)
+	if d := e.dials(); len(d) != 0 {
+		t.Fatalf("Host mismatch contacted upstream: %v", d)
+	}
+	for _, host := range []string{"127.0.0.1", "127.0.0.1:1", up.hostport()} {
+		req := newRequest(t, "GET", up.URL+"/x", nil)
+		req.Host = host
+		if resp, _ := do(t, c, req); resp.StatusCode != http.StatusOK {
+			t.Fatalf("Host %q = %d, want 200 (port is ignored)", host, resp.StatusCode)
+		}
+	}
+	for _, r := range up.requests() {
+		if !slices.Equal(r.auth, []string{"Bearer A"}) || !strings.HasPrefix(r.host, "127.0.0.1") {
+			t.Fatalf("upstream saw %+v", r)
+		}
+	}
+	if n := len(up.requests()); n != 3 {
+		t.Fatalf("upstream saw %d requests, want 3", n)
+	}
+}
+
+func TestPassthroughNotIntercepted(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", api.EgressConfigRequest{Policy: api.EgressPolicy{
+		Default: "deny", Intercept: "credentialed", Rules: []api.EgressRule{{Host: "127.0.0.1"}},
+	}})
+	resp, body := do(t, e.client("s", true), newRequest(t, "GET", up.URL+"/", nil))
+	if resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Fatalf("got %d %q", resp.StatusCode, body)
+	}
+	if !slices.Equal(resp.TLS.PeerCertificates[0].Raw, up.TLS.Certificates[0].Certificate[0]) {
+		t.Fatalf("client saw a certificate issued by %q, want the upstream's own",
+			resp.TLS.PeerCertificates[0].Issuer.CommonName)
+	}
+}
+
+func TestPlainHTTP(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(false, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	req := newRequest(t, "GET", up.URL+"/plain?q=1", nil)
+	req.Header.Set("Authorization", "Bearer client")
+	resp, body := do(t, e.client("s", false), req)
+	if resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Fatalf("got %d %q", resp.StatusCode, body)
+	}
+
+	c := e.open("s")
+	if resp, _ := c.roundTrip(t, "CONNECT "+up.hostport()+" HTTP/1.1\r\n\r\n"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT = %d", resp.StatusCode)
+	}
+	resp, body = c.roundTrip(t, "POST /inside HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\nhi")
+	if resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Fatalf("plain HTTP inside a tunnel: %d %q", resp.StatusCode, body)
+	}
+
+	got := up.requests()
+	if len(got) != 2 {
+		t.Fatalf("upstream saw %d requests, want 2", len(got))
+	}
+	for i, want := range []string{"/plain?q=1", "/inside"} {
+		if got[i].uri != want || !slices.Equal(got[i].auth, []string{"Bearer A"}) {
+			t.Fatalf("upstream request %d = %+v, want origin-form %q with Bearer A", i, got[i], want)
+		}
+	}
+}
+
+type patternReader struct{ n, size int64 }
+
+func (r *patternReader) Read(p []byte) (int, error) {
+	if r.n >= r.size {
+		return 0, io.EOF
+	}
+	p = p[:min(int64(len(p)), r.size-r.n)]
+	for i := range p {
+		p[i] = byte((r.n + int64(i)) * 7 >> 3)
+	}
+	r.n += int64(len(p))
+	return len(p), nil
+}
+
+func liveHeap() uint64 {
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapAlloc
+}
+
+type heapProbe struct {
+	r       io.Reader
+	n, size int64
+	peak    *atomic.Uint64
+}
+
+func (h *heapProbe) Read(p []byte) (int, error) {
+	n, err := h.r.Read(p)
+	for _, mark := range []int64{h.size / 4, h.size / 2, 3 * h.size / 4} {
+		if h.n < mark && h.n+int64(n) >= mark {
+			if v := liveHeap(); v > h.peak.Load() {
+				h.peak.Store(v)
+			}
+		}
+	}
+	h.n += int64(n)
+	return n, err
+}
+
+func TestStreamsLargeBody(t *testing.T) {
+	const size = 50 << 20
+	sum := sha256.New()
+	io.Copy(sum, &patternReader{size: size})
+	wantSum := fmt.Sprintf("%x", sum.Sum(nil))
+
+	e := newEnv(t)
+	var upPeak, downPeak atomic.Uint64
+	up := e.upstream(true, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/up":
+			h := sha256.New()
+			n, err := io.Copy(h, &heapProbe{r: r.Body, size: size, peak: &upPeak})
+			if err != nil || n != size {
+				http.Error(w, fmt.Sprintf("received %d bytes: %v", n, err), http.StatusInternalServerError)
+				return
+			}
+			fmt.Fprintf(w, "%x", h.Sum(nil))
+		case "/down":
+			io.Copy(w, &patternReader{size: size})
+		}
+	})
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c := e.client("s", false)
+	do(t, c, newRequest(t, "GET", up.URL+"/warm", nil))
+	base := liveHeap()
+
+	req := newRequest(t, "POST", up.URL+"/up", &patternReader{size: size})
+	req.ContentLength = size
+	if resp, body := do(t, c, req); resp.StatusCode != http.StatusOK || body != wantSum {
+		t.Fatalf("upload: %d %q, want sha256 %s", resp.StatusCode, body, wantSum)
+	}
+
+	resp, err := c.Get(up.URL + "/down")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, &heapProbe{r: resp.Body, size: size, peak: &downPeak})
+	resp.Body.Close()
+	if err != nil || n != size || fmt.Sprintf("%x", h.Sum(nil)) != wantSum {
+		t.Fatalf("download: %d bytes, err %v, chunked=%v", n, err, slices.Contains(resp.TransferEncoding, "chunked"))
+	}
+
+	for name, peak := range map[string]uint64{"upload": upPeak.Load(), "download": downPeak.Load()} {
+		growth := int64(peak) - int64(base)
+		t.Logf("%s: live heap mid-transfer grew by %d KiB", name, growth>>10)
+		if peak == 0 || growth > 16<<20 {
+			t.Fatalf("%s: live heap grew by %d bytes mid-transfer, want < 16 MiB", name, growth)
+		}
+	}
+}
+
+func TestSessionsIsolated(t *testing.T) {
+	const perSession = 200
+	e := newEnv(t)
+	var inflight, maxInflight atomic.Int64
+	up := e.upstream(true, func(w http.ResponseWriter, r *http.Request) {
+		n := inflight.Add(1)
+		defer inflight.Add(-1)
+		for m := maxInflight.Load(); n > m && !maxInflight.CompareAndSwap(m, n); m = maxInflight.Load() {
+		}
+		time.Sleep(5 * time.Millisecond)
+	})
+	clients := map[string]*http.Client{}
+	for _, s := range []string{"A", "B"} {
+		e.set(s, injectConfig("127.0.0.1", s))
+		clients[s] = e.client(s, false)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for s, c := range clients {
+		spoof := map[string]string{"A": "B", "B": "A"}[s]
+		for i := range perSession {
+			wg.Go(func() {
+				<-start
+				req, _ := http.NewRequest("GET", fmt.Sprintf("%s/%s/%d", up.URL, s, i), nil)
+				req.Header.Set("Authorization", "Bearer "+spoof)
+				resp, err := c.Do(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					t.Errorf("%s/%d: status %d", s, i, resp.StatusCode)
+				}
+			})
+		}
+	}
+	close(start)
+	wg.Wait()
+
+	got := up.requests()
+	if len(got) != 2*perSession {
+		t.Fatalf("upstream saw %d requests, want %d", len(got), 2*perSession)
+	}
+	for _, r := range got {
+		session := strings.Split(r.uri, "/")[1]
+		if !slices.Equal(r.auth, []string{"Bearer " + session}) {
+			t.Fatalf("request %s carried %v, want only its own session's token", r.uri, r.auth)
+		}
+	}
+	t.Logf("max concurrent upstream requests: %d", maxInflight.Load())
+	if maxInflight.Load() < 2 {
+		t.Fatal("requests never overlapped")
+	}
+}
+
+func TestErrorFailsClosed(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	plainGet := "GET http://" + up.hostport() + "/ HTTP/1.1\r\nHost: " + up.hostport() + "\r\n\r\n"
+	connect := "CONNECT " + up.hostport() + " HTTP/1.1\r\n\r\n"
+
+	for _, request := range []string{connect, plainGet} {
+		resp, body := e.raw("unknown", request)
+		wantForbidden(t, resp, body)
+	}
+
+	broken := map[string]storeEntry{"panics": {}}
+	e.store.m.Store(&broken)
+	resp, body := e.raw("panics", connect)
+	wantForbidden(t, resp, body)
+	if d := e.dials(); len(d) != 0 {
+		t.Fatalf("failed-closed requests dialed %v", d)
+	}
+
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c := e.client("s", false)
+	if resp, _ := do(t, c, newRequest(t, "GET", up.URL+"/first", nil)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first request = %d", resp.StatusCode)
+	}
+	if err := e.store.Delete("s"); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = do(t, c, newRequest(t, "GET", up.URL+"/second", nil))
+	wantForbidden(t, resp, body)
+	if got := up.requests(); len(got) != 1 {
+		t.Fatalf("upstream saw %+v, want only the first request", got)
+	}
+}
+
+func TestHostileHostDenied(t *testing.T) {
+	e := newEnv(t)
+	e.set("s", api.EgressConfigRequest{Policy: api.EgressPolicy{Default: "allow", Intercept: "credentialed"}})
+	longest := strings.Repeat("a", 250) + ".io"
+	for _, request := range []string{
+		"CONNECT İ.example:443 HTTP/1.1\r\n\r\n",
+		"CONNECT " + longest + "a:443 HTTP/1.1\r\n\r\n",
+		"CONNECT [fe80::1%25eth0]:443 HTTP/1.1\r\n\r\n",
+		"GET http://İ.example/ HTTP/1.1\r\n\r\n",
+		"GET http://" + longest + "a/ HTTP/1.1\r\n\r\n",
+	} {
+		resp, body := e.raw("s", request)
+		wantForbidden(t, resp, body)
+	}
+	for _, request := range []string{
+		"CONNECT exa%6dple.com:443 HTTP/1.1\r\n\r\n",
+		"CONNECT 127.0.0.1\x00.evil:443 HTTP/1.1\r\n\r\n",
+		"CONNECT example.com HTTP/1.1\r\n\r\n",
+		"GET /origin-form HTTP/1.1\r\nHost: example.com\r\n\r\n",
+		"GET http://example.com:0/ HTTP/1.1\r\n\r\n",
+	} {
+		if resp, _ := e.raw("s", request); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%q = %d, want 400", request, resp.StatusCode)
+		}
+	}
+	if d := e.dials(); len(d) != 0 {
+		t.Fatalf("hostile hosts dialed: %v", d)
+	}
+	resp, _ := e.raw("s", "CONNECT "+longest+":443 HTTP/1.1\r\n\r\n")
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("253-byte host = %d, want 502 from the test dialer", resp.StatusCode)
+	}
+	if d := e.dials(); !slices.Equal(d, []string{longest + ":443"}) {
+		t.Fatalf("dialed %v", d)
+	}
+}
+
+func TestDialsEvaluatedHost(t *testing.T) {
+	e := newEnv(t)
+	plain := e.upstream(false, nil)
+	secure := e.upstream(true, nil)
+	e.route("Upstream.Test:8080", plain.hostport())
+	e.route("MiXeD.Test:443", secure.hostport())
+	e.set("s", api.EgressConfigRequest{Policy: api.EgressPolicy{Default: "allow", Intercept: "credentialed"}})
+
+	resp, _ := e.raw("s", "GET http://Upstream.Test:8080/x HTTP/1.1\r\nHost: other.example\r\n\r\n")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("plain = %d", resp.StatusCode)
+	}
+	if got := plain.requests(); len(got) != 1 || got[0].host != "Upstream.Test:8080" {
+		t.Fatalf("upstream saw %+v, want Host from the request-target (RFC 7230 §5.4)", got)
+	}
+	if resp, _ := do(t, e.client("s", true), newRequest(t, "GET", "https://MiXeD.Test/", nil)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("passthrough = %d", resp.StatusCode)
+	}
+	if d := e.dials(); !slices.Equal(d, []string{"Upstream.Test:8080", "MiXeD.Test:443"}) {
+		t.Fatalf("dialed %v, want the evaluated host strings", d)
+	}
+}
+
+func TestNewProxyRejectsBadCA(t *testing.T) {
+	store, _ := OpenStore(filepath.Join(t.TempDir(), "egress.json"))
+	ca, other := newCA(t, "a"), newCA(t, "b")
+	leaf := ca.serverCert(t)
+	leafKey, _ := x509.MarshalECPrivateKey(leaf.PrivateKey.(*ecdsa.PrivateKey))
+	for name, pair := range map[string][2][]byte{
+		"mismatched key": {ca.certPEM, other.keyPEM},
+		"not a CA":       {pemBlock("CERTIFICATE", leaf.Certificate[0]), pemBlock("EC PRIVATE KEY", leafKey)},
+	} {
+		if _, err := NewProxy(store, pair[0], pair[1], nil, nil); err == nil {
+			t.Fatalf("%s: NewProxy accepted it", name)
+		}
+	}
+	if _, err := NewProxy(store, ca.certPEM, ca.keyPEM, nil, []byte("junk")); err == nil {
+		t.Fatal("NewProxy accepted extra roots without certificates")
+	}
+}
+
+func TestExecEnv(t *testing.T) {
+	const bundle = "/etc/ssl/certs/ca-certificates.crt"
+	const proxyURL = "http://127.0.0.1:3128"
+	const loopback = "localhost,127.0.0.1,::1"
+	want := map[string]string{
+		"HTTP_PROXY": proxyURL, "HTTPS_PROXY": proxyURL, "http_proxy": proxyURL, "https_proxy": proxyURL,
+		"ALL_PROXY": proxyURL, "NO_PROXY": loopback, "no_proxy": loopback,
+		"NODE_EXTRA_CA_CERTS": bundle, "GIT_SSL_CAINFO": bundle, "REQUESTS_CA_BUNDLE": bundle,
+		"CURL_CA_BUNDLE": bundle, "SSL_CERT_FILE": bundle, "PIP_CERT": bundle,
+	}
+	if got := ExecEnv(bundle); !maps.Equal(got, want) {
+		t.Fatalf("ExecEnv = %v, want %v", got, want)
+	}
+}
+
+func TestLeafCertificates(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c := e.client("s", false)
+	c.Transport.(*http.Transport).TLSClientConfig.ServerName = "LocalHost"
+	resp, _ := do(t, c, newRequest(t, "GET", up.URL+"/", nil))
+	if leaf := resp.TLS.PeerCertificates[0]; !slices.Equal(leaf.DNSNames, []string{"localhost"}) || len(leaf.IPAddresses) != 0 {
+		t.Fatalf("leaf for SNI LocalHost has DNS %v IP %v", leaf.DNSNames, leaf.IPAddresses)
+	}
+	if got := up.requests(); len(got) != 1 || !slices.Equal(got[0].auth, []string{"Bearer A"}) {
+		t.Fatalf("upstream saw %+v", got)
+	}
+
+	cache := e.proxy.certs
+	first, err := cache.get("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := cache.get("EXAMPLE.com"); again != first {
+		t.Fatal("leaf not cached by name")
+	}
+	for i := range maxCachedLeaves + 10 {
+		if _, err := cache.get(fmt.Sprintf("h%d.example", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(cache.leaves); n > maxCachedLeaves {
+		t.Fatalf("cache holds %d leaves, bound is %d", n, maxCachedLeaves)
+	}
+}
