@@ -30,13 +30,16 @@ FROM python:3.14-slim-trixie AS bench-sandbox
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/*
 
-# The base image's CMD plus trust in the test upstream's CA.
+# The base image's CMD plus the test upstream's CA. ssl_verify_upstream_trusted_ca replaces mitmproxy's
+# default (certifi) bundle, so the file holds certifi's roots and the upstream CA together.
 FROM ghcr.io/srtab/daiv-sandbox-egress:dev AS sidecar-baseline
-COPY --chmod=0644 testinfra/context/upstream-ca.crt /addon/upstream-ca.crt
+RUN --mount=type=bind,source=testinfra/context/upstream-ca.crt,target=/tmp/upstream-ca.crt \
+    cat "$(python3 -c 'import certifi; print(certifi.where())')" /tmp/upstream-ca.crt >/addon/upstream-trust.pem \
+    && chmod 0644 /addon/upstream-trust.pem
 CMD ["mitmdump", "--mode", "regular", "--listen-host", "0.0.0.0", "--listen-port", "8080", \
      "--set", "confdir=/run/egress", "--set", "connection_strategy=lazy", \
      "--set", "stream_large_bodies=256k", "--set", "rawtcp=false", \
-     "--set", "ssl_verify_upstream_trusted_ca=/addon/upstream-ca.crt", "-s", "/addon/addon.py"]
+     "--set", "ssl_verify_upstream_trusted_ca=/addon/upstream-trust.pem", "-s", "/addon/addon.py"]
 
 FROM scratch AS scratch-image
 COPY <<EOF /poc-scratch
