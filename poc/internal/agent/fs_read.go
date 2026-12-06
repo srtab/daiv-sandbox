@@ -107,7 +107,10 @@ func (w *Workspace) Read(req api.FsReadRequest) api.FsReadResponse {
 		limit = readDefaultLimit
 	}
 	lines := splitLines(string(raw))
-	end := min(offset+limit, len(lines))
+	end := len(lines)
+	if offset < len(lines) && limit < len(lines)-offset {
+		end = offset + limit
+	}
 	var page []string
 	if offset < len(lines) {
 		page = lines[offset:end]

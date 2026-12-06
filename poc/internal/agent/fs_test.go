@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -517,4 +518,312 @@ func TestDeleteMissing(t *testing.T) {
 func mustTime(t *testing.T) time.Time {
 	t.Helper()
 	return time.Now().Add(-48 * time.Hour)
+}
+
+func TestFsReadHugeLimitDoesNotOverflow(t *testing.T) {
+	w := newWS(t)
+	put(t, w, "tmp/a.txt", "a\nb\nc\n")
+	r := w.Read(api.FsReadRequest{Path: "/workspace/tmp/a.txt", Offset: 1, Limit: math.MaxInt64})
+	eq(t, *r.Content, "b\nc")
+	eq(t, *r.EndLine, 3)
+	r = w.Read(api.FsReadRequest{Path: "/workspace/tmp/a.txt", Offset: math.MaxInt64, Limit: math.MaxInt64})
+	eq(t, code(r.Error), "invalid_offset")
+}
+
+func wsWith(t *testing.T, files map[string]string) *Workspace {
+	t.Helper()
+	w := newWS(t)
+	for k, v := range files {
+		put(t, w, k, v)
+	}
+	return w
+}
+
+func TestFsWriteThenReadRoundtrip(t *testing.T) {
+	w := newWS(t)
+	if r := w.Write("/workspace/tmp/note.txt", 0o644, strings.NewReader("from-agent\n")); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	eq(t, *w.Read(api.FsReadRequest{Path: "/workspace/tmp/note.txt"}).Content, "from-agent")
+}
+
+func TestFsWriteAcceptsRepoSubdir(t *testing.T) {
+	w := newWS(t)
+	if r := w.Write("/workspace/repo/sub/x.py", 0o644, strings.NewReader("x")); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+}
+
+func TestFsWriteRejectsOutsideWorkspace(t *testing.T) {
+	w := newWS(t)
+	for _, p := range []string{"/etc/passwd", "/workspace", "/workspace/", "/workspacerepo/x", "/tmp/x"} {
+		eq(t, code(w.Write(p, 0o644, strings.NewReader("x")).Error), "invalid_path")
+	}
+}
+
+func TestFsWriteConflictReturnsQuietError(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.txt": "old"})
+	r := w.Write("/workspace/tmp/a.txt", 0o644, strings.NewReader("new"))
+	eq(t, code(r.Error), "already_exists")
+	if !strings.Contains(r.Error.Message, "already exists") {
+		t.Fatal(r.Error.Message)
+	}
+}
+
+func TestFsLsReturnsEntries(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.py": "x", "tmp/sub/b.py": "y"})
+	r := w.Ls(api.FsLsRequest{Path: "/workspace/tmp"})
+	eq(t, fmt.Sprint(r.Entries), fmt.Sprint([]api.FsEntry{{Path: "/workspace/tmp/a.py"}, {Path: "/workspace/tmp/sub", IsDir: true}}))
+}
+
+func TestFsDirEndpointsRejectTraversal(t *testing.T) {
+	w := newWS(t)
+	for _, p := range []string{"/workspace/tmp/../..", "/workspace/../etc", "/etc"} {
+		eq(t, code(w.Ls(api.FsLsRequest{Path: p}).Error), "invalid_path")
+		eq(t, code(w.Grep(api.FsGrepRequest{Pattern: "x", Path: p}).Error), "invalid_path")
+		eq(t, code(w.Glob(api.FsGlobRequest{Pattern: "*", Path: p}).Error), "invalid_path")
+	}
+}
+
+func TestFsLsMissingReturnsNotFound(t *testing.T) {
+	w := newWS(t)
+	r := w.Ls(api.FsLsRequest{Path: "/workspace/tmp/missing"})
+	eq(t, code(r.Error), "not_found")
+	eq(t, len(r.Entries), 0)
+}
+
+func TestFsLsOnFileReturnsNotADirectory(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/f.txt": "x"})
+	eq(t, code(w.Ls(api.FsLsRequest{Path: "/workspace/tmp/f.txt"}).Error), "not_a_directory")
+}
+
+func TestFsLsInvalidPathReturns200InvalidPath(t *testing.T) {
+	w := newWS(t)
+	eq(t, code(w.Ls(api.FsLsRequest{Path: "relative"}).Error), "invalid_path")
+}
+
+func TestFsReadDirectoryReturnsIsADirectory(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/f.txt": "x"})
+	eq(t, code(w.Read(api.FsReadRequest{Path: "/workspace/tmp"}).Error), "is_a_directory")
+}
+
+func TestFsDeleteReportsRemovedFlag(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/f.txt": "x"})
+	eq(t, w.Delete(api.FsDeleteRequest{Path: "/workspace/tmp/f.txt"}).Removed, true)
+	eq(t, w.Delete(api.FsDeleteRequest{Path: "/workspace/tmp/f.txt"}).Removed, false)
+}
+
+func TestFsDeleteDirectoryReturnsIsADirectory(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/d/f.txt": "x"})
+	eq(t, code(w.Delete(api.FsDeleteRequest{Path: "/workspace/tmp/d"}).Error), "is_a_directory")
+}
+
+func TestFsDeleteRejectsOutsideWorkspaceAndBareRoot(t *testing.T) {
+	w := newWS(t)
+	for _, p := range []string{"/etc/passwd", "/workspace"} {
+		eq(t, code(w.Delete(api.FsDeleteRequest{Path: p}).Error), "invalid_path")
+	}
+}
+
+func TestFsGrepMissingDirectoryReturnsNotFound(t *testing.T) {
+	w := newWS(t)
+	g := w.Grep(api.FsGrepRequest{Pattern: "x", Path: "/workspace/repo/.cursor/skills"})
+	eq(t, code(g.Error), "not_found")
+	eq(t, len(g.Matches), 0)
+}
+
+func TestFsGrepInvalidPatternReturnsInvalidPatternCode(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.txt": "x"})
+	eq(t, code(w.Grep(api.FsGrepRequest{Pattern: "(", Path: "/workspace/tmp"}).Error), "invalid_pattern")
+}
+
+func TestFsGrepCapBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		n         int
+		truncated bool
+	}{{199, false}, {200, false}, {201, true}} {
+		w := wsWith(t, map[string]string{"tmp/m.txt": strings.Repeat("hit\n", tc.n)})
+		g := w.Grep(api.FsGrepRequest{Pattern: "hit", Path: "/workspace/tmp"})
+		eq(t, len(g.Matches), min(tc.n, 200))
+		eq(t, g.Truncated, tc.truncated)
+	}
+}
+
+func TestFsGlobUnbalancedBracketIsLiteral(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/[": "x", "tmp/a.py": "x"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "[", Path: "/workspace/tmp"}).Matches), []string{"/workspace/tmp/["})
+}
+
+func TestFsGlobFiltersByPattern(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.py": "x", "tmp/b.txt": "x", "tmp/sub/c.py": "x"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "*.py", Path: "/workspace/tmp"}).Matches), []string{"/workspace/tmp/a.py"})
+}
+
+func TestFsGlobCharClasses(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.py": "x", "tmp/b.py": "x", "tmp/c.py": "x"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "[ab].py", Path: "/workspace/tmp"}).Matches), []string{"/workspace/tmp/a.py", "/workspace/tmp/b.py"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "[!a]*.py", Path: "/workspace/tmp"}).Matches), []string{"/workspace/tmp/b.py", "/workspace/tmp/c.py"})
+}
+
+func TestFsGlobMissingDirectoryReturnsNotFound(t *testing.T) {
+	w := newWS(t)
+	r := w.Glob(api.FsGlobRequest{Pattern: "**/*", Path: "/workspace/repo/.cursor/skills"})
+	eq(t, code(r.Error), "not_found")
+	eq(t, len(r.Matches), 0)
+}
+
+func TestFsGlobResultsAreSorted(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/c.py": "x", "tmp/a.py": "x", "tmp/b.py": "x"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "*.py", Path: "/workspace/tmp"}).Matches),
+		[]string{"/workspace/tmp/a.py", "/workspace/tmp/b.py", "/workspace/tmp/c.py"})
+}
+
+func TestGlobToRegexTable(t *testing.T) {
+	for _, c := range []struct {
+		pat, s string
+		want   bool
+	}{
+		{"*.py", "a.py", true}, {"*.py", "a.txt", false}, {"*.py", "sub/a.py", false},
+		{"**/*.py", "x/y/a.py", true}, {"**/*.py", "a.py", true}, {"a?c", "abc", true}, {"a?c", "ac", false},
+		{"[!x]file", "yfile", true}, {"[!x]file", "xfile", false},
+	} {
+		re, err := globRegexp(c.pat)
+		if err != nil || re.MatchString(c.s) != c.want {
+			t.Errorf("%q vs %q: want %v err %v", c.pat, c.s, c.want, err)
+		}
+	}
+}
+
+func TestFsReadMissingFile(t *testing.T) {
+	w := newWS(t)
+	eq(t, code(w.Read(api.FsReadRequest{Path: "/workspace/tmp/x"}).Error), "not_found")
+}
+
+func TestFsReadEmptyFile(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/e.txt": ""})
+	r := w.Read(api.FsReadRequest{Path: "/workspace/tmp/e.txt"})
+	if *r.Encoding != "utf-8" || r.TotalLines != nil || r.EndLine != nil || r.Truncated {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestFsReadReportsLineWindow(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 10; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	w := wsWith(t, map[string]string{"tmp/a.txt": strings.Join(lines, "\n")})
+	for _, c := range []struct {
+		off, lim int
+		content  string
+		end      int
+	}{{2, 3, "line 3\nline 4\nline 5", 5}, {7, 5, "line 8\nline 9\nline 10", 10}} {
+		r := w.Read(api.FsReadRequest{Path: "/workspace/tmp/a.txt", Offset: c.off, Limit: c.lim})
+		eq(t, *r.Content, c.content)
+		eq(t, *r.TotalLines, 10)
+		eq(t, *r.EndLine, c.end)
+		eq(t, r.Truncated, false)
+	}
+}
+
+func TestFsEditStringNotFound(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.txt": "hello"})
+	eq(t, code(w.Edit(api.FsEditRequest{Path: "/workspace/tmp/a.txt", Old: "zzz", New: "y"}).Error), "string_not_found")
+}
+
+func TestFsEditDirectoryReturnsIsADirectory(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/d/f": "x"})
+	eq(t, code(w.Edit(api.FsEditRequest{Path: "/workspace/tmp/d", Old: "a", New: "b"}).Error), "is_a_directory")
+}
+
+func TestFsEditSuccessReturnsCount(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.txt": "hello world"})
+	r := w.Edit(api.FsEditRequest{Path: "/workspace/tmp/a.txt", Old: "world", New: "there"})
+	eq(t, *r.Occurrences, 1)
+}
+
+func TestEditRoundtripAndBashSeesIt(t *testing.T) {
+	w := wsWith(t, map[string]string{"repo/README.md": "# workspace test\n"})
+	if r := w.Edit(api.FsEditRequest{Path: "/workspace/repo/README.md", Old: "workspace", New: "edited"}); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	data, _ := os.ReadFile(filepath.Join(w.Root, "repo/README.md"))
+	eq(t, string(data), "# edited test\n")
+}
+
+func TestLsAndGlobRoundtrip(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/top.py": "x", "tmp/sub/deep.py": "y"})
+	ls := w.Ls(api.FsLsRequest{Path: "/workspace/tmp"})
+	eq(t, fmt.Sprint(ls.Entries), fmt.Sprint([]api.FsEntry{{Path: "/workspace/tmp/sub", IsDir: true}, {Path: "/workspace/tmp/top.py"}}))
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "**/*.py", Path: "/workspace/tmp"}).Matches),
+		[]string{"/workspace/tmp/sub/deep.py", "/workspace/tmp/top.py"})
+}
+
+func TestFsOpsSpanRepoSkillsTmp(t *testing.T) {
+	w := newWS(t)
+	for _, d := range []string{"repo", "skills", "tmp"} {
+		p := "/workspace/" + d + "/f.txt"
+		if r := w.Write(p, 0o644, strings.NewReader("hi "+d)); r.Error != nil {
+			t.Fatal(r.Error)
+		}
+		eq(t, *w.Read(api.FsReadRequest{Path: p}).Content, "hi "+d)
+	}
+}
+
+func TestGlobPrunesCachesButKeepsDependencySource(t *testing.T) {
+	w := wsWith(t, map[string]string{
+		"tmp/.git/a.py": "x", "tmp/__pycache__/b.py": "x", "tmp/node_modules/dep/c.py": "x", "tmp/src/d.py": "x",
+	})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "**/*.py", Path: "/workspace/tmp"}).Matches),
+		[]string{"/workspace/tmp/node_modules/dep/c.py", "/workspace/tmp/src/d.py"})
+}
+
+func TestGlobRequestExcludePrunesDependencyDir(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/node_modules/dep/c.py": "x", "tmp/src/d.py": "x"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "**/*.py", Path: "/workspace/tmp", Exclude: []string{"node_modules"}}).Matches),
+		[]string{"/workspace/tmp/src/d.py"})
+}
+
+func TestGlobAndGrepPruneEggInfoGlobDefaultAtDepth(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/src/keep.txt": "NEEDLE\n", "tmp/src/mypkg.egg-info/PKG-INFO.txt": "NEEDLE\n"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "**/*.txt", Path: "/workspace/tmp"}).Matches), []string{"/workspace/tmp/src/keep.txt"})
+	g := w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: "/workspace/tmp"})
+	eq(t, len(g.Matches), 1)
+}
+
+func TestGrepSingleFileTarget(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/single.txt": "alpha\nNEEDLE here\nomega\n"})
+	g := w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: "/workspace/tmp/single.txt"})
+	eq(t, fmt.Sprint(g.Matches), fmt.Sprint([]api.FsGrepMatch{{Path: "/workspace/tmp/single.txt", Line: 2, Text: "NEEDLE here"}}))
+}
+
+func TestGrepWithGlobFilters(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a.py": "NEEDLE\n", "tmp/b.txt": "NEEDLE\n"})
+	glob := "*.txt"
+	g := w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: "/workspace/tmp", Glob: &glob})
+	eq(t, len(g.Matches), 1)
+	eq(t, g.Matches[0].Path, "/workspace/tmp/b.txt")
+}
+
+func TestLsTraversalAboveTmpIsRejected(t *testing.T) {
+	w := newWS(t)
+	eq(t, code(w.Ls(api.FsLsRequest{Path: "/workspace/tmp/../../etc"}).Error), "invalid_path")
+}
+
+func TestDeleteMissingReportsNotRemoved(t *testing.T) {
+	w := newWS(t)
+	r := w.Delete(api.FsDeleteRequest{Path: "/workspace/tmp/none"})
+	if r.Removed || r.Error != nil {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestWriteAndEditLandWithCurrentMtime(t *testing.T) {
+	w := newWS(t)
+	start := time.Now().Add(-2 * time.Second)
+	w.Write("/workspace/tmp/n.txt", 0o644, strings.NewReader("a"))
+	info, _ := os.Stat(filepath.Join(w.Root, "tmp/n.txt"))
+	if info.ModTime().Before(start) {
+		t.Fatal("write mtime not current")
+	}
 }
