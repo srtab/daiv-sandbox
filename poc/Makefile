@@ -1,5 +1,10 @@
-GO = docker run --rm --init -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
-	-v $(CURDIR):/src -w /src -v poc-go:/go golang:1.25-trixie
+GO_RUN = docker run --rm --init -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
+	-v $(CURDIR):/src -w /src -v poc-go:/go
+GO_IMAGE = golang:1.25-trixie
+GO = $(GO_RUN) $(GO_IMAGE)
+DOCKER_SOCK = /var/run/docker.sock
+GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat -c %g $(DOCKER_SOCK)) \
+	-e POC_TEST_RUNTIME $(GO_IMAGE)
 
 FUZZTIME ?= 10m
 
@@ -15,7 +20,7 @@ fuzz:
 	$(GO) go test ./internal/wire -run=^$$ -fuzz=FuzzReadMsg -fuzztime=$(FUZZTIME)
 
 test-docker:
-	@echo "filled in a later task"
+	$(GO_DOCKER) go test -count=1 -tags docker ./internal/driver/...
 
 images:
 	@echo "filled in a later task"

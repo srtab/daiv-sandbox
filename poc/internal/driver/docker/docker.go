@@ -1,0 +1,660 @@
+package docker
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"maps"
+	"math"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/api/types/volume"
+	"github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+)
+
+const (
+	labelNode      = "daiv.poc.node"
+	labelKind      = "daiv.poc.kind"
+	labelWorkspace = "daiv.poc.workspace"
+	kindSandbox    = "sandbox"
+	kindWorkspace  = "workspace"
+	kindAgent      = "agent"
+
+	agentVolumePrefix = "daiv-poc-agent-"
+	workspacePrefix   = "daiv-poc-ws-"
+	helperPrefix      = "daiv-poc-agent-fill-"
+	helperImage       = "alpine:latest"
+	workspaceDir      = "/workspace"
+	defaultUser       = "1000:1000"
+
+	execOutputCap    = 1 << 20
+	stderrTailCap    = 1 << 10
+	pollInterval     = 5 * time.Millisecond
+	attachStartLimit = 30 * time.Second
+	helperStaleAfter = 30 * time.Second
+	cleanupTimeout   = 30 * time.Second
+)
+
+type Driver struct {
+	c *client.Client
+}
+
+var _ driver.Driver = (*Driver)(nil)
+
+func New() (*Driver, error) {
+	c, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	if err != nil {
+		return nil, err
+	}
+	return &Driver{c: c}, nil
+}
+
+func (d *Driver) Close() error {
+	return d.c.Close()
+}
+
+// EnsureAgent fills the volume through a helper container with a fixed name, so concurrent callers
+// on one daemon take turns and a sandbox never execs a half-written binary.
+func (d *Driver) EnsureAgent(ctx context.Context, version string, binaries map[string][]byte) (string, error) {
+	if version == "" {
+		return "", errors.New("docker: empty agent version")
+	}
+	files := make([]driver.InitFile, 0, len(binaries))
+	for _, name := range slices.Sorted(maps.Keys(binaries)) {
+		if name == "" || name == "." || name == ".." || path.Base(name) != name {
+			return "", fmt.Errorf("docker: invalid agent file name %q", name)
+		}
+		files = append(files, driver.InitFile{Path: "/" + name, Mode: 0o555, Content: binaries[name]})
+	}
+	vol := agentVolumePrefix + version
+	_, err := d.c.VolumeCreate(ctx, volume.CreateOptions{Name: vol, Labels: map[string]string{labelKind: kindAgent}})
+	if err != nil {
+		return "", unavailable(err)
+	}
+	if err := d.ensureImage(ctx, helperImage); err != nil {
+		return "", err
+	}
+	helper, err := d.createHelper(ctx, helperPrefix+version, vol)
+	if err != nil {
+		return "", err
+	}
+	defer d.forceRemove(ctx, helper)
+
+	var stale []driver.InitFile
+	for _, f := range files {
+		st, err := d.c.ContainerStatPath(ctx, helper, driver.AgentDir+f.Path)
+		if err != nil && !cerrdefs.IsNotFound(err) {
+			return "", unavailable(err)
+		}
+		if err != nil || !st.Mode.IsRegular() || st.Mode.Perm() != 0o555 || st.Size != int64(len(f.Content)) {
+			stale = append(stale, f)
+		}
+	}
+	if len(stale) == 0 {
+		return vol, nil
+	}
+	archive, err := initArchive(stale)
+	if err != nil {
+		return "", err
+	}
+	if err := d.c.CopyToContainer(ctx, helper, driver.AgentDir, archive, container.CopyToContainerOptions{}); err != nil {
+		return "", unavailable(err)
+	}
+	return vol, nil
+}
+
+func (d *Driver) createHelper(ctx context.Context, name, vol string) (string, error) {
+	for {
+		resp, err := d.c.ContainerCreate(ctx,
+			&container.Config{Image: helperImage, Labels: map[string]string{labelKind: kindAgent}},
+			&container.HostConfig{
+				NetworkMode: "none",
+				Mounts: []mount.Mount{{
+					Type: mount.TypeVolume, Source: vol, Target: driver.AgentDir,
+					VolumeOptions: &mount.VolumeOptions{NoCopy: true},
+				}},
+			}, nil, nil, name)
+		if err == nil {
+			return resp.ID, nil
+		}
+		if !cerrdefs.IsConflict(err) {
+			return "", unavailable(err)
+		}
+		if err := d.removeStaleHelper(ctx, name); err != nil {
+			return "", err
+		}
+		if err := sleep(ctx, 100*time.Millisecond); err != nil {
+			return "", unavailable(err)
+		}
+	}
+}
+
+func (d *Driver) removeStaleHelper(ctx context.Context, name string) error {
+	c, err := d.c.ContainerInspect(ctx, name)
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return unavailable(err)
+	}
+	if created, err := time.Parse(time.RFC3339Nano, c.Created); err == nil && time.Since(created) > helperStaleAfter {
+		log.Printf("docker: removing stale agent helper %s", name)
+		err := d.c.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true})
+		if err != nil && !cerrdefs.IsNotFound(err) {
+			return unavailable(err)
+		}
+	}
+	return nil
+}
+
+func (d *Driver) Create(ctx context.Context, s driver.SandboxSpec) (string, error) {
+	archive, err := initArchive(s.InitFiles)
+	if err != nil {
+		return "", err
+	}
+	if err := d.ensureImage(ctx, s.Image); err != nil {
+		return "", err
+	}
+	ws := workspacePrefix + randomHex(16)
+	_, err = d.c.VolumeCreate(ctx, volume.CreateOptions{
+		Name:   ws,
+		Labels: map[string]string{labelNode: s.Node, labelKind: kindWorkspace},
+	})
+	if err != nil {
+		return "", unavailable(err)
+	}
+	id, err := d.createSandbox(ctx, s, ws)
+	if err == nil && archive != nil {
+		err = d.c.CopyToContainer(ctx, id, "/", archive, container.CopyToContainerOptions{})
+	}
+	if err != nil {
+		if id != "" {
+			d.forceRemove(ctx, id)
+		}
+		cctx, cancel := cleanupCtx(ctx)
+		defer cancel()
+		_ = d.c.VolumeRemove(cctx, ws, true)
+		return "", unavailable(err)
+	}
+	return id, nil
+}
+
+func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws string) (string, error) {
+	user := s.User
+	if user == "" {
+		user = defaultUser
+	}
+	mounts := []mount.Mount{{Type: mount.TypeVolume, Source: ws, Target: workspaceDir}}
+	if s.AgentVolume != "" {
+		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: s.AgentVolume, Target: driver.AgentDir, ReadOnly: true})
+	}
+	res := container.Resources{Memory: max(s.MemoryBytes, 0), NanoCPUs: max(s.NanoCPUs, 0)}
+	if s.PidsLimit > 0 {
+		res.PidsLimit = &s.PidsLimit
+	}
+	dockerInit := false
+	resp, err := d.c.ContainerCreate(ctx,
+		&container.Config{
+			Image:      s.Image,
+			User:       user,
+			Env:        envList(s.Env),
+			Entrypoint: []string{driver.AgentPath, "init"},
+			Labels:     map[string]string{labelNode: s.Node, labelKind: kindSandbox, labelWorkspace: ws},
+		},
+		&container.HostConfig{
+			NetworkMode: "none",
+			Init:        &dockerInit,
+			CapDrop:     []string{"ALL"},
+			SecurityOpt: []string{"no-new-privileges"},
+			Runtime:     s.Runtime,
+			Resources:   res,
+			Mounts:      mounts,
+		}, nil, nil, "")
+	if err != nil {
+		return "", err
+	}
+	return resp.ID, nil
+}
+
+func (d *Driver) ensureImage(ctx context.Context, ref string) error {
+	_, err := d.c.ImageInspect(ctx, ref)
+	if err == nil {
+		return nil
+	}
+	if !cerrdefs.IsNotFound(err) {
+		return unavailable(err)
+	}
+	rc, err := d.c.ImagePull(ctx, ref, image.PullOptions{})
+	if err != nil {
+		return unavailable(err)
+	}
+	defer rc.Close()
+	dec := json.NewDecoder(rc)
+	for {
+		var msg struct {
+			Error       string `json:"error"`
+			ErrorDetail *struct {
+				Message string `json:"message"`
+			} `json:"errorDetail"`
+		}
+		if err := dec.Decode(&msg); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return unavailable(err)
+		}
+		if msg.ErrorDetail != nil && msg.Error == "" {
+			msg.Error = msg.ErrorDetail.Message
+		}
+		if msg.Error != "" {
+			return unavailable(fmt.Errorf("pull %s: %s", ref, msg.Error))
+		}
+	}
+}
+
+func (d *Driver) Start(ctx context.Context, id string) error {
+	c, err := d.sandbox(ctx, id)
+	if err != nil {
+		return err
+	}
+	return wrap(d.c.ContainerStart(ctx, c.ID, container.StartOptions{}))
+}
+
+func (d *Driver) Stop(ctx context.Context, id string, timeout time.Duration) error {
+	c, err := d.sandbox(ctx, id)
+	if err != nil {
+		return err
+	}
+	d.unpauseForKill(ctx, c)
+	secs := int(math.Ceil(timeout.Seconds()))
+	return wrap(d.c.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &secs}))
+}
+
+// unpauseForKill resumes a paused sandbox first: runsc refuses to signal a paused container.
+func (d *Driver) unpauseForKill(ctx context.Context, c container.InspectResponse) {
+	if c.State == nil || !c.State.Paused {
+		return
+	}
+	if err := d.c.ContainerUnpause(ctx, c.ID); err != nil && !cerrdefs.IsNotFound(err) {
+		log.Printf("docker: unpause %s before kill: %v", c.ID, err)
+	}
+}
+
+func (d *Driver) Pause(ctx context.Context, id string) error {
+	c, err := d.sandbox(ctx, id)
+	if err != nil {
+		return err
+	}
+	return wrap(d.c.ContainerPause(ctx, c.ID))
+}
+
+func (d *Driver) Unpause(ctx context.Context, id string) error {
+	c, err := d.sandbox(ctx, id)
+	if err != nil {
+		return err
+	}
+	return wrap(d.c.ContainerUnpause(ctx, c.ID))
+}
+
+func (d *Driver) Remove(ctx context.Context, id string, withWorkspace bool) error {
+	c, err := d.sandbox(ctx, id)
+	if err != nil {
+		return err
+	}
+	d.unpauseForKill(ctx, c)
+	err = d.c.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
+	if err != nil && !cerrdefs.IsNotFound(err) {
+		return unavailable(err)
+	}
+	ws := c.Config.Labels[labelWorkspace]
+	if !withWorkspace || !strings.HasPrefix(ws, workspacePrefix) {
+		return nil
+	}
+	if err := d.c.VolumeRemove(ctx, ws, false); err != nil && !cerrdefs.IsNotFound(err) {
+		return unavailable(err)
+	}
+	return nil
+}
+
+func (d *Driver) Inspect(ctx context.Context, id string) (driver.State, error) {
+	c, err := d.sandbox(ctx, id)
+	if err != nil {
+		return driver.State{}, err
+	}
+	st := driver.State{ID: c.ID, Node: c.Config.Labels[labelNode]}
+	if c.State != nil {
+		st.Running, st.Paused = c.State.Running, c.State.Paused
+	}
+	return st, nil
+}
+
+func (d *Driver) List(ctx context.Context, node string) ([]driver.State, error) {
+	cs, err := d.c.ContainerList(ctx, container.ListOptions{
+		All: true,
+		Filters: filters.NewArgs(
+			filters.Arg("label", labelKind+"="+kindSandbox),
+			filters.Arg("label", labelNode+"="+node),
+		),
+	})
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	out := make([]driver.State, 0, len(cs))
+	for _, c := range cs {
+		paused := c.State == container.StatePaused
+		out = append(out, driver.State{
+			ID:      c.ID,
+			Node:    c.Labels[labelNode],
+			Running: c.State == container.StateRunning || paused,
+			Paused:  paused,
+		})
+	}
+	return out, nil
+}
+
+// ExecRoot runs argv as uid 0, which still has no capabilities: the sandbox drops them all.
+func (d *Driver) ExecRoot(ctx context.Context, id string, argv []string, stdin io.Reader) (int, []byte, error) {
+	c, err := d.running(ctx, id)
+	if err != nil {
+		return -1, nil, err
+	}
+	ex, err := d.c.ContainerExecCreate(ctx, c.ID, container.ExecOptions{
+		User: "0", Cmd: argv, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
+	})
+	if err != nil {
+		return -1, nil, wrap(err)
+	}
+	resp, err := d.c.ContainerExecAttach(ctx, ex.ID, container.ExecAttachOptions{})
+	if err != nil {
+		return -1, nil, wrap(err)
+	}
+	defer resp.Close()
+	defer context.AfterFunc(ctx, resp.Close)()
+	if stdin != nil {
+		go func() {
+			_, _ = io.Copy(resp.Conn, stdin)
+			_ = resp.CloseWrite()
+		}()
+	}
+	out := &cappedBuffer{limit: execOutputCap}
+	if _, err := stdcopy.StdCopy(out, out, resp.Reader); err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return -1, nil, unavailable(err)
+	}
+	for {
+		st, err := d.c.ContainerExecInspect(ctx, ex.ID)
+		if err != nil {
+			return -1, nil, wrap(err)
+		}
+		if !st.Running {
+			return st.ExitCode, out.Bytes(), nil
+		}
+		if err := sleep(ctx, pollInterval); err != nil {
+			return -1, nil, unavailable(err)
+		}
+	}
+}
+
+// Attach returns ErrUnavailable when the attach process dies before Attach returns (e.g. a
+// missing binary); if it dies later, the first Read fails with an error wrapping ErrUnavailable.
+func (d *Driver) Attach(ctx context.Context, id string) (io.ReadWriteCloser, error) {
+	c, err := d.running(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	user := c.Config.User
+	if user == "" {
+		user = defaultUser
+	}
+	ex, err := d.c.ContainerExecCreate(ctx, c.ID, container.ExecOptions{
+		User: user, Cmd: []string{driver.AgentPath, "attach"},
+		AttachStdin: true, AttachStdout: true, AttachStderr: true,
+	})
+	if err != nil {
+		return nil, wrap(err)
+	}
+	resp, err := d.c.ContainerExecAttach(ctx, ex.ID, container.ExecAttachOptions{})
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if err := d.awaitExecStart(ctx, ex.ID, &resp); err != nil {
+		resp.Close()
+		return nil, err
+	}
+	return newAttachConn(resp, c.ID), nil
+}
+
+func (d *Driver) awaitExecStart(ctx context.Context, execID string, resp *types.HijackedResponse) error {
+	ctx, cancel := context.WithTimeout(ctx, attachStartLimit)
+	defer cancel()
+	for {
+		st, err := d.c.ContainerExecInspect(ctx, execID)
+		if err != nil {
+			return wrap(err)
+		}
+		if st.Running && st.Pid != 0 {
+			return nil
+		}
+		if !st.Running && (st.Pid != 0 || st.ExitCode != 0) {
+			_ = resp.Conn.SetReadDeadline(time.Now().Add(time.Second))
+			tail := &cappedBuffer{limit: stderrTailCap}
+			_, _ = stdcopy.StdCopy(tail, tail, resp.Reader)
+			return fmt.Errorf("%w: agent attach exited with code %d: %s",
+				driver.ErrUnavailable, st.ExitCode, strings.TrimSpace(tail.String()))
+		}
+		if err := sleep(ctx, pollInterval); err != nil {
+			return unavailable(err)
+		}
+	}
+}
+
+type attachConn struct {
+	resp      types.HijackedResponse
+	r         *io.PipeReader
+	closeOnce sync.Once
+}
+
+func newAttachConn(resp types.HijackedResponse, containerID string) *attachConn {
+	pr, pw := io.Pipe()
+	a := &attachConn{resp: resp, r: pr}
+	go func() {
+		stderr := &stderrLog{id: containerID[:min(12, len(containerID))], tail: cappedBuffer{limit: stderrTailCap}}
+		_, err := stdcopy.StdCopy(nonEmptyWriter{pw}, stderr, resp.Reader)
+		msg := "agent attach ended"
+		if err != nil {
+			msg += ": " + err.Error()
+		}
+		if tail := strings.TrimSpace(stderr.tail.String()); tail != "" {
+			msg += ": " + tail
+		}
+		pw.CloseWithError(fmt.Errorf("%w: %s", driver.ErrUnavailable, msg))
+	}()
+	return a
+}
+
+func (a *attachConn) Read(p []byte) (int, error) {
+	return a.r.Read(p)
+}
+
+func (a *attachConn) Write(p []byte) (int, error) {
+	n, err := a.resp.Conn.Write(p)
+	if err != nil {
+		err = fmt.Errorf("%w: %w", driver.ErrUnavailable, err)
+	}
+	return n, err
+}
+
+func (a *attachConn) Close() error {
+	a.closeOnce.Do(func() {
+		_ = a.resp.CloseWrite()
+		a.resp.Close()
+		_ = a.r.Close()
+	})
+	return nil
+}
+
+// nonEmptyWriter drops empty frames, which a pipe would hand to Read as (0, nil).
+type nonEmptyWriter struct{ w io.Writer }
+
+func (n nonEmptyWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	return n.w.Write(p)
+}
+
+type stderrLog struct {
+	id   string
+	tail cappedBuffer
+}
+
+func (s *stderrLog) Write(p []byte) (int, error) {
+	log.Printf("docker: agent attach %s: %s", s.id, bytes.TrimSpace(p))
+	return s.tail.Write(p)
+}
+
+// sandbox inspects id and treats any container not labelled as a sandbox as missing.
+func (d *Driver) sandbox(ctx context.Context, id string) (container.InspectResponse, error) {
+	c, err := d.c.ContainerInspect(ctx, id)
+	if err != nil {
+		return c, wrap(err)
+	}
+	if c.Config == nil || c.Config.Labels[labelKind] != kindSandbox {
+		return container.InspectResponse{}, fmt.Errorf("%w: container %s is not a sandbox", driver.ErrNotFound, id)
+	}
+	return c, nil
+}
+
+func (d *Driver) running(ctx context.Context, id string) (container.InspectResponse, error) {
+	c, err := d.sandbox(ctx, id)
+	if err != nil {
+		return c, err
+	}
+	if c.State == nil || !c.State.Running || c.State.Paused {
+		status := "unknown"
+		if c.State != nil {
+			status = string(c.State.Status)
+		}
+		return c, fmt.Errorf("%w: sandbox %s is %s", driver.ErrUnavailable, id, status)
+	}
+	return c, nil
+}
+
+func (d *Driver) forceRemove(ctx context.Context, id string) {
+	cctx, cancel := cleanupCtx(ctx)
+	defer cancel()
+	err := d.c.ContainerRemove(cctx, id, container.RemoveOptions{Force: true, RemoveVolumes: true})
+	if err != nil && !cerrdefs.IsNotFound(err) {
+		log.Printf("docker: remove %s: %v", id, err)
+	}
+}
+
+func initArchive(files []driver.InitFile) (io.Reader, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	now := time.Now()
+	for _, f := range files {
+		name := strings.TrimPrefix(path.Clean(f.Path), "/")
+		if !path.IsAbs(f.Path) || name == "" {
+			return nil, fmt.Errorf("docker: init file path %q must be absolute and not /", f.Path)
+		}
+		hdr := &tar.Header{
+			Name: name, Mode: f.Mode, Uid: f.UID, Gid: f.GID, ModTime: now,
+			Typeflag: tar.TypeReg, Size: int64(len(f.Content)),
+		}
+		if f.Dir {
+			hdr.Name, hdr.Typeflag, hdr.Size = name+"/", tar.TypeDir, 0
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return nil, err
+		}
+		if !f.Dir {
+			if _, err := tw.Write(f.Content); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+	return &buf, nil
+}
+
+type cappedBuffer struct {
+	bytes.Buffer
+	limit int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if room := b.limit - b.Len(); room > 0 {
+		b.Buffer.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+func wrap(err error) error {
+	if err != nil && cerrdefs.IsNotFound(err) {
+		return fmt.Errorf("%w: %w", driver.ErrNotFound, err)
+	}
+	return unavailable(err)
+}
+
+func unavailable(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", driver.ErrUnavailable, err)
+}
+
+func cleanupCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func envList(env map[string]string) []string {
+	out := make([]string, 0, len(env))
+	for _, k := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, k+"="+env[k])
+	}
+	return out
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
