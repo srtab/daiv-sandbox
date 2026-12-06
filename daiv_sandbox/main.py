@@ -108,7 +108,7 @@ READ_TRUNCATION_MARKER = (
 )
 
 # sentry-sdk 3.0 dropped `send_default_pii`; this `data_collection` block reproduces its False
-# behavior (no user identity, request bodies, cookies, ...). Used when SENTRY_SEND_DEFAULT_PII is False.
+# behavior (no user identity, request bodies, cookies, ...), and drops frame locals too.
 SENTRY_DATA_COLLECTION_OFF: DataCollectionUserOptions = {
     "user_info": False,
     "http_bodies": [],
@@ -117,11 +117,16 @@ SENTRY_DATA_COLLECTION_OFF: DataCollectionUserOptions = {
     "mcp": {"inputs": False, "outputs": False},
     "database_query_data": False,
     "queues": False,
-    "stack_frame_variables": {"mode": "denylist"},
+    "stack_frame_variables": False,
     "http_headers": {"request": {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]}},
     "cookies": {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]},
     "url_query_params": {"mode": "denylist", "terms": ["forwarded", "-ip", "remote-", "via", "-user"]},
 }
+
+
+def sentry_data_collection(send_default_pii: bool) -> DataCollectionUserOptions:
+    # Frame locals are filtered by name only, and egress secrets sit in locals matching no deny term.
+    return {"stack_frame_variables": False} if send_default_pii else SENTRY_DATA_COLLECTION_OFF
 
 
 # Configure Sentry
@@ -132,7 +137,7 @@ if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
         environment=settings.ENVIRONMENT,
         traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
         release=__version__,
-        data_collection={} if settings.SENTRY_SEND_DEFAULT_PII else SENTRY_DATA_COLLECTION_OFF,
+        data_collection=sentry_data_collection(settings.SENTRY_SEND_DEFAULT_PII),
     )
 
 description = """\

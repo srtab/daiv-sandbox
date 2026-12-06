@@ -7,6 +7,7 @@ from contextlib import AbstractAsyncContextManager, contextmanager
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+import sentry_sdk
 from docker.errors import APIError, NotFound
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -20,7 +21,7 @@ from daiv_sandbox.browser import (
 )
 from daiv_sandbox.config import settings
 from daiv_sandbox.locks import SessionBusyError
-from daiv_sandbox.main import app, browser_cdp
+from daiv_sandbox.main import app, browser_cdp, sentry_data_collection
 from daiv_sandbox.schemas import BrowserStartRequest, BrowserStartResponse, BrowserStopResponse, RunResult
 from daiv_sandbox.sessions import EXTRA_REPOS_ROOT, SANDBOX_ROOT, SKILLS_ROOT, SessionUnavailableError
 
@@ -2187,3 +2188,24 @@ def test_cdp_tunnel_closes_4404_without_a_running_browser(client, browser_manage
     with client.websocket_connect("/session/sbx/browser/cdp") as ws, pytest.raises(WebSocketDisconnect) as exc:
         ws.receive_bytes()
     assert exc.value.code == 4404
+
+
+@pytest.mark.parametrize("send_default_pii", [False, True])
+def test_sentry_events_carry_no_stack_frame_variables(send_default_pii):
+    events = []
+    client = sentry_sdk.Client(
+        dsn="https://public@sentry.invalid/1",
+        default_integrations=False,
+        data_collection=sentry_data_collection(send_default_pii),
+        before_send=lambda event, _hint: events.append(event),
+    )
+    try:
+        raise RuntimeError("boom")
+    except RuntimeError:
+        with sentry_sdk.new_scope() as scope:
+            scope.set_client(client)
+            scope.capture_exception()
+    client.close()
+
+    frames = events[0]["exception"]["values"][0]["stacktrace"]["frames"]
+    assert [frame for frame in frames if "vars" in frame] == []

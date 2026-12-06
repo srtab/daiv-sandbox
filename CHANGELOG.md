@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Sentry error events no longer carry stack-frame local variables. They were sent filtered only by variable name, so the egress CA private key and the plaintext secret header values injected by the egress proxy (git tokens, for example) reached Sentry under names like `ca_combined` and `config_bytes`. Frame variables are now off whether `DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII` is `False` or `True`. **Rotate the egress CA and any egress secrets** if your Sentry project may hold events from an earlier release.
+
 ### Changed
 
 - The service image is now built on Debian trixie (`python:3.14.7-slim-trixie`) instead of bookworm. Its OpenSSL goes from 3.0 to 3.5, so the service's outbound TLS connections (Sentry, Redis over `rediss://`, a Docker daemon reached over TLS) now offer hybrid post-quantum key exchange (`X25519MLKEM768`), and fall back to `X25519` for servers that don't support it. See `QUANTUM_SAFE.md`.
