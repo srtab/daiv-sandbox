@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -136,7 +137,7 @@ func TestCallWithBodyHalfClose(t *testing.T) {
 		if err := ReadMsg(st, &req); err != nil {
 			return
 		}
-		n, _ := io.Copy(io.Discard, st)
+		n, _ := io.Copy(io.Discard, NewBodyReader(st))
 		got <- int(n)
 		_ = Reply(st, map[string]int{"n": int(n)}, nil)
 	}()
@@ -265,11 +266,14 @@ func TestCallReadBody(t *testing.T) {
 	cli, srv := sessionPair(t)
 	body := bytes.Repeat([]byte("0123456789abcdef"), (MaxMsgBytes+1<<20)/16)
 	serve(srv, func(st net.Conn, req Request) {
-		if req.Op == "fail" {
+		switch req.Op {
+		case "fail":
 			_ = Reply(st, nil, &RemoteError{Code: "x", Message: "boom"})
-			return
+		case "abort":
+			_ = ReplyWithBody(st, map[string]int{"n": len(body)}, failingAfter(64<<10, errors.New("reader died")))
+		default:
+			_ = ReplyWithBody(st, map[string]int{"n": len(body)}, bytes.NewReader(body))
 		}
-		_ = ReplyWithBody(st, map[string]int{"n": len(body)}, bytes.NewReader(body))
 	})
 	ctx := context.Background()
 
@@ -291,6 +295,45 @@ func TestCallReadBody(t *testing.T) {
 	var re *RemoteError
 	if !errors.As(err, &re) || re.Code != "x" || got != nil {
 		t.Fatalf("got %q, err %v", got, err)
+	}
+
+	got, err = CallReadBody(ctx, cli, "abort", nil, &out, int64(len(body)))
+	if !errors.Is(err, io.ErrUnexpectedEOF) || got != nil {
+		t.Fatalf("aborted body: got %d bytes, err %v; want ErrUnexpectedEOF", len(got), err)
+	}
+}
+
+func failingAfter(n int, err error) io.Reader {
+	return io.MultiReader(bytes.NewReader(bytes.Repeat([]byte("x"), n)), iotest.ErrReader(err))
+}
+
+func TestCallWithBodyAbortIsNotEOF(t *testing.T) {
+	cli, srv := sessionPair(t)
+	type result struct {
+		n   int64
+		err error
+	}
+	seen := make(chan result, 1)
+	serve(srv, func(st net.Conn, _ Request) {
+		n, err := io.Copy(io.Discard, NewBodyReader(st))
+		seen <- result{n, err}
+	})
+
+	aborted := errors.New("upload aborted")
+	if err := CallWithBody(context.Background(), cli, OpFsWrite, nil, failingAfter(64<<10, aborted), nil); !errors.Is(err, aborted) {
+		t.Fatalf("CallWithBody: got %v, want the body reader's error", err)
+	}
+	if r := <-seen; r.n != 64<<10 || !errors.Is(r.err, io.ErrUnexpectedEOF) {
+		t.Fatalf("server read %d bytes, err %v; want 65536, ErrUnexpectedEOF", r.n, r.err)
+	}
+}
+
+func TestBodyReaderRejectsOversizedChunk(t *testing.T) {
+	var hdr [4]byte
+	binary.BigEndian.PutUint32(hdr[:], MaxMsgBytes+1)
+	n, err := io.Copy(io.Discard, NewBodyReader(bytes.NewReader(hdr[:])))
+	if n != 0 || !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("read %d bytes, err %v; want ErrTooLarge", n, err)
 	}
 }
 

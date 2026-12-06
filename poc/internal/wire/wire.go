@@ -13,7 +13,10 @@ import (
 	"github.com/hashicorp/yamux"
 )
 
-const MaxMsgBytes = 4 << 20
+const (
+	MaxMsgBytes = 4 << 20
+	bodyChunk   = 64 << 10
+)
 
 const (
 	OpPing      = "ping"
@@ -175,7 +178,7 @@ func CallReadBody(ctx context.Context, s *yamux.Session, op string, args, out an
 			return err
 		}
 		var err error
-		body, err = readBody(st, maxBody)
+		body, err = readBody(NewBodyReader(st), maxBody)
 		return err
 	})
 	if err != nil {
@@ -240,12 +243,86 @@ func readBody(r io.Reader, maxBody int64) ([]byte, error) {
 	return body, nil
 }
 
+// A body is sent as length-prefixed chunks ended by a zero-length chunk, so a sender that stops
+// early (reader error, cancel, dead attach) is never mistaken for a complete body.
+func writeBody(w io.Writer, body io.Reader) error {
+	buf := make([]byte, 4+bodyChunk)
+	for {
+		n, err := body.Read(buf[4:])
+		if n > 0 {
+			binary.BigEndian.PutUint32(buf, uint32(n))
+			if _, werr := w.Write(buf[:4+n]); werr != nil {
+				return werr
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err := w.Write(make([]byte, 4))
+	return err
+}
+
+// NewBodyReader reads a body sent by CallWithBody or ReplyWithBody. It returns io.EOF only after
+// the terminating chunk; a stream that ends before it yields io.ErrUnexpectedEOF.
+func NewBodyReader(r io.Reader) io.Reader {
+	return &bodyReader{r: r}
+}
+
+type bodyReader struct {
+	r    io.Reader
+	left uint32
+	err  error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	if b.err != nil {
+		return 0, b.err
+	}
+	for b.left == 0 {
+		var hdr [4]byte
+		if _, err := io.ReadFull(b.r, hdr[:]); err != nil {
+			b.err = unexpected(err)
+			return 0, b.err
+		}
+		n := binary.BigEndian.Uint32(hdr[:])
+		if n == 0 {
+			b.err = io.EOF
+			return 0, b.err
+		}
+		if n > MaxMsgBytes {
+			b.err = fmt.Errorf("%w: body chunk of %d bytes", ErrTooLarge, n)
+			return 0, b.err
+		}
+		b.left = n
+	}
+	if uint32(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.r.Read(p)
+	b.left -= uint32(n)
+	if err != nil {
+		b.err = unexpected(err)
+	}
+	return n, b.err
+}
+
+func unexpected(err error) error {
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
 func exchange(st *yamux.Stream, req *Request, body io.Reader, out any) error {
 	if err := WriteMsg(st, req); err != nil {
 		return err
 	}
 	if body != nil {
-		if _, err := io.Copy(st, body); err != nil {
+		if err := writeBody(st, body); err != nil {
 			return err
 		}
 		if err := st.Close(); err != nil {
@@ -279,15 +356,11 @@ func Reply(stream net.Conn, result any, err error) error {
 	return writeReply(stream, &okResponse{OK: true, Result: result})
 }
 
-// ReplyWithBody sends result followed by body; close the stream afterwards so the caller sees the
-// end of the body.
 func ReplyWithBody(stream net.Conn, result any, body io.Reader) error {
 	if err := Reply(stream, result, nil); err != nil {
 		return err
 	}
-	// Hides WriterTo: strings.Reader's would copy the whole body into one []byte.
-	_, err := io.Copy(stream, struct{ io.Reader }{body})
-	return err
+	return writeBody(stream, body)
 }
 
 type okResponse struct {

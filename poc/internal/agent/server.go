@@ -231,16 +231,20 @@ func (a *Agent) serveStream(st net.Conn) {
 		return
 	}
 	o, ok := a.ops[req.Op]
+	if !ok || o.readsBody {
+		// The caller reads the reply only after sending its whole body.
+		defer func() { _, _ = io.Copy(io.Discard, st) }()
+	}
 	if !ok {
 		replied = true
 		_ = wire.Reply(st, nil, &wire.RemoteError{Code: wire.CodeUnknownOp, Message: fmt.Sprintf("unknown op %q", req.Op)})
 		return
 	}
+	var in io.Reader
 	if o.readsBody {
-		// The caller reads the reply only after sending its whole body.
-		defer func() { _, _ = io.Copy(io.Discard, st) }()
+		in = wire.NewBodyReader(st)
 	}
-	result, out, err := o.fn(req.Args, st)
+	result, out, err := o.fn(req.Args, in)
 	replied = true
 	if err == nil && out != nil {
 		err = wire.ReplyWithBody(st, result, out)

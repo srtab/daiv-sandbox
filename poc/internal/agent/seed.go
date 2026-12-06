@@ -262,6 +262,9 @@ func extractArchive(dest string, r io.Reader) (report skipReport, err error) {
 		}
 	}
 	x.stampDirs()
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return report, invalid("Invalid or truncated archive: %v", err)
+	}
 	return report, nil
 }
 

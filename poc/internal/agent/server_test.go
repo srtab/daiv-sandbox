@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -385,4 +386,75 @@ func TestSocketPermissions(t *testing.T) {
 		}
 	}
 	ping(t, dialAttach(t, a))
+}
+
+func sendTruncated(t *testing.T, s *yamux.Session, op string, args any, payload []byte) wire.Response {
+	t.Helper()
+	st, err := s.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	_ = st.SetDeadline(time.Now().Add(10 * time.Second))
+	raw, _ := json.Marshal(args)
+	if err := wire.WriteMsg(st, wire.Request{Op: op, Args: raw}); err != nil {
+		t.Fatal(err)
+	}
+	chunk := binary.BigEndian.AppendUint32(nil, uint32(len(payload)))
+	if _, err := st.Write(append(chunk, payload...)); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	var resp wire.Response
+	if err := wire.ReadMsg(st, &resp); err != nil {
+		t.Fatalf("no reply to a truncated %s body: %v", op, err)
+	}
+	return resp
+}
+
+func TestTruncatedBodyNotCommitted(t *testing.T) {
+	a := newAgent(t)
+	s := pipeAttach(t, a)
+
+	resp := sendTruncated(t, s, wire.OpFsWrite, wire.FsWriteArgs{Path: "/workspace/repo/f.txt"}, []byte("partial"))
+	var wr api.FsWriteResponse
+	_ = json.Unmarshal(resp.Result, &wr)
+	if !resp.OK || wr.Error == nil || wr.Error.Code != api.FsExecFailed {
+		t.Fatalf("fs.write with truncated body: %+v, fs error %+v", resp, wr.Error)
+	}
+	if _, err := os.Stat(filepath.Join(a.cfg.WorkspaceRoot, "repo", "f.txt")); !os.IsNotExist(err) {
+		t.Fatalf("truncated write left a file: %v", err)
+	}
+
+	full := newTar(t).file("a.txt", "a", 0).file("b.txt", "b", 0).bytes()
+	cuts := map[string][]byte{"at member boundary": full[:1024], "whole tar, no terminator": full}
+	for name, cut := range cuts {
+		resp := sendTruncated(t, s, wire.OpSeed, wire.SeedArgs{Kind: "repo", Last: true}, cut)
+		if resp.OK || resp.Code != wire.CodeInvalidArchive {
+			t.Fatalf("seed %s: %+v, want code %q", name, resp, wire.CodeInvalidArchive)
+		}
+		if IsSeeded(a.cfg.SocketDir) {
+			t.Fatalf("seed %s wrote the marker", name)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(a.cfg.WorkspaceRoot, "repo")); len(entries) != 0 {
+			t.Fatalf("seed %s left %d entries in repo", name, len(entries))
+		}
+	}
+
+	var wr2 api.FsWriteResponse
+	args := wire.FsWriteArgs{Path: "/workspace/repo/f.txt"}
+	if err := wire.CallWithBody(ctx10s(t), s, wire.OpFsWrite, args, strings.NewReader("ok"), &wr2); err != nil || wr2.Error != nil {
+		t.Fatalf("retry fs.write: err %v, fs error %+v", err, wr2.Error)
+	}
+	if err := seed(t, s, "repo", true, full); err != nil || !IsSeeded(a.cfg.SocketDir) {
+		t.Fatalf("retry seed: %v, seeded %v", err, IsSeeded(a.cfg.SocketDir))
+	}
+}
+
+func TestUnknownOpDrainsBody(t *testing.T) {
+	s := pipeAttach(t, newAgent(t))
+	body := bytes.NewReader(bytes.Repeat([]byte("x"), 3<<20))
+	if err := wire.CallWithBody(ctx10s(t), s, "bogus", nil, body, nil); remoteCode(err) != wire.CodeUnknownOp {
+		t.Fatalf("got %v, want code %q", err, wire.CodeUnknownOp)
+	}
 }
