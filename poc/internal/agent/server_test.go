@@ -258,6 +258,27 @@ func TestSeedOnce(t *testing.T) {
 	}
 }
 
+func TestSeedDone(t *testing.T) {
+	archive := newTar(t).file("a.txt", "hi", 0).bytes()
+	a := newAgent(t)
+	s := pipeAttach(t, a)
+	if err := seed(t, s, "repo", false, archive); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(t, s, wire.OpSeedDone, nil, nil); err != nil {
+		t.Fatalf("seed.done: %v", err)
+	}
+	if !IsSeeded(a.cfg.SocketDir) {
+		t.Fatal("no marker after seed.done")
+	}
+	if err := call(t, s, wire.OpSeedDone, nil, nil); remoteCode(err) != wire.CodeAlreadySeeded {
+		t.Fatalf("second seed.done: got %v, want code %q", err, wire.CodeAlreadySeeded)
+	}
+	if err := seed(t, s, "skills", false, archive); remoteCode(err) != wire.CodeAlreadySeeded {
+		t.Fatalf("seed after seed.done: got %v, want code %q", err, wire.CodeAlreadySeeded)
+	}
+}
+
 func dialEgress(t *testing.T, a *Agent) *net.TCPConn {
 	t.Helper()
 	c, err := net.Dial("tcp", a.egressAddr.String())

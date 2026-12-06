@@ -31,6 +31,7 @@ const (
 	OpFsEdit    = "fs.edit"
 	OpFsDelete  = "fs.delete"
 	OpSeed      = "seed"
+	OpSeedDone  = "seed.done"
 	OpEgress    = "egress"
 )
 
@@ -215,6 +216,8 @@ func roundTrip(ctx context.Context, s *yamux.Session, op string, args any, fn fu
 	go func() {
 		select {
 		case <-ctx.Done():
+			// Close only half-closes a yamux stream; the deadline also wakes a blocked read.
+			_ = st.SetDeadline(time.Now())
 			_ = st.Close()
 		case <-stop:
 		}
@@ -224,14 +227,14 @@ func roundTrip(ctx context.Context, s *yamux.Session, op string, args any, fn fu
 	}
 
 	err = fn(st, &req)
-	if errors.Is(err, yamux.ErrTimeout) {
-		return context.DeadlineExceeded
-	}
 	if cerr := ctx.Err(); cerr != nil && err != nil {
 		var re *RemoteError
 		if !errors.As(err, &re) {
 			return cerr
 		}
+	}
+	if errors.Is(err, yamux.ErrTimeout) {
+		return context.DeadlineExceeded
 	}
 	return err
 }

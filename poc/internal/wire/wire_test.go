@@ -180,6 +180,35 @@ func TestCallHonoursContext(t *testing.T) {
 	}
 }
 
+func TestCallCancelUnblocksRead(t *testing.T) {
+	a, b := net.Pipe()
+	cli, _ := ClientSession(a)
+	srv, _ := ServerSession(b)
+	defer cli.Close()
+	defer srv.Close()
+	go func() {
+		st, err := srv.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, st)
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Call(ctx, cli, OpPing, nil, nil) }()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Call kept waiting for a reply after its ctx was cancelled")
+	}
+}
+
 func TestBothSidesOpenStreams(t *testing.T) {
 	a, b := net.Pipe()
 	cli, _ := ClientSession(a)

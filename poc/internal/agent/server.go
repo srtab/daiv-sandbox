@@ -83,6 +83,7 @@ func New(cfg Config) *Agent {
 		wire.OpExecGet:   {fn: a.execGet},
 		wire.OpExecKill:  {fn: a.execKill},
 		wire.OpSeed:      {fn: a.seed, readsBody: true},
+		wire.OpSeedDone:  {fn: a.seedDone},
 	}
 	return a
 }
@@ -343,6 +344,8 @@ func seconds(n int) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
+var errAlreadySeeded = &wire.RemoteError{Code: wire.CodeAlreadySeeded, Message: "Session already seeded"}
+
 func (a *Agent) seed(raw json.RawMessage, in io.Reader) (any, io.Reader, error) {
 	args, err := decode[wire.SeedArgs](raw)
 	if err != nil {
@@ -351,7 +354,7 @@ func (a *Agent) seed(raw json.RawMessage, in io.Reader) (any, io.Reader, error) 
 	a.seedMu.Lock()
 	defer a.seedMu.Unlock()
 	if IsSeeded(a.cfg.SocketDir) {
-		return nil, nil, &wire.RemoteError{Code: wire.CodeAlreadySeeded, Message: "Session already seeded"}
+		return nil, nil, errAlreadySeeded
 	}
 	if !seedKinds[args.Kind] {
 		return nil, nil, &wire.RemoteError{Code: wire.CodeInvalidKind, Message: fmt.Sprintf("unknown seed kind %q", args.Kind)}
@@ -367,6 +370,18 @@ func (a *Agent) seed(raw json.RawMessage, in io.Reader) (any, io.Reader, error) 
 		if err := MarkSeeded(a.cfg.SocketDir); err != nil {
 			return nil, nil, err
 		}
+	}
+	return struct{}{}, nil, nil
+}
+
+func (a *Agent) seedDone(json.RawMessage, io.Reader) (any, io.Reader, error) {
+	a.seedMu.Lock()
+	defer a.seedMu.Unlock()
+	if IsSeeded(a.cfg.SocketDir) {
+		return nil, nil, errAlreadySeeded
+	}
+	if err := MarkSeeded(a.cfg.SocketDir); err != nil {
+		return nil, nil, err
 	}
 	return struct{}{}, nil, nil
 }

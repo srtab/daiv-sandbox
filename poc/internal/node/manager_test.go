@@ -140,14 +140,17 @@ func TestCreateSpec(t *testing.T) {
 			if f := files["/run/daiv-agent"]; !f.Dir || f.Mode != 0o700 || f.UID != uid || f.GID != gid {
 				t.Errorf("init file /run/daiv-agent = %+v", f)
 			}
+			if f := files["/home/daiv-sandbox"]; !f.Dir || f.Mode != 0o755 || f.UID != uid || f.GID != gid {
+				t.Errorf("init file /home/daiv-sandbox = %+v", f)
+			}
 			dir, bin := files[driver.AgentDir], files[driver.AgentPath]
 			switch delivery {
 			case DeliveryVolume:
-				if s.AgentVolume != "daiv-poc-agent-test" || len(s.InitFiles) != 6 {
+				if s.AgentVolume != "daiv-poc-agent-test" || len(s.InitFiles) != 7 {
 					t.Errorf("volume delivery: agent volume %q, %d init files", s.AgentVolume, len(s.InitFiles))
 				}
 			case DeliveryCopy:
-				if s.AgentVolume != "" || len(s.InitFiles) != 8 {
+				if s.AgentVolume != "" || len(s.InitFiles) != 9 {
 					t.Errorf("copy delivery: agent volume %q, %d init files", s.AgentVolume, len(s.InitFiles))
 				}
 				if !dir.Dir || dir.Mode != 0o755 || dir.UID != 0 || dir.GID != 0 {

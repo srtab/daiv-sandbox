@@ -25,6 +25,7 @@ import (
 
 const (
 	agentRunDir    = "/run/daiv-agent"
+	sandboxHome    = "/home/daiv-sandbox"
 	caInstallPath  = "/usr/local/share/ca-certificates/daiv-egress.crt"
 	caBundlePath   = "/etc/ssl/certs/ca-certificates.crt"
 	stopTimeout    = 10 * time.Second
@@ -118,7 +119,7 @@ func (m *Manager) initFiles(caCert []byte) []driver.InitFile {
 	for _, d := range []string{"repo", "repos", "skills", "tmp"} {
 		files = append(files, owned(agent.LogicalRoot+"/"+d, 0o755))
 	}
-	files = append(files, owned(agentRunDir, 0o700))
+	files = append(files, owned(agentRunDir, 0o700), owned(sandboxHome, 0o755))
 	if m.cfg.AgentDelivery == DeliveryCopy {
 		files = append(files,
 			driver.InitFile{Path: driver.AgentDir, Dir: true, Mode: 0o755},
