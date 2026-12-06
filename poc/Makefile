@@ -10,7 +10,7 @@ FUZZTIME ?= 10m
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/poc/internal/node.Version=poc-$(GIT_SHA)
 
-DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid
+DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid ./internal/router ./cmd/router
 
 .PHONY: build test lint fuzz test-docker docker-free images up down e2e ca
 

@@ -1,0 +1,234 @@
+package router
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	clientKey = "client-secret"
+	nodeKey   = "node-secret"
+	hexID     = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+)
+
+type fakeNode struct {
+	*httptest.Server
+	name     string
+	sessions atomic.Int64
+	creates  atomic.Int64
+	mu       sync.Mutex
+	keys     []string
+}
+
+func newFakeNode(t *testing.T, name string, sessions int) *fakeNode {
+	t.Helper()
+	n := &fakeNode{name: name}
+	n.sessions.Store(int64(sessions))
+	n.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.mu.Lock()
+		n.keys = append(n.keys, r.Header.Get("X-API-Key"))
+		n.mu.Unlock()
+		switch {
+		case r.URL.Path == "/-/node/":
+			fmt.Fprintf(w, `{"node":%q,"sessions":%d}`, name, n.sessions.Load())
+		case r.Method == http.MethodPost && r.URL.Path == "/session/":
+			n.creates.Add(1)
+			fmt.Fprintf(w, `{"session_id":"%s.%s"}`, name, hexID)
+		case strings.HasSuffix(r.URL.Path, "/seed/"):
+			nn, _ := io.Copy(io.Discard, r.Body)
+			fmt.Fprintf(w, `{"bytes":%d}`, nn)
+		default:
+			fmt.Fprintf(w, `{"node":%q,"path":%q}`, name, r.URL.Path)
+		}
+	}))
+	t.Cleanup(n.Close)
+	return n
+}
+
+func newRouter(t *testing.T, nodes ...*fakeNode) *httptest.Server {
+	t.Helper()
+	cfg := Config{Nodes: map[string]*url.URL{}, ClientKey: clientKey, NodeKey: nodeKey, StatusTTL: time.Millisecond}
+	for _, n := range nodes {
+		u, _ := url.Parse(n.URL)
+		cfg.Nodes[n.name] = u
+	}
+	srv := httptest.NewServer(NewHandler(cfg))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func do(t *testing.T, method, u string, body io.Reader, key string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, u, body)
+	if key != "" {
+		req.Header.Set("X-API-Key", key)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestPlacementFewestSessions(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 3), newFakeNode(t, "node-b", 1)
+	r := newRouter(t, a, b)
+	code, body := do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+	if code != 200 || !strings.Contains(body, "node-b."+hexID) {
+		t.Fatalf("got %d %s", code, body)
+	}
+	if a.creates.Load() != 0 || b.creates.Load() != 1 {
+		t.Fatalf("creates a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+}
+
+func TestPlacementTieBreaksByName(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 2), newFakeNode(t, "node-b", 2)
+	r := newRouter(t, b, a)
+	do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+	if a.creates.Load() != 1 {
+		t.Fatalf("a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+}
+
+func TestRouteBySessionID(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 0)
+	r := newRouter(t, a, b)
+	code, body := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey)
+	if code != 200 || !strings.Contains(body, `"node-a"`) {
+		t.Fatalf("got %d %s", code, body)
+	}
+	for _, id := range []string{"node-z." + hexID, "garbage"} {
+		code, body = do(t, "GET", r.URL+"/session/"+id+"/", nil, clientKey)
+		if code != 404 || !strings.Contains(body, "Session not found or already closed") {
+			t.Fatalf("%s: got %d %s", id, code, body)
+		}
+		code, _ = do(t, "DELETE", r.URL+"/session/"+id+"/", nil, clientKey)
+		if code != 204 {
+			t.Fatalf("%s: delete got %d", id, code)
+		}
+	}
+}
+
+func TestNodeDown503(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 5), newFakeNode(t, "node-b", 0)
+	r := newRouter(t, a, b)
+	b.Close()
+	code, body := do(t, "GET", r.URL+"/session/node-b."+hexID+"/", nil, clientKey)
+	if code != 503 || !strings.Contains(body, "could not be reached") {
+		t.Fatalf("got %d %s", code, body)
+	}
+	code, body = do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+	if code != 200 || !strings.Contains(body, "node-a.") {
+		t.Fatalf("create got %d %s", code, body)
+	}
+}
+
+func TestNoHealthyNode503(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	a.Close()
+	for _, p := range []string{"/-/health/", "/-/version/", "/-/capabilities/"} {
+		code, body := do(t, "GET", r.URL+p, nil, "")
+		if code != 503 || !strings.Contains(body, "No sandbox node is available") {
+			t.Fatalf("%s: got %d %s", p, code, body)
+		}
+	}
+	code, _ := do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+	if code != 503 {
+		t.Fatalf("create got %d", code)
+	}
+}
+
+func TestKeySwap(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	for key, want := range map[string]string{"": "API Key header is missing", "wrong": "Invalid API Key"} {
+		code, body := do(t, "POST", r.URL+"/session/", nil, key)
+		var d struct{ Detail string }
+		_ = json.Unmarshal([]byte(body), &d)
+		if code != 403 || d.Detail != want {
+			t.Fatalf("key %q: got %d %s", key, code, body)
+		}
+	}
+	if code, _ := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey); code != 200 {
+		t.Fatalf("got %d", code)
+	}
+	if code, _ := do(t, "GET", r.URL+"/-/health/", nil, ""); code != 200 {
+		t.Fatalf("health got %d", code)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.keys) == 0 {
+		t.Fatal("node saw nothing")
+	}
+	for _, k := range a.keys {
+		if k != nodeKey {
+			t.Fatalf("node saw key %q", k)
+		}
+	}
+}
+
+type genReader struct{ left int64 }
+
+func (g *genReader) Read(p []byte) (int, error) {
+	if g.left <= 0 {
+		return 0, io.EOF
+	}
+	n := int64(len(p))
+	if n > g.left {
+		n = g.left
+	}
+	g.left -= n
+	return int(n), nil
+}
+
+func TestStreamsUpload(t *testing.T) {
+	const size = 100 << 20
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	do(t, "GET", r.URL+"/-/health/", nil, "")
+
+	runtime.GC()
+	var base runtime.MemStats
+	runtime.ReadMemStats(&base)
+	var peak atomic.Uint64
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		var m runtime.MemStats
+		for {
+			runtime.ReadMemStats(&m)
+			if m.HeapAlloc > peak.Load() {
+				peak.Store(m.HeapAlloc)
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}()
+
+	code, body := do(t, "POST", r.URL+"/session/node-a."+hexID+"/seed/", &genReader{left: size}, clientKey)
+	close(stop)
+	<-done
+	if code != 200 || !strings.Contains(body, fmt.Sprintf(`"bytes":%d`, size)) {
+		t.Fatalf("got %d %s", code, body)
+	}
+	if growth := int64(peak.Load()) - int64(base.HeapAlloc); growth > 16<<20 {
+		t.Fatalf("heap grew %d MiB", growth>>20)
+	}
+}
