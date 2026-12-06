@@ -221,6 +221,24 @@ func sessionPair(t *testing.T) (cli, srv *yamux.Session) {
 	return cli, srv
 }
 
+func TestCallStreamOpenFailure(t *testing.T) {
+	cli, srv := sessionPair(t)
+	received := make(chan Request, 1)
+	serve(srv, func(st net.Conn, req Request) { received <- req })
+
+	err := Call(context.Background(), cli, OpPing, nil, nil)
+	if err == nil || errors.Is(err, ErrStreamOpen) {
+		t.Fatalf("call answered without a reply = %v, want a failure that is not ErrStreamOpen", err)
+	}
+	<-received
+
+	cli.Close()
+	err = Call(context.Background(), cli, OpPing, nil, nil)
+	if !errors.Is(err, ErrStreamOpen) || !errors.Is(err, yamux.ErrSessionShutdown) {
+		t.Fatalf("call on a closed session = %v, want ErrStreamOpen wrapping yamux.ErrSessionShutdown", err)
+	}
+}
+
 func serve(srv *yamux.Session, handle func(st net.Conn, req Request)) {
 	go func() {
 		for {

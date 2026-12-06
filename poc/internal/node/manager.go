@@ -260,7 +260,7 @@ func (m *Manager) Call(ctx context.Context, id, op string, args, out any) error 
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	return m.do(ctx, id, nil, func(s *yamux.Session) error { return wire.Call(ctx, s, op, args, out) })
+	return m.do(ctx, id, op, func(s *yamux.Session) error { return wire.Call(ctx, s, op, args, out) })
 }
 
 func (m *Manager) execGet(ctx context.Context, id string, args, out any) error {
@@ -272,7 +272,7 @@ func (m *Manager) execGet(ctx context.Context, id string, args, out any) error {
 	wait := time.Duration(min(max(a.WaitSeconds, 0), math.MaxInt32)) * time.Second
 	ctx, cancel := context.WithTimeout(ctx, callTimeout+wait)
 	defer cancel()
-	return m.do(ctx, id, nil, func(s *yamux.Session) error {
+	return m.do(ctx, id, wire.OpExecGet, func(s *yamux.Session) error {
 		body, err := wire.CallReadBody(ctx, s, wire.OpExecGet, a, st, execOutputMax)
 		st.Output = string(body)
 		return err
@@ -283,10 +283,11 @@ func (m *Manager) CallWithBody(ctx context.Context, id, op string, args any, bod
 	if body == nil {
 		body = strings.NewReader("")
 	}
-	rb := newReplayBody(body)
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	return m.do(ctx, id, rb, func(s *yamux.Session) error { return wire.CallWithBody(ctx, s, op, args, rb, out) })
+	return m.do(ctx, id, op, func(s *yamux.Session) error {
+		return wire.CallWithBody(ctx, s, op, args, bodyReader{body}, out)
+	})
 }
 
 func notFound(err error) error {

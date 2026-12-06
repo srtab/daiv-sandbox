@@ -36,6 +36,10 @@ type fakeDriver struct {
 
 	attaches, initCopies, execRoots, starts int
 	execArgv                                [][]string
+
+	// The agent's yamux send loop takes dropMu; stopLocked holds mu while that loop drains.
+	dropMu    sync.Mutex
+	dropReply string
 }
 
 type fakeContainer struct {
@@ -250,8 +254,35 @@ func (f *fakeDriver) Attach(_ context.Context, id string) (io.ReadWriteCloser, e
 		return nodeEnd, nil
 	}
 	c.conns = append(c.conns, agentEnd)
-	go func() { _ = c.agent.ServeAttach(agentEnd) }()
+	go func() { _ = c.agent.ServeAttach(&replyDropper{Conn: agentEnd, f: f}) }()
 	return nodeEnd, nil
+}
+
+// dropNextReply kills the attach, instead of sending it, when the agent next writes bytes
+// containing marker: the agent has run the request but the node never sees the reply.
+func (f *fakeDriver) dropNextReply(marker string) {
+	f.dropMu.Lock()
+	defer f.dropMu.Unlock()
+	f.dropReply = marker
+}
+
+type replyDropper struct {
+	net.Conn
+	f *fakeDriver
+}
+
+func (r *replyDropper) Write(p []byte) (int, error) {
+	r.f.dropMu.Lock()
+	drop := r.f.dropReply != "" && strings.Contains(string(p), r.f.dropReply)
+	if drop {
+		r.f.dropReply = ""
+	}
+	r.f.dropMu.Unlock()
+	if drop {
+		r.Conn.Close()
+		return 0, io.ErrClosedPipe
+	}
+	return r.Conn.Write(p)
 }
 
 func (f *fakeDriver) Pause(_ context.Context, id string) error {

@@ -44,7 +44,11 @@ const (
 	CodeInvalidKind    = "invalid_kind"
 )
 
-var ErrTooLarge = errors.New("wire: message exceeds maximum size")
+var (
+	ErrTooLarge = errors.New("wire: message exceeds maximum size")
+	// ErrStreamOpen wraps a failure to open the call's stream: no byte of the request was sent.
+	ErrStreamOpen = errors.New("wire: opening a stream failed")
+)
 
 type PingResult struct {
 	PID int `json:"pid"`
@@ -202,7 +206,7 @@ func roundTrip(ctx context.Context, s *yamux.Session, op string, args any, fn fu
 
 	st, err := s.OpenStream()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrStreamOpen, err)
 	}
 	defer st.Close()
 

@@ -216,6 +216,76 @@ func TestRemoteErrorNotRetried(t *testing.T) {
 	}
 }
 
+func startAppend(t *testing.T, m *Manager, id string) error {
+	t.Helper()
+	var started api.ExecStartResponse
+	return m.Call(testCtx(t), id, wire.OpExecStart, wire.ExecStartArgs{Command: "echo run >> runs"}, &started)
+}
+
+// runs waits for the first run of startAppend's command and returns the file once a duplicate
+// would also have landed.
+func runs(t *testing.T, root string) string {
+	t.Helper()
+	path := filepath.Join(root, "repo", "runs")
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+			time.Sleep(200 * time.Millisecond)
+			data, _ = os.ReadFile(path)
+			return string(data)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the command never ran")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestNonIdempotentNotRetriedAfterDelivery(t *testing.T) {
+	m, f := newTestManager(t, testConfig())
+	id, cid := create(t, m, api.StartSessionRequest{})
+	f.dropNextReply(`"exec_id"`)
+	before := attaches(f)
+	if err := startAppend(t, m, id); !errors.Is(err, driver.ErrUnavailable) {
+		t.Fatalf("exec.start whose reply was lost = %v, want driver.ErrUnavailable", err)
+	}
+	if n := attaches(f) - before; n != 0 {
+		t.Fatalf("exec.start was retried on %d new attaches", n)
+	}
+	if got := runs(t, f.container(cid).root); got != "run\n" {
+		t.Fatalf("command ran %d times", strings.Count(got, "run"))
+	}
+	lsWorkspace(t, m, id)
+}
+
+func TestReadOnlyRetriedAfterDelivery(t *testing.T) {
+	m, f := newTestManager(t, testConfig())
+	id, _ := create(t, m, api.StartSessionRequest{})
+	f.dropNextReply(`"entries"`)
+	before := attaches(f)
+	if got := lsWorkspace(t, m, id); !slices.Equal(got, workspaceDirs) {
+		t.Fatalf("fs.ls = %v", got)
+	}
+	if n := attaches(f) - before; n != 1 {
+		t.Fatalf("%d new attaches, want 1 retry", n)
+	}
+}
+
+func TestNonIdempotentRetriedWhenNeverSent(t *testing.T) {
+	m, f := newTestManager(t, testConfig())
+	id, cid := create(t, m, api.StartSessionRequest{})
+	f.drop(cid)
+	before := attaches(f)
+	if err := startAppend(t, m, id); err != nil {
+		t.Fatalf("exec.start on a session whose attach was already dead = %v", err)
+	}
+	if n := attaches(f) - before; n != 1 {
+		t.Fatalf("%d new attaches, want 1", n)
+	}
+	if got := runs(t, f.container(cid).root); got != "run\n" {
+		t.Fatalf("command ran %d times", strings.Count(got, "run"))
+	}
+}
+
 func TestExecGetReadsBody(t *testing.T) {
 	m, _ := newTestManager(t, testConfig())
 	id, _ := create(t, m, api.StartSessionRequest{})
@@ -290,32 +360,6 @@ func TestCallWithBody(t *testing.T) {
 	}
 	if got := readFile(t, m, id, "/workspace/repo/c.txt"); got != "retried" {
 		t.Fatalf("c.txt = %q", got)
-	}
-}
-
-func TestReplayBody(t *testing.T) {
-	plain := newReplayBody(io.MultiReader(strings.NewReader("abc")))
-	if !plain.rewind() {
-		t.Fatal("an unread body must be replayable")
-	}
-	if _, err := io.ReadAll(plain); err != nil {
-		t.Fatal(err)
-	}
-	if plain.rewind() {
-		t.Fatal("a consumed body that cannot seek must not be replayed")
-	}
-
-	r := strings.NewReader("xabc")
-	r.Seek(1, io.SeekStart)
-	seekable := newReplayBody(r)
-	if b, _ := io.ReadAll(seekable); string(b) != "abc" {
-		t.Fatalf("read %q", b)
-	}
-	if !seekable.rewind() {
-		t.Fatal("a seekable body must be replayable")
-	}
-	if b, _ := io.ReadAll(seekable); string(b) != "abc" {
-		t.Fatalf("replayed %q, want the body from its starting offset", b)
 	}
 }
 

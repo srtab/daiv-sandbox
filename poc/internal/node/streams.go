@@ -128,9 +128,13 @@ type slot struct {
 	l      *link // guarded by Manager.mu
 }
 
-// do runs call on the session's link; a call that fails because the link broke is retried once
-// on a fresh attach, unless body was already sent and cannot be replayed.
-func (m *Manager) do(ctx context.Context, id string, body *replayBody, call func(*yamux.Session) error) error {
+var readOnlyOps = map[string]bool{
+	wire.OpPing: true, wire.OpFsLs: true, wire.OpFsRead: true, wire.OpFsGrep: true, wire.OpFsGlob: true, wire.OpExecGet: true,
+}
+
+// do runs call on the session's link. When the link breaks, the call is retried once on a fresh
+// attach only if op is read-only or its request never left the node: a duplicate is worse than a 503.
+func (m *Manager) do(ctx context.Context, id, op string, call func(*yamux.Session) error) error {
 	cid, err := m.resolve(id)
 	if err != nil {
 		return err
@@ -142,13 +146,16 @@ func (m *Manager) do(ctx context.Context, id string, body *replayBody, call func
 				return err
 			}
 			m.drop(id, l)
+			if !readOnlyOps[op] && !errors.Is(err, wire.ErrStreamOpen) {
+				return unavailable(err)
+			}
 		}
 		switch {
 		case errors.Is(err, ErrSessionNotFound):
 			return err
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case attempt == 2 || !body.rewind():
+		case attempt == 2:
 			return unavailable(err)
 		}
 	}
@@ -167,7 +174,7 @@ func broken(l *link, err error) bool {
 	if errors.As(err, &re) || errors.As(err, &be) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	if l.closed() {
+	if l.closed() || errors.Is(err, wire.ErrStreamOpen) {
 		return true
 	}
 	for _, target := range linkErrors {
@@ -335,45 +342,14 @@ type bodyError struct{ err error }
 func (e *bodyError) Error() string { return e.err.Error() }
 func (e *bodyError) Unwrap() error { return e.err }
 
-type replayBody struct {
-	r      io.Reader
-	read   int64
-	seeker io.Seeker
-	start  int64
-}
+type bodyReader struct{ r io.Reader }
 
-func newReplayBody(r io.Reader) *replayBody {
-	b := &replayBody{r: r}
-	if s, ok := r.(io.Seeker); ok {
-		if off, err := s.Seek(0, io.SeekCurrent); err == nil {
-			b.seeker, b.start = s, off
-		}
-	}
-	return b
-}
-
-func (b *replayBody) Read(p []byte) (int, error) {
+func (b bodyReader) Read(p []byte) (int, error) {
 	n, err := b.r.Read(p)
-	b.read += int64(n)
 	if err != nil && err != io.EOF {
 		err = &bodyError{err}
 	}
 	return n, err
-}
-
-// rewind readies the body for a retry; false means bytes already sent cannot be sent again.
-func (b *replayBody) rewind() bool {
-	if b == nil || b.read == 0 {
-		return true
-	}
-	if b.seeker == nil {
-		return false
-	}
-	if _, err := b.seeker.Seek(b.start, io.SeekStart); err != nil {
-		return false
-	}
-	b.read = 0
-	return true
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
