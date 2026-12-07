@@ -1,0 +1,53 @@
+== fixed-cpus14 start 2026-12-07T15:37:48Z
+ 15:37:48 up 2 days,  4:11,  1 user,  load average: 1,49, 6,91, 11,77
+{"version":"poc-cb3e2a0"}
+
+S3 A/B fixed round 1: 35 lost
+S3 A/B fixed round 2: 0 lost
+S3 A/B fixed round 3: 0 lost
+S3 A/B fixed round 4: 0 lost
+S3 A/B fixed round 5: 0 lost
+S3 A/B fixed round 6: 0 lost
+S3 A/B fixed round 7: 0 lost
+S3 A/B fixed round 8: 0 lost
+S3 A/B fixed round 9: 0 lost
+S3 A/B fixed round 10: 1000 lost
+rc=0
+== fixed-cpus14 end 2026-12-07T15:42:09Z
+ 15:42:09 up 2 days,  4:15,  1 user,  load average: 7,97, 7,38, 10,73
+make: Leaving directory '<repo>/poc'
+== fixed-noquota start 2026-12-07T15:42:12Z
+ 15:42:12 up 2 days,  4:15,  1 user,  load average: 7,97, 7,38, 10,73
+{"version":"poc-cb3e2a0"}
+
+S3 A/B fixed round 1: 0 lost
+S3 A/B fixed round 2: 0 lost
+S3 A/B fixed round 3: 23 lost
+S3 A/B fixed round 4: 0 lost
+S3 A/B fixed round 5: 0 lost
+S3 A/B fixed round 6: 0 lost
+S3 A/B fixed round 7: 0 lost
+S3 A/B fixed round 8: 0 lost
+S3 A/B fixed round 9: 22 lost
+S3 A/B fixed round 10: 21 lost
+rc=0
+== fixed-noquota end 2026-12-07T15:48:20Z
+ 15:48:20 up 2 days,  4:22,  1 user,  load average: 25,92, 21,30, 16,11
+make: Leaving directory '<repo>/poc'
+== fixed-prod start 2026-12-07T15:48:23Z
+ 15:48:23 up 2 days,  4:22,  1 user,  load average: 23,93, 20,96, 16,03
+{"version":"poc-cb3e2a0"}
+
+S3 A/B fixed round 1: 0 lost
+S3 A/B fixed round 2: 0 lost
+S3 A/B fixed round 3: 0 lost
+S3 A/B fixed round 4: 0 lost
+S3 A/B fixed round 5: 0 lost
+S3 A/B fixed round 6: 0 lost
+S3 A/B fixed round 7: 0 lost
+S3 A/B fixed round 8: 0 lost
+S3 A/B fixed round 9: 0 lost
+S3 A/B fixed round 10: 0 lost
+rc=0
+== fixed-prod end 2026-12-07T15:54:59Z
+ 15:54:59 up 2 days,  4:28,  1 user,  load average: 7,03, 10,63, 12,84

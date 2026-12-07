@@ -1,0 +1,8 @@
+{
+  "node": "node-a",
+  "sessions": 0,
+  "goroutines": 10,
+  "rss_bytes": 18792448,
+  "clocksource": "hpet",
+  "clock_warning": "runsc reads the TSC, but the host clocksource is \"hpet\"; sandbox timers may fire early or late"
+}

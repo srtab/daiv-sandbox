@@ -1,0 +1,80 @@
+{
+  "runtime": "runsc",
+  "quick": false,
+  "started_at": "2026-12-07T18:17:45+00:00",
+  "finished_at": "2026-12-07T19:34:21+00:00",
+  "steps": [
+    {
+      "id": "P1",
+      "script": "p1_fs.py",
+      "argv": ["--images", "python:3.14-slim-trixie", "alpine:latest"],
+      "rc": 0,
+      "seconds": 4587
+    }
+  ],
+  "failed_steps": [],
+  "p1": {
+    "cells": 72,
+    "rerun": 4,
+    "slower": ["alpine:latest fs/large/read:512KB"],
+    "verdict": "slower in 1 of 72 cells"
+  },
+  "p4": null,
+  "devstack": {
+    "ok": true,
+    "running": [],
+    "ps_before": [
+      "daiv-db\tUp 10 hours (healthy)\t06ee2f706953",
+      "daiv-redis\tUp 10 hours (healthy)\t5732cc228739",
+      "daiv-mailpit\tUp 10 hours (healthy)\t0668542b97b2",
+      "daiv-gitlab\tUp 10 hours (healthy)\taf25077f921d",
+      "daiv-gitlab-runner\tUp 10 hours\t118207f0d917",
+      "daiv-sandbox\tUp 10 hours (healthy)\t72772b5d0d33"
+    ],
+    "ps_after": [
+      "daiv-db\tUp 12 hours (healthy)\t06ee2f706953",
+      "daiv-redis\tUp 12 hours (healthy)\t5732cc228739",
+      "daiv-mailpit\tUp 12 hours (healthy)\t0668542b97b2",
+      "daiv-gitlab\tUp 12 hours (healthy)\taf25077f921d",
+      "daiv-gitlab-runner\tUp 12 hours\t118207f0d917",
+      "daiv-sandbox\tUp 12 hours (healthy)\t72772b5d0d33"
+    ]
+  },
+  "baseline_cleanup": {
+    "started_at": "2026-12-07T18:17:48+00:00",
+    "container": "6e6cb02684bd1d6423555217fe56a482e3b9225c7258e8146b1564a44a80a146",
+    "image": "sha256:1c004d07a74db7938acac73d4cb34bc72947af10d90f87c3740ef39d33950442",
+    "version": "v0.6.0",
+    "env": {
+      "DAIV_SANDBOX_RUNTIME": "runsc",
+      "DAIV_SANDBOX_REAPER_ENABLED": "false",
+      "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+      "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+      "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+      "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+    },
+    "untracked_sandboxes": [],
+    "stopped_at": "2026-12-07T19:34:19+00:00",
+    "tracked_sessions": 0,
+    "invalid_ledger_entries": [],
+    "delete_status": {},
+    "leftovers_removed": [],
+    "container_removed": true
+  },
+  "resources": {
+    "containers": {
+      "new": [],
+      "gone": []
+    },
+    "volumes": {
+      "new": [],
+      "gone": []
+    },
+    "networks": {
+      "new": [],
+      "gone": []
+    }
+  },
+  "errors": [],
+  "ok": true
+}

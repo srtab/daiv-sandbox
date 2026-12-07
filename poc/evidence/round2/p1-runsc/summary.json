@@ -1,0 +1,83 @@
+{
+  "runtime": "runsc",
+  "quick": false,
+  "started_at": "2026-12-07T16:08:42+00:00",
+  "finished_at": "2026-12-07T17:25:55+00:00",
+  "steps": [
+    {
+      "id": "P1",
+      "script": "p1_fs.py",
+      "argv": ["--images", "python:3.14-slim-trixie", "alpine:latest"],
+      "rc": 0,
+      "seconds": 4625
+    }
+  ],
+  "failed_steps": [],
+  "p1": {
+    "cells": 72,
+    "rerun": 5,
+    "slower": [
+      "alpine:latest fs/large/read:512KB",
+      "alpine:latest fs/medium/read:512KB"
+    ],
+    "verdict": "slower in 2 of 72 cells"
+  },
+  "p4": null,
+  "devstack": {
+    "ok": true,
+    "running": [],
+    "ps_before": [
+      "daiv-db\tUp 8 hours (healthy)\t06ee2f706953",
+      "daiv-redis\tUp 8 hours (healthy)\t5732cc228739",
+      "daiv-mailpit\tUp 8 hours (healthy)\t0668542b97b2",
+      "daiv-gitlab\tUp 8 hours (healthy)\taf25077f921d",
+      "daiv-gitlab-runner\tUp 8 hours\t118207f0d917",
+      "daiv-sandbox\tUp 8 hours (healthy)\t72772b5d0d33"
+    ],
+    "ps_after": [
+      "daiv-db\tUp 10 hours (healthy)\t06ee2f706953",
+      "daiv-redis\tUp 10 hours (healthy)\t5732cc228739",
+      "daiv-mailpit\tUp 10 hours (healthy)\t0668542b97b2",
+      "daiv-gitlab\tUp 10 hours (healthy)\taf25077f921d",
+      "daiv-gitlab-runner\tUp 10 hours\t118207f0d917",
+      "daiv-sandbox\tUp 10 hours (healthy)\t72772b5d0d33"
+    ]
+  },
+  "baseline_cleanup": {
+    "started_at": "2026-12-07T16:08:45+00:00",
+    "container": "220c8e5e3d95298e7ee75231229f4062c37c74f2b330f9671c70d4b702eeb524",
+    "image": "sha256:1c004d07a74db7938acac73d4cb34bc72947af10d90f87c3740ef39d33950442",
+    "version": "v0.6.0",
+    "env": {
+      "DAIV_SANDBOX_RUNTIME": "runsc",
+      "DAIV_SANDBOX_REAPER_ENABLED": "false",
+      "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+      "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+      "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+      "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+    },
+    "untracked_sandboxes": [],
+    "stopped_at": "2026-12-07T17:25:53+00:00",
+    "tracked_sessions": 0,
+    "invalid_ledger_entries": [],
+    "delete_status": {},
+    "leftovers_removed": [],
+    "container_removed": true
+  },
+  "resources": {
+    "containers": {
+      "new": [],
+      "gone": []
+    },
+    "volumes": {
+      "new": [],
+      "gone": []
+    },
+    "networks": {
+      "new": [],
+      "gone": []
+    }
+  },
+  "errors": [],
+  "ok": true
+}
