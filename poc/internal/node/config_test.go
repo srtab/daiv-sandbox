@@ -10,7 +10,7 @@ var configEnv = []string{
 	"POC_NODE", "POC_LISTEN", "POC_API_KEY", "POC_RUNTIME", "POC_STATE_DIR", "POC_CA_CERT_FILE", "POC_CA_KEY_FILE",
 	"POC_DIALER_SOCKET", "POC_UPSTREAM_EXTRA_CA_FILE", "POC_FRAME_TAP_FILE", "POC_AGENT_DELIVERY", "POC_RUN_UID",
 	"POC_RUN_GID", "POC_PIDS_LIMIT", "POC_LOCK_WAIT_SECONDS", "POC_COMMAND_TIMEOUT",
-	"POC_LINK_KEEPALIVE_SECONDS", "POC_LINK_WRITE_TIMEOUT_SECONDS",
+	"POC_LINK_KEEPALIVE_SECONDS", "POC_LINK_WRITE_TIMEOUT_SECONDS", "POC_DEFAULT_CPUS",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -32,7 +32,7 @@ func TestLoadConfig(t *testing.T) {
 	want := Config{
 		Node: "node-a", Listen: ":8000", APIKey: "k", Runtime: "runsc", StateDir: "/var/lib/poc",
 		AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
-		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second,
+		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)
@@ -44,6 +44,7 @@ func TestLoadConfig(t *testing.T) {
 		"POC_UPSTREAM_EXTRA_CA_FILE": "/up.crt", "POC_FRAME_TAP_FILE": "/tap", "POC_AGENT_DELIVERY": "copy",
 		"POC_RUN_UID": "1001", "POC_RUN_GID": "1002", "POC_PIDS_LIMIT": "64", "POC_LOCK_WAIT_SECONDS": "0.5",
 		"POC_COMMAND_TIMEOUT": "600", "POC_LINK_KEEPALIVE_SECONDS": "20", "POC_LINK_WRITE_TIMEOUT_SECONDS": "5",
+		"POC_DEFAULT_CPUS": "0.5",
 	})
 	cfg, err = LoadConfig()
 	if err != nil {
@@ -54,6 +55,7 @@ func TestLoadConfig(t *testing.T) {
 		CAKeyFile: "/ca.key", DialerSocket: "/d.sock", UpstreamExtraCAFile: "/up.crt", FrameTapFile: "/tap",
 		AgentDelivery: DeliveryCopy, RunUID: 1001, RunGID: 1002, PidsLimit: 64, LockWait: 500 * time.Millisecond,
 		CommandTimeout: 10 * time.Minute, LinkKeepAlive: 20 * time.Second, LinkWriteTimeout: 5 * time.Second,
+		DefaultCpus: 0.5,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("overrides:\n got %+v\nwant %+v", cfg, want)
@@ -77,6 +79,8 @@ func TestLoadConfig(t *testing.T) {
 		{"POC_LINK_WRITE_TIMEOUT_SECONDS": "0"},
 		{"POC_LINK_WRITE_TIMEOUT_SECONDS": "-1"},
 		{"POC_LINK_WRITE_TIMEOUT_SECONDS": "x"},
+		{"POC_DEFAULT_CPUS": "-1"},
+		{"POC_DEFAULT_CPUS": "x"},
 		{"POC_CA_CERT_FILE": "/ca.crt"},
 		{"POC_CA_KEY_FILE": "/ca.key"},
 	} {

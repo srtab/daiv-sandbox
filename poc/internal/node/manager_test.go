@@ -36,7 +36,7 @@ func testConfig() Config {
 	return Config{
 		Node: "node-a", Runtime: "runsc", RunUID: os.Getuid(), RunGID: os.Getgid(), PidsLimit: 512,
 		AgentDelivery: DeliveryVolume, AgentVolume: "daiv-poc-agent-test", LockWait: 30 * time.Second,
-		LinkKeepAlive: wire.DefaultKeepAlive, LinkWriteTimeout: wire.DefaultWriteTimeout,
+		LinkKeepAlive: wire.DefaultKeepAlive, LinkWriteTimeout: wire.DefaultWriteTimeout, DefaultCpus: 2,
 	}
 }
 
@@ -163,6 +163,31 @@ func TestCreateSpec(t *testing.T) {
 			}
 			if n := f.read(func(f *fakeDriver) int { return f.execRoots }); n != 0 {
 				t.Errorf("%d root execs for a session without egress", n)
+			}
+		})
+	}
+}
+
+func TestCreateSpecCPUQuota(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	for _, tc := range []struct {
+		name string
+		def  float64
+		cpus *float64
+		want int64
+	}{
+		{"default applies without cpus", 2, nil, 2e9},
+		{"explicit cpus wins", 2, f(1.5), 1.5e9},
+		{"zero cpus falls back to default", 2, f(0), 2e9},
+		{"no default and no cpus", 0, nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testConfig()
+			cfg.DefaultCpus = tc.def
+			m, fd := newTestManager(t, cfg)
+			_, cid := create(t, m, api.StartSessionRequest{Cpus: tc.cpus})
+			if got := fd.container(cid).spec.NanoCPUs; got != tc.want {
+				t.Fatalf("NanoCPUs = %d, want %d", got, tc.want)
 			}
 		})
 	}

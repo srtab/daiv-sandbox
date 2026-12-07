@@ -518,26 +518,7 @@ def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float 
         node_a.delete(f"/session/{bomb}/", params={"force": "true"})
 
 
-@pytest.mark.parametrize(
-    "cpus",
-    [
-        pytest.param(
-            None,
-            id="no-cpu-quota",
-            marks=pytest.mark.xfail(
-                raises=AssertionError,
-                strict=True,
-                reason=(
-                    "spec S5 claims pids_limit alone keeps a neighbour's fs ops within 2x; the agent (PID 1) reaps "
-                    "the bomb's orphans at once, so with no CPU quota the bomb churns forks on ~14 of 16 host cores "
-                    "and the neighbour's fs/ls p95 over equal 8 s windows rises 2.9x-3.8x under runsc (6 of 6 runs) "
-                    "and ~5x under runc"
-                ),
-            ),
-        ),
-        pytest.param(1.5, id="cpu-quota"),
-    ],
-)
+@pytest.mark.parametrize("cpus", [pytest.param(None, id="default-quota"), pytest.param(1.5, id="cpu-quota")])
 def test_s5_fork_bomb(node_a, new_session, sandbox_container, cpus):
     fork_bomb(node_a, new_session, sandbox_container, cpus=cpus).check("fork bomb")
 
@@ -775,26 +756,7 @@ def test_s7_hostile_agent_socket(node_a, new_session):
     print(f"node-a before {before}, after {after}, hostile answers {sorted({s for s, _ in answers})}")
 
 
-@pytest.mark.parametrize(
-    "cpus",
-    [
-        pytest.param(
-            None,
-            id="no-cpu-quota",
-            marks=pytest.mark.xfail(
-                RUNTIME == "runsc",
-                raises=AssertionError,
-                strict=False,
-                reason=(
-                    "not strict: with no CPU quota the flooding sandbox holds 3.3-7.5 host cores under runsc and the "
-                    "neighbour's fs/ls p95 ratio over equal 8 s windows straddles the 2x bound (1.5x-2.5x; 6 of 10 "
-                    "runs over)"
-                ),
-            ),
-        ),
-        pytest.param(1.5, id="cpu-quota"),
-    ],
-)
+@pytest.mark.parametrize("cpus", [pytest.param(None, id="default-quota"), pytest.param(1.5, id="cpu-quota")])
 def test_s7_egress_flood_isolation(node_a, new_session, sandbox_container, cpus):
     _, token = new_token()
     flooder = new_session(image=BENCH_IMAGE, egress=egress(token), client=node_a, cpus=cpus)

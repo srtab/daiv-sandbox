@@ -104,8 +104,12 @@ func (m *Manager) spec(req api.StartSessionRequest, caCert []byte) driver.Sandbo
 	if req.MemoryBytes != nil {
 		s.MemoryBytes = *req.MemoryBytes
 	}
+	cpus := m.cfg.DefaultCpus
 	if req.Cpus != nil && *req.Cpus > 0 {
-		s.NanoCPUs = int64(min(*req.Cpus*1e9, maxNanoCPUs))
+		cpus = *req.Cpus
+	}
+	if cpus > 0 {
+		s.NanoCPUs = int64(min(cpus*1e9, maxNanoCPUs))
 	}
 	if m.cfg.AgentDelivery == DeliveryVolume {
 		s.AgentVolume = m.cfg.AgentVolume

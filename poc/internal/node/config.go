@@ -24,6 +24,7 @@ type Config struct {
 	PidsLimit                       int64
 	LockWait, CommandTimeout        time.Duration
 	LinkKeepAlive, LinkWriteTimeout time.Duration
+	DefaultCpus                     float64
 
 	// Set by sandboxd after EnsureAgent, never read from the environment.
 	AgentVolume string
@@ -52,6 +53,7 @@ func LoadConfig() (Config, error) {
 		LockWait:            r.seconds("POC_LOCK_WAIT_SECONDS", 30),
 		LinkKeepAlive:       r.positiveSeconds("POC_LINK_KEEPALIVE_SECONDS", 15),
 		LinkWriteTimeout:    r.positiveSeconds("POC_LINK_WRITE_TIMEOUT_SECONDS", 10),
+		DefaultCpus:         r.nonNegativeFloat("POC_DEFAULT_CPUS", 2),
 		CommandTimeout:      time.Duration(r.int("POC_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
 	}
 	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
@@ -113,4 +115,17 @@ func (r *envReader) positiveSeconds(name string, def float64) time.Duration {
 		r.fail("%s must be a number of seconds > 0", name)
 	}
 	return d
+}
+
+func (r *envReader) nonNegativeFloat(name string, def float64) float64 {
+	v := os.Getenv(name)
+	if v == "" {
+		return def
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || !(f >= 0 && f <= math.MaxInt32) {
+		r.fail("%s must be a number >= 0, got %q", name, v)
+		return def
+	}
+	return f
 }
