@@ -367,11 +367,6 @@ func (a *Agent) seed(raw json.RawMessage, in io.Reader) (any, io.Reader, error) 
 		}
 		return nil, nil, err
 	}
-	if args.Last {
-		if err := MarkSeeded(a.cfg.SocketDir); err != nil {
-			return nil, nil, err
-		}
-	}
 	return struct{}{}, nil, nil
 }
 

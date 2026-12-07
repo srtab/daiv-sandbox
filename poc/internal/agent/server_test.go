@@ -205,9 +205,9 @@ func TestExecSurvivesDetach(t *testing.T) {
 	}
 }
 
-func seed(t *testing.T, s *yamux.Session, kind string, last bool, body []byte) error {
+func seed(t *testing.T, s *yamux.Session, kind string, body []byte) error {
 	t.Helper()
-	return wire.CallWithBody(ctx10s(t), s, wire.OpSeed, wire.SeedArgs{Kind: kind, Last: last}, bytes.NewReader(body), nil)
+	return wire.CallWithBody(ctx10s(t), s, wire.OpSeed, wire.SeedArgs{Kind: kind}, bytes.NewReader(body), nil)
 }
 
 func TestSeedOnce(t *testing.T) {
@@ -216,13 +216,11 @@ func TestSeedOnce(t *testing.T) {
 
 	a := newAgent(t)
 	s := pipeAttach(t, a)
-	if err := seed(t, s, "repo", false, archive); err != nil {
+	if err := seed(t, s, "repo", archive); err != nil {
 		t.Fatal(err)
 	}
-	if IsSeeded(a.cfg.SocketDir) {
-		t.Fatal("marker written by a call without last")
-	}
-	if err := seed(t, s, "skills", true, archive); err != nil {
+	lastArgs := json.RawMessage(`{"kind":"skills","last":true}`)
+	if err := wire.CallWithBody(ctx10s(t), s, wire.OpSeed, lastArgs, bytes.NewReader(archive), nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"repo", "skills"} {
@@ -230,31 +228,31 @@ func TestSeedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !IsSeeded(a.cfg.SocketDir) {
-		t.Fatal("no marker after last")
+	if IsSeeded(a.cfg.SocketDir) {
+		t.Fatal("a seed call wrote the marker; only seed.done may")
 	}
-	if err := seed(t, s, "repo", true, junk); remoteCode(err) != wire.CodeAlreadySeeded {
-		t.Fatalf("third seed: got %v, want code %q", err, wire.CodeAlreadySeeded)
+	if err := call(t, s, wire.OpSeedDone, nil, nil); err != nil {
+		t.Fatalf("seed.done: %v", err)
+	}
+	if err := seed(t, s, "repo", junk); remoteCode(err) != wire.CodeAlreadySeeded {
+		t.Fatalf("seed after seed.done: got %v, want code %q", err, wire.CodeAlreadySeeded)
 	}
 
 	b := newAgent(t)
 	s = pipeAttach(t, b)
-	if err := seed(t, s, "bogus", true, archive); remoteCode(err) != wire.CodeInvalidKind {
+	if err := seed(t, s, "bogus", archive); remoteCode(err) != wire.CodeInvalidKind {
 		t.Fatalf("unknown kind: got %v, want code %q", err, wire.CodeInvalidKind)
 	}
-	err := seed(t, s, "repo", true, junk)
+	err := seed(t, s, "repo", junk)
 	var re *wire.RemoteError
 	if !errors.As(err, &re) || re.Code != wire.CodeInvalidArchive || !strings.HasPrefix(re.Message, "Invalid or truncated archive") {
 		t.Fatalf("invalid archive: got %v", err)
 	}
-	if IsSeeded(b.cfg.SocketDir) {
-		t.Fatal("marker written after a failed seed")
-	}
-	if err := seed(t, s, "repo", true, archive); err != nil {
+	if err := seed(t, s, "repo", archive); err != nil {
 		t.Fatalf("retry after invalid archive: %v", err)
 	}
-	if !IsSeeded(b.cfg.SocketDir) {
-		t.Fatal("no marker after successful retry")
+	if _, err := os.Stat(filepath.Join(b.cfg.WorkspaceRoot, "repo", "a.txt")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -262,7 +260,7 @@ func TestSeedDone(t *testing.T) {
 	archive := newTar(t).file("a.txt", "hi", 0).bytes()
 	a := newAgent(t)
 	s := pipeAttach(t, a)
-	if err := seed(t, s, "repo", false, archive); err != nil {
+	if err := seed(t, s, "repo", archive); err != nil {
 		t.Fatal(err)
 	}
 	if err := call(t, s, wire.OpSeedDone, nil, nil); err != nil {
@@ -274,7 +272,7 @@ func TestSeedDone(t *testing.T) {
 	if err := call(t, s, wire.OpSeedDone, nil, nil); remoteCode(err) != wire.CodeAlreadySeeded {
 		t.Fatalf("second seed.done: got %v, want code %q", err, wire.CodeAlreadySeeded)
 	}
-	if err := seed(t, s, "skills", false, archive); remoteCode(err) != wire.CodeAlreadySeeded {
+	if err := seed(t, s, "skills", archive); remoteCode(err) != wire.CodeAlreadySeeded {
 		t.Fatalf("seed after seed.done: got %v, want code %q", err, wire.CodeAlreadySeeded)
 	}
 }
@@ -450,12 +448,9 @@ func TestTruncatedBodyNotCommitted(t *testing.T) {
 	full := newTar(t).file("a.txt", "a", 0).file("b.txt", "b", 0).bytes()
 	cuts := map[string][]byte{"at member boundary": full[:1024], "whole tar, no terminator": full}
 	for name, cut := range cuts {
-		resp := sendTruncated(t, s, wire.OpSeed, wire.SeedArgs{Kind: "repo", Last: true}, cut)
+		resp := sendTruncated(t, s, wire.OpSeed, wire.SeedArgs{Kind: "repo"}, cut)
 		if resp.OK || resp.Code != wire.CodeInvalidArchive {
 			t.Fatalf("seed %s: %+v, want code %q", name, resp, wire.CodeInvalidArchive)
-		}
-		if IsSeeded(a.cfg.SocketDir) {
-			t.Fatalf("seed %s wrote the marker", name)
 		}
 		if entries, _ := os.ReadDir(filepath.Join(a.cfg.WorkspaceRoot, "repo")); len(entries) != 0 {
 			t.Fatalf("seed %s left %d entries in repo", name, len(entries))
@@ -467,8 +462,13 @@ func TestTruncatedBodyNotCommitted(t *testing.T) {
 	if err := wire.CallWithBody(ctx10s(t), s, wire.OpFsWrite, args, strings.NewReader("ok"), &wr2); err != nil || wr2.Error != nil {
 		t.Fatalf("retry fs.write: err %v, fs error %+v", err, wr2.Error)
 	}
-	if err := seed(t, s, "repo", true, full); err != nil || !IsSeeded(a.cfg.SocketDir) {
-		t.Fatalf("retry seed: %v, seeded %v", err, IsSeeded(a.cfg.SocketDir))
+	if err := seed(t, s, "repo", full); err != nil {
+		t.Fatalf("retry seed: %v", err)
+	}
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if _, err := os.Stat(filepath.Join(a.cfg.WorkspaceRoot, "repo", name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

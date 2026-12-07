@@ -78,7 +78,6 @@ type ExecKillArgs struct {
 
 type SeedArgs struct {
 	Kind string `json:"kind"`
-	Last bool   `json:"last"`
 }
 
 type Request struct {
