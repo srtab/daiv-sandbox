@@ -452,7 +452,7 @@ def test_r7_soak(api, tmp_path):
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     summary = json.loads(report.read_text())
-    print(json.dumps({k: summary[k] for k in ("ops", "nodes", "checks")}, indent=1))
+    print(json.dumps({k: summary[k] for k in ("ops", "nodes", "checks", "reported")}, indent=1))
     assert summary["error_count"] == 0, summary["errors"]
     assert {s.partition(".")[0] for s in summary["sessions"]} == set(NODE_URLS), "the soak did not reach both nodes"
     failed = [check for check in summary["checks"] if not check["ok"]]

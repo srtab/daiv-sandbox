@@ -5,8 +5,10 @@ the client key read from poc/.secrets/api-key.
 
 A warm-up round pages in every code path; the baseline is taken after it, once the routers' idle connections
 to the nodes have expired. After the soak every session is force-deleted and the nodes get --settle seconds
-to come back within the bars. The JSON report holds per-op counts and latencies, every error, node status
-samples and the pass/fail checks; the exit status is 0 whenever the run itself completed.
+to come back within the bars. The nodes' cold status, sampled before the warm-up, is reported against the
+after-settle status but never checked. The JSON report holds per-op counts and latencies, every error, node
+status samples, the pass/fail checks and the reported cold-start deltas; the exit status is 0 whenever the run
+itself completed.
 """
 
 import argparse
@@ -322,6 +324,18 @@ def within(baseline: dict[str, dict], now: dict[str, dict]) -> list[dict]:
     return checks
 
 
+def since_cold(cold: dict[str, dict], now: dict[str, dict]) -> list[dict]:
+    return [
+        {
+            "name": f"{node} {label} since cold start",
+            "detail": f"{cold[node][key] // unit} -> {now[node][key] // unit}{suffix}"
+            f" ({now[node][key] / cold[node][key] - 1:+.0%})",
+        }
+        for node in NODES
+        for key, label, unit, suffix in (("goroutines", "goroutines", 1, ""), ("rss_bytes", "RSS", 1 << 20, " MiB"))
+    ]
+
+
 def settle(baseline: dict[str, dict], seconds: float) -> tuple[dict[str, dict], list[dict]]:
     """Waits out the routers' idle connections, then polls until the nodes are within the bars or time runs out."""
     time.sleep(ROUTER_IDLE)
@@ -361,6 +375,7 @@ def main() -> None:
     routers = args.url or ROUTERS
     key = os.environ.get("POC_API_KEY") or (SECRETS / "api-key").read_text().strip()
 
+    cold = quiet_status()
     warm = Stats()
     load(key, routers, args.workers, args.warmup, warm, args.seed + 1)
     leftover = force_delete(key, routers[0], warm.sessions)
@@ -391,10 +406,12 @@ def main() -> None:
         "errors": stats.errors,
         "sessions": stats.sessions,
         "nodes": {
-            node: {"baseline": baseline[node], "peak": sampler.peak[node], "after": after[node]} for node in NODES
+            node: {"cold": cold[node], "baseline": baseline[node], "peak": sampler.peak[node], "after": after[node]}
+            for node in NODES
         },
         "resources": {"before": resources_before, "after": resources_after},
         "checks": checks,
+        "reported": since_cold(cold, after),
     }
     text = json.dumps(report, indent=1)
     if args.output:
