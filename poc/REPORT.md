@@ -1,0 +1,521 @@
+# daiv-sandbox POC report
+
+This report covers the proof of concept for replacing today's sandbox service with a new design: a Go agent inside each sandbox, one multiplexed stream per session, an egress proxy inside a per-host Go server (`sandboxd`), and stateless routers in front.
+
+Everything was measured on one machine on 2026-12-07, A/B against today's service, under gVisor (`runsc`) and `runc`. The POC code is at `fe43a38` on branch `claude/elastic-dijkstra-cace30`.
+
+Raw results stay local, because `poc/bench/results/` is gitignored:
+
+- `poc/bench/results/20261207T050758Z/` is the runsc run.
+- `poc/bench/results/20261207T064408Z/` is the runc run.
+
+## Verdict per claim
+
+| Claim                | Bar (spec §8)                                                                                                                         | Verdict                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **At least as fast** | Every P1 file-op cell within 5% of today, or the bootstrap CI contains 0; failing cells are re-run once. P4 throughput ≥ 80% of today | **Met, with one exception.** 66 of 72 cells are not slower on each runtime; the POC's median p50 is 0.23x today's on runsc and 0.16x on runc. The 6 failing cells are all `fs/read` of a 512 KB file: about 2x, +6–8 ms, on both runtimes, both images and every corpus. The cause is JSON decoding in the node and the fix is cheap. **P4 passes on both runtimes.** |
+| **More secure**      | S1–S9 all pass                                                                                                                        | **Not met in this run, by one check.** S3 lost 1–9 of 1,000 egress requests in 3 of 26 rounds: requests that got no response at the start of a 100-connection burst. The isolation it checks held in every response read. All other checks pass. S5 holds only when the session has a CPU quota.                                                                      |
+| **More reliable**    | R1–R7 all pass                                                                                                                        | **Met.** All pass, including the 30-minute soak: 30,798 operations, 0 errors, node memory and goroutines back to baseline, nothing leaked.                                                                                                                                                                                                                            |
+| **DAIV unchanged**   | DAIV's real client passes a contract suite through the router                                                                         | **Met.** 22 of 22, error statuses included.                                                                                                                                                                                                                                                                                                                           |
+| **Scales out**       | R6 and the routing tests pass                                                                                                         | **Met.** Node loss is contained, and new sessions go to the surviving node. Per-host capacity is in P6; cross-host capacity was not measurable, because both nodes share one Docker daemon.                                                                                                                                                                           |
+
+**Bottom line.** On this machine the design does what the proposal claims. Most file operations are 4–6x faster, idle egress sessions use a third of today's memory or less, commands survive a node restart, and DAIV's client works unchanged.
+
+Fix before starting migration step 2:
+
+1. **S3's dropped egress connections under a burst.** Diagnose this first. The suspect is the sandbox's non-monotonic clock under gVisor interacting with the agent's timers. It is not proven.
+2. **The double JSON decode on large reads.** It measures about 7 ms per 512 KB read, which is the whole 6–8 ms gap.
+3. **A default CPU quota per session.** Without one, a fork bomb slows its neighbours 3–4x.
+
+Watch items, all under runsc: seeding django is 1.27x slower than today, and P6 and P3 have rare multi-second tails.
+
+## Environment
+
+|                 |                                                                                                                                                                                                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host            | Ubuntu 24.04.5 LTS, kernel 6.8.0-138-generic, AMD Ryzen 7 7730U (16 logical CPUs), 38.1 GiB RAM                                                                                                                                                                                   |
+| Docker          | 27.2.0, rootful, `runc` and `runsc` registered                                                                                                                                                                                                                                    |
+| gVisor          | `runsc version release-20261130.0`, runtime args `--overlay2=none --file-access=shared`                                                                                                                                                                                           |
+| POC build       | Go 1.25 (`golang:1.25-trixie`), static binaries; images `poc-sandboxd`, `poc-router`, `poc-dialer` built at `fe43a38`                                                                                                                                                             |
+| Today's service | v0.6.0, built from this worktree's root `Dockerfile` and run as a container, as DAIV deploys it. Reaper off, egress CA configured. Its sidecar image `poc-sidecar-baseline` is the `:dev` egress image, trusting certifi plus the test CA and keeping that image's `rawtcp=false` |
+| Sandbox images  | `python:3.14-slim-trixie` and `alpine:latest` (busybox path); `poc-bench-sandbox` (python plus curl, git, procps) for egress and command tests                                                                                                                                    |
+| Topology        | 2 routers, 2 nodes (node-a, node-b) each with its egress dialer, a local HTTPS upstream (`upstream.poc.test`), all on one daemon                                                                                                                                                  |
+| Harness         | Python 3.14.7; `python -m benchmarks` unchanged for P1 and P7                                                                                                                                                                                                                     |
+
+The DAIV dev stack shares the daemon. `run_all.py` stopped it for each benchmark run and restarted the same six containers afterwards, as approved for these runs. Their container ids were unchanged, and they were running before and after both runs (healthy where they have a healthcheck). The e2e and contract runs left it running.
+
+## Security
+
+`POC_SOAK=1 make -C poc e2e` on runsc ran 07:54–08:40 UTC. Result: **64 passed, 1 failed (S3), 2 expected failures** (S5 and S7 without a CPU quota). S3 was then re-run alone 5 times: 4 passed, 1 failed.
+
+| Check                         | Result                  | What this run showed                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1 No network                 | Pass                    | The sandbox has only `lo`. Direct connections to the upstream's name, its IP and 1.1.1.1 fail. Through `127.0.0.1:3128` the request answers 200 and carries the injected token.                                                                                                                                                                                                                                                                            |
+| S2 Secret never inside        | Pass                    | Searches as root and as uid 1000 cover every file, `/proc/*/environ` and `/proc/*/cmdline`, and find only the planted controls. Four paths that neither uid can read inside (two agent `environ` files, two locked dirs) were read from the host: no form of the token. The node's frame tap never carries it.                                                                                                                                             |
+| S3 Cross-session isolation    | **Fail (availability)** | **Isolation held:** every response read, nearly 50,000 of them, carried only its own session's token. **But requests were lost:** 3 of 26 rounds (2 sessions × 1,000 requests at 100 concurrency) lost 1, 7 and 9 requests, which got no response. See below.                                                                                                                                                                                              |
+| S4 Policy matrix              | Pass                    | All 21 end-to-end cases pass: unlisted host, method, path prefix, Host mismatch, plain http, IP literal, case and port, lowercase `connect`, hop-by-hop, untrusted upstream. The Go table tests ported from today's policy tests also pass.                                                                                                                                                                                                                |
+| S5 Fork bomb                  | Pass with a CPU quota   | With `cpus: 1.5`: the neighbour's fs/ls p95 went from 2.34 to 2.77 ms (1.18x); the bomb used 153% CPU. Without a quota it is an expected failure: 2.14 → 7.68 ms (3.58x), with the bomb on 1,400% CPU and 1,194 host pids. Containment held either way: the node stayed healthy, the run returned and the sandbox was not restarted.                                                                                                                       |
+| S6 Privilege                  | Pass                    | All `Cap*` are zero and `NoNewPrivs` is 1. Setuid `su` stays uid 1000. `/workspace` is owned by 1000, and `/opt/daiv` cannot be changed.                                                                                                                                                                                                                                                                                                                   |
+| S7 Hostile agent input        | Pass                    | Junk frames on the agent socket, and a hostile server in its place: the agent and the node survive and the neighbour stays within 2x. node-a went from 25 to 24 goroutines and from 27.1 to 31.7 MB RSS. With a quota, an egress flood (300 workers) keeps the neighbour at 1.55x. Without one it is a non-strict expected failure, 2.18x this run. Fuzzing the frame decoder (`FuzzReadMsg`) for 10 min ran 23.1 million inputs with no crash or failure. |
+| S8 Archive sanitization       | Pass                    | All 20 malicious-tar cases from today's tests are rejected or skipped as today, and nothing changes outside the destination.                                                                                                                                                                                                                                                                                                                               |
+| S9 Node internals unreachable | Pass                    | With `default: allow`, in both intercept modes: sandboxd, both routers, the other node and the Redis stand-in are refused. The upstream, and the upstream by its private IP, stay reachable.                                                                                                                                                                                                                                                               |
+
+### S3 in detail: requests lost at the start of a burst
+
+The test asks each of two sessions on node-a to send 1,000 HTTPS requests at 100 concurrency through its own injected token. Every request must answer 200 with its own token's hash. Across the full suite, the 5 re-runs and two read-only reproduction scripts (20 more rounds), **no response ever carried the other session's token**. The failures are lost requests:
+
+| Round                       | Lost       | Detail                                                                                                                                                                                                    |
+| --------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full suite                  | 7 of 1,000 | `URLError`. The node logged two `TLS handshake for "upstream.poc.test": EOF` at the same second.                                                                                                          |
+| Re-run 5 of 5               | 1 of 1,000 | `URLError`. That run took 27 s instead of the usual 15 s.                                                                                                                                                 |
+| Reproduction, round 3 of 12 | 9 of 1,000 | All within the first 1.04 s of the burst: `RemoteDisconnected` with no response to CONNECT (5), `BrokenPipeError` (3), `SSLEOFError` in the proxy's TLS handshake (1). The node logged one handshake EOF. |
+
+What was ruled out, and what was seen:
+
+- **It is not the per-session caps.** The agent and the node each close a connection silently when a session's 256 egress slots are full (`agent/egress.go`, `node/streams.go`), which would look exactly like this. But sampling `/proc/net/tcp` inside the sandbox showed at most 89–97 sockets on port 3128 in every round, failing ones included.
+- **The dialer and the upstream logged no errors** in the failing windows.
+- **The agent in the middle closed it.** In reproduction round 3 the client saw `SSLEOFError` and the node logged a handshake EOF in the same second. Both ends saw the connection close, which points at the agent between them.
+- **The sandbox's clock is not monotonic across threads under runsc.** The reproduction recorded `time.monotonic()` stepping back about 12 s inside the sandbox during the failing round. A separate check (100 threads reading `CLOCK_MONOTONIC` under a lock for 8 s in an idle runsc sandbox) found about 1% of reads (2,027 of 212,507, then 1,600 of 159,551) going backwards, by up to 0.997 s.
+
+The agent is a Go process inside that sandbox, and its yamux timers rely on that clock (10 s write timeout, 15 s keepalive). A step forward of that size could fire one early and drop the streams in flight, which fits a short burst of losses. **This is a hypothesis, not a proven cause.**
+
+The soak (sequential egress requests, 0 errors in 6,052) and the earlier task runs did not hit it. Today's service has no Go process inside the sandbox, so it would not be exposed in the same way.
+
+**Recommendation.** Before migrating, reproduce this with agent-side logging of every close path, and check whether a runsc clock setting (or `runc`) makes it go away. This task measured and reported without fixing, so nothing was changed here.
+
+## Reliability
+
+The same e2e run on runsc:
+
+| Check                               | Result | What this run showed                                                                                                                                                                                                                                                           |
+| ----------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R1 Timeout kills everything         | Pass   | A background child, a `setsid` child and a double-forked child are all gone after a 2 s timeout. Exit is 124, `timed_out` is true and the output is kept.                                                                                                                      |
+| R2 Node restart mid-command         | Pass   | node-a was SIGKILLed 10 s into a 30 s command and restarted. `GET exec/{id}` returns lines 1–30 and exit 0, and the marker file shows the command ran exactly once.                                                                                                            |
+| Egress after a node restart (extra) | Pass   | The egress policy and secret survive a node SIGKILL: the same token is still injected.                                                                                                                                                                                         |
+| R3 Agent death                      | Pass   | Three kills of PID 1. Each time the next request restarts the container with `/workspace` intact; never 404.                                                                                                                                                                   |
+| R4 Stream drop                      | Pass   | Killing the attach mid-download gives curl a clean error (`(56) unexpected eof`), with no hang and no corrupt data. An `fs/read` in flight at the kill came back 200 and intact on a fresh attach.                                                                             |
+| R5 Docker fault                     | Pass   | With node-a's Docker socket forwarder stopped, the answer is 503 at once; paused, 503 after 15.0 s. Never 404, and it recovers.                                                                                                                                                |
+| R6 Node loss                        | Pass   | node-b stopped: its sessions answer 503 through both routers and node-a's sessions are unaffected. Three new sessions land on node-a. With node-b back, its sessions work again.                                                                                               |
+| Huge output (extra)                 | Pass   | 100 MB of output is capped at 16 MiB with a truncation line; node-a's RSS peaked at 83 MiB.                                                                                                                                                                                    |
+| R7 Soak                             | Pass   | 30 min of mixed load on both nodes: 30,798 verified operations (fs, run, exec, egress echo, update and 200 MiB downloads, stop and warm restart), **0 errors**. Afterwards node memory and goroutines are back within the bars, and no containers, volumes or networks leaked. |
+
+R7 node status (goroutines / RSS in MiB). The gate compares "after" with the post-warm-up baseline. "Cold" is the status before the warm-up round, reported only:
+
+| Node   | Cold      | Baseline (after warm-up) | Peak      | After settle | Gate (bar: goroutines +10%, RSS +20%) | Since cold                  |
+| ------ | --------- | ------------------------ | --------- | ------------ | ------------------------------------- | --------------------------- |
+| node-a | 14 / 83.1 | 13 / 29.9                | 56 / 37.9 | 13 / 29.2    | ok: +0%, −2%                          | 14 → 13; 83 → 29 MiB        |
+| node-b | 12 / 18.0 | 12 / 27.4                | 58 / 38.0 | 12 / 30.3    | ok: +0%, +11%                         | 12 → 12; 18 → 30 MiB (+68%) |
+
+node-a's "cold" value is not a fresh process. The soak runs right after the huge-output test, which had pushed node-a to 83 MiB, and Go returns memory lazily. node-b's is a fresh process: it grew 18 → 27 MiB during the warm-up round, then only 27 → 30 MiB over 30 minutes of load. That is first-touch page-in, not steady growth. Docker resources labelled `daiv.poc.kind` went from 0 to 0 containers, 1 to 1 volume (the agent-delivery volume) and 0 to 0 networks.
+
+| Soak operation                                 | Count                 | p50                   | p95                   |
+| ---------------------------------------------- | --------------------- | --------------------- | --------------------- |
+| fs write + read + delete                       | 4,623                 | 21.2                  | 35.9                  |
+| fs ls / grep / glob                            | 3,526 / 2,338 / 2,284 | 5.6 / 8.1 / 7.4       | 10.9 / 16.0 / 14.4    |
+| fs edit                                        | 2,303                 | 24.0                  | 39.6                  |
+| run `echo`, 1 MiB output, 1 s timeout          | 4,594 / 1,123 / 1,135 | 32.9 / 112.7 / 1,012  | 54.7 / 176.7 / 1,894  |
+| `exec/` start + get                            | 2,223                 | 246.6                 | 449.5                 |
+| egress echo / policy update / 200 MiB download | 4,671 / 1,165 / 216   | 136.0 / 143.2 / 3,217 | 198.7 / 205.8 / 5,359 |
+| stop, then warm restart                        | 597                   | 342.9                 | 431.0                 |
+
+## DAIV unchanged
+
+`make -C poc contract` drives DAIV's own `DAIVSandboxClient` (DAIV checkout at `383b138d1`, used unchanged: `git status` was identical before and after) through router-1 on runsc. Result: **22 passed in 68 s.**
+
+It covers:
+
+- every client method the POC serves: capabilities, start with and without egress, egress update, seed (including already-seeded), fs ls, read, grep, glob, write and edit, run with timeout, exists, and close with and without force;
+- every error status, with DAIV's `is_transient_sandbox_error` classification checked:
+  - bad key `403`, unknown session `404` and deny-default egress with no rules `422`, all permanent;
+  - a held lock `409` and a Docker fault `503`, both transient.
+
+## Scales out
+
+- **R6 passes** (above). Losing node-b affects only node-b's sessions, through both routers, and new sessions go to node-a.
+- **The routing tests pass.**
+  - The router's Go tests (`make -C poc test`) cover placement on the node with the fewest sessions, the tie-break by name, routing by the session-id prefix, `503` for a down node or when no node is healthy, the client-key to node-key swap, streamed uploads, the status cache TTL, a failed poll keeping a node unhealthy, and concurrent creates spreading across nodes.
+  - The e2e `test_placement_spreads` puts 4 sessions on both nodes.
+- **Capacity per host** comes from P6 below. One node held 50 busy sessions with 0 errors, at 214 ops/s on runsc and 856 on runc. Both nodes share one daemon here, so cross-host capacity is not measured.
+
+## Performance
+
+Every run interleaves today and the POC per round, on the same images and pinned corpora (small = psf/requests, about 130 files; medium = pallets/flask, about 236; large = django, about 7,066). "Today" is today's service built from this worktree's root `Dockerfile` and run as a container (v0.6.0), with its mitmproxy sidecar image. "POC" is node-a hit directly, except in P7, which adds the router. Times are milliseconds and throughput is MB/s unless a column says otherwise. Each table cell reads today / POC, or today then POC in two columns.
+
+### P1: file operations (gated)
+
+Each cell is one op × size × corpus × image × runtime. It pools 3 interleaved rounds of 30 iterations (90 samples per side) after 3 warm-ups. A cell passes when the POC's p50 and p95 are both within 5% of today's, or the bootstrap 95% confidence interval of the difference contains 0. A failing cell is re-run once (3 more rounds) and judged on the re-run alone.
+
+| Runtime | Gated cells | Not slower | Slower after the re-run | Median POC/today ratio of the passing cells (p50 / p95) |
+| ------- | ----------- | ---------- | ----------------------- | ------------------------------------------------------- |
+| runsc   | 72          | 66         | 6                       | 0.23 / 0.25                                             |
+| runc    | 72          | 66         | 6                       | 0.16 / 0.15                                             |
+
+The six failing cells are the same on both runtimes: `fs/read` of a 512 KB file, for both images and all three corpora. No other cell failed its first run. The closest passing cells are `read:64KB` on runsc: alpine/large has p95 1.09x, which passes because the CI of the difference includes 0, and python/medium has p95 1.02x, within the 5% margin.
+
+The failing cells, judged on their re-run:
+
+| Runtime | Image  | Corpus | p50 today / POC | p95 today / POC | Ratio p50 / p95 |
+| ------- | ------ | ------ | --------------- | --------------- | --------------- |
+| runsc   | python | small  | 7.8 / 15.3      | 8.4 / 20.4      | 1.96 / 2.43     |
+| runsc   | python | medium | 7.8 / 15.6      | 9.1 / 18.0      | 1.99 / 1.97     |
+| runsc   | python | large  | 7.7 / 15.6      | 8.1 / 18.8      | 2.03 / 2.33     |
+| runsc   | alpine | small  | 7.7 / 15.3      | 10.0 / 19.2     | 1.99 / 1.91     |
+| runsc   | alpine | medium | 7.9 / 15.5      | 12.5 / 18.7     | 1.96 / 1.50     |
+| runsc   | alpine | large  | 7.8 / 15.9      | 8.7 / 22.7      | 2.05 / 2.61     |
+| runc    | python | small  | 7.3 / 13.7      | 7.9 / 19.5      | 1.88 / 2.47     |
+| runc    | python | medium | 7.5 / 13.6      | 9.2 / 16.3      | 1.81 / 1.78     |
+| runc    | python | large  | 7.5 / 13.7      | 10.0 / 15.1     | 1.84 / 1.51     |
+| runc    | alpine | small  | 7.4 / 13.3      | 9.0 / 14.4      | 1.80 / 1.60     |
+| runc    | alpine | medium | 7.3 / 13.7      | 8.2 / 16.6      | 1.88 / 2.04     |
+| runc    | alpine | large  | 7.1 / 13.3      | 7.9 / 14.3      | 1.87 / 1.82     |
+
+The gap is a fixed cost of about 6–8 ms per 512 KB read, which is about 2x at that size. The full table of all 72 cells per runtime is in the appendix. Some typical cells on runsc (python image, p50, today → POC):
+
+- `ls`: 35 → 2.
+- `write:1KB`: 37 → 1.8.
+- `edit:1KB`: 8.7 → 2.0.
+- `grep` on django: 987 → 143.
+- `glob` on django: 749 → 309.
+
+On alpine, today's busybox `grep` on django takes 3,322 ms. The POC does not use the image's tools, so it takes 143–149 ms on both images.
+
+**Why `read:512KB` is slower (read-only diagnosis).** The content goes through JSON four times on its way out. The agent encodes the read result into a frame. The node decodes that frame into an envelope that holds the result as a raw JSON value, decodes the result again into the response struct, and encodes it once more for the HTTP reply. A stdlib microbenchmark of those exact steps on a 512,000-byte string (Go 1.25 on this host, after the other runs had finished; median of three runs, whose totals were 7.0–7.5 ms):
+
+| Step                                       | Where                  | 512 KB     | 1 KB              |
+| ------------------------------------------ | ---------------------- | ---------- | ----------------- |
+| Encode the result into a frame             | agent                  | 0.59 ms    | ≤ 0.01 ms         |
+| Decode the frame envelope                  | node (`wire.ReadMsg`)  | 3.40 ms    | ≤ 0.01 ms         |
+| Decode the result into the response struct | node (`wire` exchange) | 2.48 ms    | ≤ 0.01 ms         |
+| Encode the HTTP reply                      | node (`writeJSON`)     | 0.61 ms    | ≤ 0.01 ms         |
+| **Total**                                  |                        | **7.1 ms** | **about 0.02 ms** |
+
+That accounts for the whole 6–8 ms gap. Go's `encoding/json` scans every byte of a large string at each decode, and the envelope decode pays it even though it keeps the result raw. **Recommendation:** return the file content as a raw body after the JSON result with `wire.ReplyWithBody`, which `exec.get` already uses. That removes the agent encode and both node decodes, about 6.5 ms of the 7.1. Decoding envelope and result in one pass is a smaller fix, about 3 ms. The write path has the same pattern: the node's `decodeBody` parses each request twice (once into a map to check required fields, then into the struct), 6.15 ms against 3.87 ms for a 512 KB `fs/write` body. Writes passed the gate anyway, because today's write is slower. Nothing was changed here: this task measured and did not optimise.
+
+**Ungated P1 cells** (spec §6 does not list them, so they are reported, not gated):
+
+- `fs/delete` is 24–55 ms today and 1.2–1.8 ms on the POC.
+- Seed is reported under P3.
+
+### P4: egress throughput
+
+Gated rows run inside the sandbox through an intercepted, Authorization-injecting policy against a local HTTPS upstream on this machine: a smart-HTTP bare `git clone` of django and a 200 MiB download. Each target has 5 samples, one per interleaved round. The gate is POC median throughput ≥ 0.8x today's.
+
+| Row                                                   | Gated | runsc today | runsc POC | Ratio     | runc today | runc POC | Ratio     |
+| ----------------------------------------------------- | ----- | ----------- | --------- | --------- | ---------- | -------- | --------- |
+| Local git clone (django, bare)                        | yes   | 5.54        | 5.39      | 0.97 pass | 6.44       | 6.42     | 1.00 pass |
+| Local 200 MiB download                                | yes   | 134.5       | 152.9     | 1.14 pass | 151.5      | 312.6    | 2.06 pass |
+| GitHub clone (psf/requests), intercept `credentialed` | no    | 7.10        | 7.12      | 1.00      | 9.24       | 7.20     | 0.78      |
+| `pip download` (3 wheels), intercept `credentialed`   | no    | 7.98        | 8.12      | 1.02      | 9.33       | 9.34     | 1.00      |
+| GitHub clone, intercept `all`                         | no    | 5.51        | 7.40      | 1.34      | 9.46       | 9.33     | 0.99      |
+| `pip download`, intercept `all`                       | no    | 8.10        | 7.81      | 0.96      | 9.67       | 9.51     | 0.98      |
+
+**The gate passes on both runtimes.** The git clone is bound by the upstream's pack generation, the same for both. The raw download shows the proxy itself: the POC is 1.14x today's sidecar on runsc and 2.06x on runc. The internet rows are 5 samples each over the internet and are noisy. The one row below 0.8 (runc GitHub clone, credentialed) is a tunnelled path that neither proxy inspects. Every sample on both sides succeeded.
+
+### P2: command latency (`run` endpoint)
+
+| Command                             | runsc p50     | runsc p95     | runc p50     | runc p95     |
+| ----------------------------------- | ------------- | ------------- | ------------ | ------------ |
+| `true` (50 samples)                 | 32.8 / 17.6   | 41.0 / 22.3   | 50.5 / 3.3   | 59.7 / 4.6   |
+| `git status` on django (30 samples) | 729.1 / 653.4 | 854.6 / 803.0 | 116.6 / 60.9 | 130.2 / 86.1 |
+
+The POC skips a `docker exec` per command: the agent forks the shell itself. Under runc that leaves 3.3 ms for a no-op command. Under runsc the sandbox's own process start dominates.
+
+### P3: session start and seed
+
+| Variant | Runtime | Create p50    | Ready p50     | Ready p95     |
+| ------- | ------- | ------------- | ------------- | ------------- |
+| Plain   | runsc   | 171.7 / 149.1 | 210.0 / 151.7 | 220.9 / 159.7 |
+| Plain   | runc    | 226.6 / 174.9 | 278.1 / 176.7 | 291.3 / 184.4 |
+| Egress  | runsc   | 5,502 / 4,866 | 5,540 / 4,869 | 5,616 / 7,507 |
+| Egress  | runc    | 1,767 / 1,119 | 1,825 / 1,121 | 1,851 / 1,139 |
+
+"Ready" runs from the create request until the first `fs/ls` answers. Each cell is 20 samples. An egress session on runsc spends most of its time in the root `update-ca-certificates` exec, which both systems run. Today also creates a network and a sidecar for each egress session. Two of the POC's 20 egress creates on runsc took 7.5 s instead of 4.9 s, which is why its p95 is worse than today's. The cause was not diagnosed; runc shows no such tail.
+
+Seed times come from P1's seed suite (90 samples per cell, python image; alpine is within a few percent):
+
+| Corpus         | runsc p50     | runsc p95     | runc p50     | runc p95     |
+| -------------- | ------------- | ------------- | ------------ | ------------ |
+| small          | 139.3 / 116.6 | 153.5 / 134.3 | 245.9 / 50.3 | 262.6 / 53.0 |
+| medium         | 147.7 / 123.4 | 157.2 / 138.0 | 255.3 / 32.9 | 276.3 / 36.7 |
+| large (django) | 2,099 / 2,671 | 2,160 / 3,612 | 2,236 / 710  | 2,294 / 746  |
+
+Seeding django on runsc is the one place the POC is clearly slower outside P1: 1.27x at p50 and 1.67x at p95. On runc the same seed is 3x faster than today.
+
+The likely cause is where the archive is unpacked. Today hands the tar to the Docker archive API, which writes from the host side and takes 2.1–2.2 s on either runtime. The POC streams the tar to the agent, which creates each of about 7,000 files inside the sandbox; on runsc every file creation goes through gVisor's file proxy. The contrast between runtimes points at that cost, but it was not profiled.
+
+If seed time for large repositories on runsc matters, two options are worth measuring:
+
+- extracting into the workspace volume from the node side, as today's archive API does;
+- batching file creation inside the sandbox.
+
+Neither was tried here: this task measured and did not optimise.
+
+### P5: memory
+
+All figures are `docker stats` medians in MB.
+
+|                                        | runsc today | runsc POC                    | runc today | runc POC            |
+| -------------------------------------- | ----------- | ---------------------------- | ---------- | ------------------- |
+| Idle egress session: sandbox           | 20.1        | 25.9 (agent 23.3 RSS inside) | 1.3        | 7.3 (agent 7.4 RSS) |
+| Idle egress session: sidecar           | 59.9        | none                         | 59.9       | none                |
+| **Idle egress session: total**         | **80.1**    | **25.9**                     | **61.3**   | **7.3**             |
+| Service or node container, 0 sessions  | 129.1       | 21.9                         | 129.8      | 20.8                |
+| Service or node container, 50 sessions | 130.1       | 27.7                         | 130.7      | 28.6                |
+| 10 plain sandboxes, sum                | 137.2       | 193.2                        | 8.5        | 65.4                |
+| 50 plain sandboxes, sum                | 688.1       | 956.4                        | 42.5       | 325.7               |
+
+The agent costs about 5.5 MB per session: today's plain sandbox runs only a sleeping PID 1. An egress session no longer needs a 60 MB sidecar, so a session that talks to the network costs about a third of today's on runsc and an eighth on runc. sandboxd's own RSS (from `/-/node/`) was 28.7 → 34.0 MB from 0 to 50 sessions on runsc, and 27.4 → 35.3 MB on runc.
+
+### P6: concurrency (per host)
+
+Each of N sessions has one worker looping ls, read, write, grep and glob for 120 s on the small corpus. Every session sits on node-a, or on today's service.
+
+| Sessions | runsc p50     | runsc p95     | runsc max     | runsc ops/s | runc p50     | runc p95      | runc max  | runc ops/s |
+| -------- | ------------- | ------------- | ------------- | ----------- | ------------ | ------------- | --------- | ---------- |
+| 10       | 121.6 / 9.8   | 239.5 / 94.8  | 307 / 5,486   | 78 / 376    | 111.0 / 8.2  | 148.0 / 24.9  | 219 / 59  | 99 / 924   |
+| 25       | 327.2 / 36.4  | 510.9 / 360.2 | 673 / 5,628   | 78 / 262    | 280.6 / 26.1 | 341.1 / 52.8  | 422 / 128 | 96 / 890   |
+| 50       | 667.9 / 127.1 | 841.1 / 750.2 | 1,024 / 5,906 | 76 / 214    | 553.9 / 53.9 | 637.0 / 111.8 | 735 / 276 | 93 / 856   |
+
+Error count was 0 everywhere. Today's service saturates at 76–78 ops/s on runsc and 93–99 ops/s on runc, whatever the session count. The POC serves 2.8–4.8x as many operations on runsc and about 9x as many on runc, with a lower p50 and p95 at every level.
+
+Two things to watch on runsc:
+
+- **POC throughput falls as sessions are added**, from 376 to 214 ops/s, because grep dominates: its p95 is 935 ms at 50 sessions.
+- **Rare multi-second grep stalls.** Grep alone has 1, 2 and 8 samples over 5 s at 10, 25 and 50 sessions, out of 5,000–9,000 grep samples per level, plus one 5.1 s glob at 50. They are the max column. runc shows no such tail (max 276 ms), so it points at gVisor under load, but it was not diagnosed.
+
+### P7: router overhead
+
+The fs suite on the small corpus runs through router-1 and direct to node-a, interleaved: 3 rounds × 30 iterations.
+
+| Op          | runsc direct p50 | runsc added p50 / p95 | runc direct p50 | runc added p50 / p95 |
+| ----------- | ---------------- | --------------------- | --------------- | -------------------- |
+| ls          | 2.02             | +0.26 / +0.52         | 1.37            | +0.13 / −0.36        |
+| grep        | 25.86            | −0.07 / −0.90         | 8.95            | +0.28 / +0.08        |
+| glob        | 4.18             | +0.29 / +0.30         | 2.28            | +0.25 / +0.88        |
+| read:1KB    | 1.75             | +0.17 / −0.36         | 1.21            | +0.33 / +0.57        |
+| read:64KB   | 3.53             | +0.20 / −0.30         | 2.89            | +0.14 / −0.06        |
+| read:512KB  | 15.83            | +0.36 / −0.71         | 13.68           | +0.38 / +1.24        |
+| write:1KB   | 2.03             | −0.03 / −0.36         | 1.29            | +0.18 / −0.04        |
+| write:64KB  | 3.54             | +0.36 / +0.10         | 2.79            | +0.37 / +0.53        |
+| write:512KB | 15.33            | +0.75 / −0.83         | 13.02           | +0.30 / −11.48       |
+| edit:1KB    | 1.86             | +0.24 / +0.24         | 1.28            | +0.22 / +0.23        |
+| edit:64KB   | 2.03             | +0.56 / +1.30         | 1.47            | +0.24 / +0.62        |
+| edit:512KB  | 4.94             | +0.41 / +0.10         | 3.12            | +0.03 / −0.25        |
+| delete      | 1.69             | +0.40 / +0.95         | 1.26            | +0.15 / +0.03        |
+
+The router adds well under 1 ms at p50. Negative values are noise.
+
+### P8: agent delivery
+
+Create, and create-to-first-`fs/ls`, with node-a delivering the agent from the shared read-only volume or copying it into each container. 2 rounds × 10 per mode.
+
+|                  | runsc volume  | runsc copy    | runc volume   | runc copy     |
+| ---------------- | ------------- | ------------- | ------------- | ------------- |
+| Create p50 / p95 | 146.4 / 163.4 | 156.3 / 170.7 | 183.2 / 205.8 | 186.7 / 197.7 |
+| Ready p50 / p95  | 150.5 / 166.9 | 159.1 / 173.4 | 186.0 / 207.8 | 188.4 / 199.5 |
+
+Copying costs about 10 ms per create on runsc and about 3 ms on runc. The volume is the better default, and copying is a workable fallback where named volumes are not available.
+
+## Behaviour differences from today
+
+The POC is wire-compatible with today's API for every endpoint DAIV uses (the contract suite proves the client side). Underneath, the file operations moved from shell snippets (`find`, `grep -E`, `ls`) into Go code in the agent, so a few edge cases answer differently. They come from the agent's unit tests, not from DAIV traffic.
+
+### Grep: RE2 instead of POSIX ERE
+
+| Pattern or case                                    | Today (`grep -E`)                      | POC (Go RE2)                                                |
+| -------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
+| Backreferences `\1`, GNU word boundaries `\<` `\>` | supported                              | `invalid_pattern`                                           |
+| Nested repetition `a**`                            | accepted                               | `invalid_pattern`                                           |
+| Repeat count over 1000, e.g. `a{1001}`             | accepted                               | `invalid_pattern` (RE2 limit)                               |
+| `a{,2}`                                            | 0 to 2 repetitions (GNU)               | the literal text `a{,2}`                                    |
+| `[\d]`                                             | matches `\` or `d`                     | a digit class                                               |
+| Perl-isms `\d`, `(?i)`, lazy `*?`                  | read differently, or literally         | accepted with Perl meaning                                  |
+| `*TODO*`                                           | `exec_failed` (grep warning on stderr) | `invalid_pattern`                                           |
+| Leftmost-longest vs leftmost-first                 |                                        | differs only in match extent, which the API does not report |
+
+### Other differences
+
+- **Grep stops at 201 matches.** Today scans everything and then slices to 200, so an unreadable file after the cap is no longer reported as `exec_failed`.
+- **Binary files in grep.** Files with a NUL in the first 32 KiB are skipped. Today, GNU grep 3.5+ turns a matching binary file into `exec_failed` for the whole grep; busybox reports matches inside it.
+- **Paths containing `:`** are returned by grep (today's `split(":", 2)` parse drops them).
+- **Ordering.** Grep walks each directory in lexical order (today: unspecified `find` order); `ls` is byte-sorted; glob is sorted by path, as today.
+- **Canonical paths** in responses (`/workspace//tmp/x` comes back as `/workspace/tmp/x`).
+- **Glob patterns that compile to invalid RE2** (`[z-a]`, `[a--]`) give `invalid_pattern`; today's `glob.translate` never errors.
+- **Write** uses `O_EXCL`, so any existing entry, including a dangling symlink, gives `already_exists` with no check-then-write window. Modes are normalised as today (`a+rX,u+w`).
+- **Edit** rewrites the file in place as uid 1000. A 0444 file the sandbox user owns gives `exec_failed` (today succeeds through the Docker archive API as root); the write is not atomic and changes every hardlink; a symlink is written through (today: `not_found`).
+- **Read** runs as uid 1000, so a file the sandbox user cannot read gives `permission_denied` (today reads it as root). Reads follow symlinks.
+- **Delete** keeps `[ -e ]` semantics: a dangling symlink reports `removed: false` and stays.
+- **Invalid UTF-8** in names, lines and command output becomes one U+FFFD per bad byte; Python replaces per maximal subpart, so a multi-byte bad sequence can yield more replacement characters in the POC.
+
+## Improvements over today found along the way
+
+Each of these is covered by a test on this branch.
+
+- **Case-folded `CONNECT` is refused.** The POC answers `400` to `connect` in any spelling, inside a tunnel or as plain http. Before commit `1034e7e` the POC itself forwarded such a request as an ordinary one _with the injected credential_, past a GET-only rule. The S4 matrix now pins both cases. Today's sidecar handles this differently; see the follow-ups.
+- **Intercepted hosts stay intercepted whatever the SNI says.** The POC decides on the `CONNECT` target. A client that sends a passthrough SNI to an intercepted host is still terminated and checked against the method and path rules. Today's passthrough decision can raw-tunnel it, which skips those rules. The POC also never falls back to a raw TCP copy inside an intercepted tunnel.
+- **No capabilities, and no privilege gain.** Sandboxes run with `cap_drop=ALL` and `no-new-privileges`, so `CapBnd` is zero and `NoNewPrivs` is 1 (S6). `daiv_sandbox/` passes neither option, so today's sandboxes keep Docker's default bounding set.
+- **A process cap.** Each sandbox is capped at 512 processes (S5). `daiv_sandbox/` sets no pids limit.
+- **No sidecar or network per egress session.** One proxy per node replaces a 60 MB mitmproxy container and a bridge network per session. An idle egress session costs 26 MB instead of 80 MB on runsc, and 7 MB instead of 61 MB on runc (P5). Docker's address pools no longer bound the number of sessions. On this host, with Docker's default pools and the other projects' networks, 7 bridge subnets are free (5 with the POC stack up), so today's service could hold only that many concurrent egress sessions.
+- **A Docker daemon that stops answering gives `503`, not a hang.** The R5 check found this, and `e1bc7e4` fixed it: inspect and list are bounded at 15 s.
+- **A client that disconnects from `run` stops its command.** The node sends `exec.kill` when the HTTP client goes away. Today's run handler has no disconnect handling, so the command runs on until its own timeout.
+- **Commands outlive a node restart.** The agent owns each command, and `exec/{id}` returns its full output after a `sandboxd` crash (R2). Today a service restart loses the `docker exec` stream, and with it the result.
+- **Create-only writes without a race.** `fs/write` uses `O_EXCL`; today checks first and writes second.
+
+## Findings that need a decision
+
+- **S5 needs a CPU quota.** A fork bomb is contained by the process cap and the node stays responsive. Without a CPU quota, though, the bomb takes about 14 of 16 cores and a neighbour's fs latency rises about 3.6x under runsc (3.58x in this run). With `cpus: 1.5` it stays at 1.18x. `cpus` is optional in today's API and in the POC. **Recommendation: DAIV always sends `cpus`, or the node applies a default quota when the request has none.** The same applies to S7's egress flood: 2.18x without a quota this run (a non-strict expected failure; it straddles the 2x bound) and 1.55x with one.
+- **Under runsc the 512-process cap is RLIMIT_NPROC, and the Docker pids limit is 2304** (`512*4+256`). gVisor's own threads sit in the container's pids cgroup, about 2.3 host pids per sandboxed process, so a literal `pids_limit=512` kills the whole sandbox at about 230 processes. This run's bomb peaked at 1,194 host pids. runc keeps `pids_limit=512`. The agent reserves 64 threads at start so a bomb cannot starve it, because it shares uid 1000 with the commands.
+- **A backgrounded fork bomb holds its session at the cap until the session stops.** Its `run` returns exit 0 after the agent's 3 s drain, because the bomb backgrounds itself. The agent kills a command's process tree only on timeout or `exec.kill`. Later commands in that session fail to fork; other sessions are not affected.
+- **The kill tree misses a child that both clears its environment and leaves its process group and session** (`env -i setsid ...`). The agent finds descendants by an environment marker or by process group and session. Today has the same limit.
+- **The sandbox clock under runsc** (see S3). Whatever the cause of S3's losses turns out to be, a Go agent inside gVisor should not trust `CLOCK_MONOTONIC` to be consistent across threads on this host. Timeouts inside the agent need to tolerate steps, or the runsc clock source needs checking.
+
+## Follow-ups outside the POC
+
+1. **Today's sidecar opens a tunnel for plain-http lowercase `connect`.** Through today's sidecar, `curl -X connect http://host/` got `200` and then a hung connection, so mitmproxy appears to treat it as `CONNECT host:80`. If a GET-only rule can be bypassed through that tunnel, it is a policy bypass on today's service. **Unverified:** the test upstream is not reachable from today's egress network, and attaching it would have changed the dev stack. Worth a direct test against today's service.
+2. **DAIV's `is_transient_sandbox_error` treats every `409` as transient.** That includes `update_egress`'s permanent "session has no egress proxy" `409`, which the client's own docstring documents. Nothing breaks today, because DAIV's `session.py` recreates the session on any `update_egress` failure instead of retrying, but the classification is wrong.
+3. **Today's service can gain the capability drop, `no-new-privileges` and a pids limit now.** They are `docker run` options and do not need the new architecture. Under runsc the pids limit needs the RLIMIT_NPROC treatment described above.
+
+## Known gaps in the POC code
+
+None of these failed a check, but each needs work before production. They were found in review and deliberately left in the POC.
+
+- **Docker calls after the first inspect have no bound.** A daemon that stalls between the inspect and a start, stop, exec or attach hangs the request and holds the session lock. Only inspect and list have the 15 s bound.
+- **Memory per hostile session.** A session can hold up to 256 agent-opened streams with a 1 MiB window each before the guard cuts it off. Production should cap buffered bytes per link.
+- **Timeouts on the egress path.** Tunnels have no idle timeout, and upstream calls have none (the same as today).
+- **Panic recovery.** The passthrough copy goroutine has none, so a panic there would take sandboxd down.
+- **Cancelled `exec.start`.** A start that reaches the agent and is then cancelled leaves a command with no exec id, so it cannot be killed.
+- **Exec output retention.** 64 finished execs × 16 MiB of output is about 1 GiB worst case. It sits in that sandbox's own memory, so it can only hurt that session.
+- **Error codes on bad input.**
+  - A compressed archive that breaks mid-stream gets a generic error, not `422`.
+  - JSON `null` for a required field is accepted; pydantic answers `422`.
+- **Load shedding.** Over the 256-connection cap, egress is shed by connection resets rather than an HTTP `503`.
+- **Runtime detection.** The runsc process-cap fix keys on the runtime name `runsc`. A gVisor runtime registered under another name would not get it.
+- **Self-harm inside the trust boundary.** Code in the sandbox runs as the agent's uid, so it can open the agent socket, kill the agent or delete the seed marker. Each only harms that session: the node restarts the agent, and a deleted marker only lets DAIV seed again.
+
+## What was not tested, and what that leaves open
+
+| Not tested                    | Why                                                                             | What it leaves open                                                                                                                                                                                                                                                                               |
+| ----------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rootless Docker               | Out of scope (spec §2); the daemon here is rootful                              | Whether runsc, the agent volume and the root bootstrap exec (`update-ca-certificates`) work under a rootless daemon. The driver interface is the place to adapt.                                                                                                                                  |
+| Capacity across machines      | Both nodes share one Docker daemon on one host                                  | P6 gives per-host numbers only. Cross-host placement, network latency between router and node, and the dialer on a separate egress network per host are untested. Routing by session id and node-loss containment are tested (R6), so the model holds; its throughput does not yet have a number. |
+| Browser sessions              | Non-goal; the POC answers `GET /-/capabilities/` with `{"browser": false}`      | The CDP relay and the browser's egress rules (`Sec-Fetch-Site`, origin) have no POC equivalent. Moving DAIV to the new stack before they are ported would turn the browser off.                                                                                                                   |
+| A full DAIV run               | "DAIV unchanged" is judged by DAIV's real client in a contract suite (spec §10) | The client's calls and error handling are proven; DAIV's agent loop, retries and timeouts against the new stack under real work are not.                                                                                                                                                          |
+| Production router             | Non-goal: two static replicas, static keys, no HA or discovery                  | Router failover, node registration and key rotation. A create that races the 2 s node-status cache after a node dies gets one `503` (no retry on the other node).                                                                                                                                 |
+| Reaper, idle reaping, metrics | Non-goals                                                                       | Stopped sessions stay until deleted; there is no OTel.                                                                                                                                                                                                                                            |
+| Firecracker, Kata, Kubernetes | Only the driver interface exists                                                | Everything below the driver interface.                                                                                                                                                                                                                                                            |
+| Encrypted egress state        | The POC keeps each node's egress policy and secrets in a plain 0600 file        | Secrets at rest on the node need encryption or a secret store. An unparseable state file stops the node from starting.                                                                                                                                                                            |
+
+## How to reproduce
+
+From the repository root, with Docker, gVisor registered as `runsc`, and `uv`:
+
+```bash
+uv run python poc/bench/run_all.py --runtime runsc --p1-images python:3.14-slim-trixie alpine:latest
+uv run python poc/bench/run_all.py --runtime runc --p1-images python:3.14-slim-trixie alpine:latest --no-build
+make -C poc images up                 # runsc by default; POC_RUNTIME=runc for runc
+POC_SOAK=1 make -C poc e2e
+make -C poc contract DAIV_DIR=<a DAIV checkout>
+make -C poc down
+make -C poc test
+make -C poc fuzz FUZZTIME=10m
+```
+
+`run_all.py` brings the POC stack and today's service up and down itself, and writes `poc/bench/results/<UTC timestamp>/` with one JSON file per step plus `summary.json`. The runs behind this report:
+
+| Run                               | Results or outcome                                                        | Window (UTC, 2026-12-07)  |
+| --------------------------------- | ------------------------------------------------------------------------- | ------------------------- |
+| `run_all.py`, runsc               | `results/20261207T050758Z/`, `ok=true`                                    | 05:08–06:43               |
+| `run_all.py`, runc                | `results/20261207T064408Z/`, `ok=true`                                    | 06:44–07:54               |
+| e2e with soak, runsc              | 64 passed, 1 failed (S3), 2 expected failures (S5 and S7 without a quota) | 07:54–08:40               |
+| S3 re-runs and reproduction       | 5 re-runs of S3 alone (4 passed, 1 failed), then 20 reproduction rounds   | after the e2e run         |
+| Contract suite in DAIV's checkout | 22 passed in 68 s                                                         | after the S3 runs         |
+| `make -C poc test`                | all packages pass                                                         | after the stack went down |
+| Fuzz, `FuzzReadMsg`               | pass: 23.1 million inputs on 16 workers, no failing input                 | 08:53–09:03               |
+
+After the last run the POC stack is down and no `daiv.poc.*` containers, volumes or networks are left.
+
+## Appendix: every P1 cell
+
+Times in ms, today / POC, from the cell's first run (90 samples per side). The last column is the re-run of a cell that failed its first run, as POC/today ratios.
+
+### runsc (`20261207T050758Z`)
+
+| Op          | Corpus | python p50 (today / POC) | python p95     | alpine p50     | alpine p95     | Verdict    | Re-run (p50 / p95 ratio)                                 |
+| ----------- | ------ | ------------------------ | -------------- | -------------- | -------------- | ---------- | -------------------------------------------------------- |
+| ls          | small  | 35.0 / 1.9               | 38.3 / 2.2     | 25.5 / 2.0     | 26.9 / 2.3     | not slower | -                                                        |
+| ls          | medium | 35.2 / 2.0               | 38.7 / 2.4     | 25.3 / 2.0     | 29.2 / 2.5     | not slower | -                                                        |
+| ls          | large  | 35.5 / 1.7               | 38.6 / 2.5     | 25.7 / 1.9     | 29.1 / 2.2     | not slower | -                                                        |
+| grep        | small  | 75.2 / 25.7              | 83.6 / 31.1    | 294.3 / 26.4   | 324.0 / 32.1   | not slower | -                                                        |
+| grep        | medium | 79.8 / 17.3              | 88.9 / 18.8    | 185.0 / 17.5   | 209.5 / 20.5   | not slower | -                                                        |
+| grep        | large  | 986.9 / 143.2            | 1062.0 / 156.5 | 3321.5 / 148.8 | 3480.2 / 177.9 | not slower | -                                                        |
+| glob        | small  | 54.5 / 4.2               | 60.6 / 5.4     | 53.4 / 4.3     | 62.0 / 5.9     | not slower | -                                                        |
+| glob        | medium | 59.6 / 7.3               | 68.0 / 9.5     | 69.8 / 7.2     | 79.1 / 9.8     | not slower | -                                                        |
+| glob        | large  | 749.2 / 308.7            | 816.9 / 337.3  | 1703.7 / 316.2 | 1812.6 / 356.7 | not slower | -                                                        |
+| read:1KB    | small  | 4.6 / 1.8                | 5.2 / 2.3      | 4.7 / 1.7      | 5.7 / 2.4      | not slower | -                                                        |
+| read:1KB    | medium | 4.7 / 1.7                | 6.5 / 2.1      | 4.6 / 1.8      | 6.6 / 2.1      | not slower | -                                                        |
+| read:1KB    | large  | 4.8 / 1.6                | 6.9 / 1.9      | 4.7 / 1.7      | 6.6 / 1.9      | not slower | -                                                        |
+| read:64KB   | small  | 5.0 / 3.5                | 6.4 / 4.6      | 5.0 / 3.7      | 7.2 / 5.4      | not slower | -                                                        |
+| read:64KB   | medium | 4.9 / 3.9                | 5.2 / 5.3      | 4.8 / 3.6      | 5.2 / 4.4      | not slower | -                                                        |
+| read:64KB   | large  | 5.0 / 3.6                | 7.2 / 5.0      | 4.9 / 3.6      | 5.4 / 5.9      | not slower | -                                                        |
+| read:512KB  | small  | 7.5 / 15.3               | 8.4 / 17.6     | 7.8 / 16.4     | 9.1 / 19.5     | slower     | python 1.96x / 2.43x slower; alpine 1.99x / 1.91x slower |
+| read:512KB  | medium | 7.8 / 15.7               | 10.1 / 18.0    | 7.7 / 15.9     | 8.2 / 18.3     | slower     | python 1.99x / 1.97x slower; alpine 1.96x / 1.50x slower |
+| read:512KB  | large  | 7.9 / 15.6               | 9.8 / 18.0     | 7.9 / 15.3     | 10.8 / 17.5    | slower     | python 2.03x / 2.33x slower; alpine 2.05x / 2.61x slower |
+| write:1KB   | small  | 37.2 / 1.8               | 41.7 / 2.7     | 29.6 / 1.8     | 34.0 / 2.7     | not slower | -                                                        |
+| write:1KB   | medium | 37.3 / 1.9               | 42.3 / 2.4     | 29.2 / 1.9     | 31.6 / 2.6     | not slower | -                                                        |
+| write:1KB   | large  | 37.6 / 1.8               | 44.9 / 2.6     | 28.7 / 1.8     | 31.8 / 2.4     | not slower | -                                                        |
+| write:64KB  | small  | 38.1 / 3.6               | 41.9 / 4.9     | 30.8 / 3.7     | 39.8 / 4.8     | not slower | -                                                        |
+| write:64KB  | medium | 38.0 / 3.7               | 43.6 / 5.1     | 30.5 / 3.6     | 37.9 / 4.4     | not slower | -                                                        |
+| write:64KB  | large  | 38.5 / 3.7               | 41.0 / 5.1     | 30.0 / 3.6     | 33.4 / 4.5     | not slower | -                                                        |
+| write:512KB | small  | 44.3 / 14.7              | 51.1 / 24.7    | 36.9 / 15.4    | 39.3 / 26.2    | not slower | -                                                        |
+| write:512KB | medium | 44.2 / 14.7              | 51.7 / 26.1    | 36.2 / 15.1    | 42.2 / 26.6    | not slower | -                                                        |
+| write:512KB | large  | 44.7 / 15.0              | 51.8 / 25.9    | 35.7 / 14.8    | 38.7 / 17.6    | not slower | -                                                        |
+| edit:1KB    | small  | 8.7 / 2.0                | 10.2 / 2.4     | 8.9 / 1.9      | 10.6 / 2.6     | not slower | -                                                        |
+| edit:1KB    | medium | 8.6 / 1.9                | 10.4 / 2.3     | 8.8 / 2.0      | 11.2 / 2.5     | not slower | -                                                        |
+| edit:1KB    | large  | 8.8 / 2.0                | 11.1 / 2.6     | 8.8 / 1.9      | 10.0 / 2.5     | not slower | -                                                        |
+| edit:64KB   | small  | 9.0 / 2.1                | 10.4 / 2.5     | 9.3 / 2.1      | 11.4 / 3.9     | not slower | -                                                        |
+| edit:64KB   | medium | 9.0 / 2.2                | 10.3 / 2.8     | 8.9 / 2.2      | 10.6 / 4.0     | not slower | -                                                        |
+| edit:64KB   | large  | 9.1 / 2.2                | 10.3 / 3.4     | 9.0 / 2.1      | 10.4 / 2.6     | not slower | -                                                        |
+| edit:512KB  | small  | 11.1 / 4.2               | 14.3 / 5.6     | 11.1 / 4.5     | 14.7 / 5.6     | not slower | -                                                        |
+| edit:512KB  | medium | 11.2 / 4.2               | 12.6 / 5.4     | 11.1 / 4.6     | 13.7 / 6.5     | not slower | -                                                        |
+| edit:512KB  | large  | 11.3 / 4.4               | 13.5 / 5.7     | 11.1 / 4.3     | 12.9 / 5.8     | not slower | -                                                        |
+
+### runc (`20261207T064408Z`)
+
+| Op          | Corpus | python p50 (today / POC) | python p95   | alpine p50    | alpine p95    | Verdict    | Re-run (p50 / p95 ratio)                                 |
+| ----------- | ------ | ------------------------ | ------------ | ------------- | ------------- | ---------- | -------------------------------------------------------- |
+| ls          | small  | 53.3 / 1.3               | 59.6 / 1.4   | 51.0 / 1.3    | 56.7 / 1.5    | not slower | -                                                        |
+| ls          | medium | 54.5 / 1.3               | 59.3 / 1.5   | 51.4 / 1.3    | 58.7 / 1.8    | not slower | -                                                        |
+| ls          | large  | 52.5 / 1.3               | 59.8 / 1.4   | 51.8 / 1.4    | 56.4 / 2.4    | not slower | -                                                        |
+| grep        | small  | 66.5 / 8.9               | 73.4 / 9.6   | 135.7 / 9.1   | 150.6 / 9.8   | not slower | -                                                        |
+| grep        | medium | 66.8 / 5.4               | 72.8 / 7.3   | 109.8 / 5.5   | 117.8 / 7.1   | not slower | -                                                        |
+| grep        | large  | 240.2 / 46.6             | 259.5 / 56.3 | 1649.4 / 47.0 | 1708.3 / 56.3 | not slower | -                                                        |
+| glob        | small  | 58.2 / 2.3               | 64.6 / 2.7   | 57.4 / 2.4    | 64.3 / 3.7    | not slower | -                                                        |
+| glob        | medium | 61.0 / 3.3               | 67.4 / 4.2   | 60.3 / 3.3    | 67.8 / 4.3    | not slower | -                                                        |
+| glob        | large  | 261.8 / 79.9             | 300.3 / 84.6 | 318.7 / 79.9  | 356.6 / 88.3  | not slower | -                                                        |
+| read:1KB    | small  | 4.7 / 1.3                | 6.7 / 1.5    | 4.7 / 1.3     | 5.3 / 1.5     | not slower | -                                                        |
+| read:1KB    | medium | 4.7 / 1.3                | 5.2 / 1.9    | 4.7 / 1.3     | 5.3 / 1.5     | not slower | -                                                        |
+| read:1KB    | large  | 4.7 / 1.2                | 5.5 / 1.4    | 4.7 / 1.2     | 6.2 / 1.6     | not slower | -                                                        |
+| read:64KB   | small  | 5.0 / 2.8                | 6.3 / 3.5    | 4.9 / 2.9     | 6.1 / 3.5     | not slower | -                                                        |
+| read:64KB   | medium | 5.0 / 2.9                | 5.4 / 3.7    | 4.9 / 2.9     | 6.7 / 3.4     | not slower | -                                                        |
+| read:64KB   | large  | 5.0 / 2.9                | 6.3 / 3.6    | 4.8 / 3.0     | 5.4 / 3.7     | not slower | -                                                        |
+| read:512KB  | small  | 7.5 / 13.9               | 9.2 / 18.6   | 7.4 / 13.8    | 8.3 / 16.9    | slower     | python 1.88x / 2.47x slower; alpine 1.80x / 1.60x slower |
+| read:512KB  | medium | 7.6 / 13.4               | 10.6 / 15.4  | 7.5 / 13.7    | 10.2 / 16.1   | slower     | python 1.81x / 1.78x slower; alpine 1.88x / 2.04x slower |
+| read:512KB  | large  | 7.8 / 13.7               | 9.1 / 17.9   | 7.2 / 13.7    | 7.8 / 15.5    | slower     | python 1.84x / 1.51x slower; alpine 1.87x / 1.82x slower |
+| write:1KB   | small  | 55.6 / 1.3               | 63.9 / 1.4   | 54.0 / 1.3    | 60.7 / 1.5    | not slower | -                                                        |
+| write:1KB   | medium | 57.2 / 1.3               | 64.4 / 1.7   | 54.4 / 1.4    | 63.3 / 1.8    | not slower | -                                                        |
+| write:1KB   | large  | 57.3 / 1.3               | 65.5 / 1.7   | 53.7 / 1.4    | 60.5 / 1.9    | not slower | -                                                        |
+| write:64KB  | small  | 57.9 / 2.8               | 64.8 / 4.1   | 55.4 / 2.8    | 62.2 / 3.3    | not slower | -                                                        |
+| write:64KB  | medium | 58.3 / 2.9               | 64.3 / 3.9   | 56.0 / 3.0    | 62.4 / 4.3    | not slower | -                                                        |
+| write:64KB  | large  | 58.4 / 2.9               | 63.8 / 3.9   | 54.6 / 3.0    | 61.7 / 4.2    | not slower | -                                                        |
+| write:512KB | small  | 63.8 / 12.8              | 71.0 / 26.4  | 62.0 / 13.0   | 70.4 / 26.9   | not slower | -                                                        |
+| write:512KB | medium | 64.4 / 12.9              | 70.7 / 26.5  | 62.0 / 13.0   | 68.5 / 25.3   | not slower | -                                                        |
+| write:512KB | large  | 65.1 / 12.9              | 72.3 / 25.4  | 62.0 / 13.1   | 68.3 / 25.8   | not slower | -                                                        |
+| edit:1KB    | small  | 9.1 / 1.3                | 10.9 / 1.7   | 9.1 / 1.3     | 10.7 / 1.5    | not slower | -                                                        |
+| edit:1KB    | medium | 9.2 / 1.3                | 10.4 / 1.6   | 9.2 / 1.4     | 12.1 / 1.8    | not slower | -                                                        |
+| edit:1KB    | large  | 9.1 / 1.3                | 12.1 / 1.6   | 9.0 / 1.4     | 10.0 / 1.7    | not slower | -                                                        |
+| edit:64KB   | small  | 9.5 / 1.5                | 11.0 / 1.8   | 9.5 / 1.5     | 11.5 / 1.8    | not slower | -                                                        |
+| edit:64KB   | medium | 9.5 / 1.5                | 11.2 / 2.2   | 9.5 / 1.5     | 11.6 / 1.9    | not slower | -                                                        |
+| edit:64KB   | large  | 9.5 / 1.5                | 12.3 / 1.8   | 9.2 / 1.5     | 11.3 / 1.8    | not slower | -                                                        |
+| edit:512KB  | small  | 11.8 / 2.9               | 14.8 / 3.8   | 12.0 / 3.1    | 14.7 / 4.4    | not slower | -                                                        |
+| edit:512KB  | medium | 11.7 / 3.2               | 13.9 / 4.4   | 11.9 / 2.9    | 14.1 / 4.0    | not slower | -                                                        |
+| edit:512KB  | large  | 11.8 / 3.0               | 14.1 / 4.0   | 11.6 / 2.9    | 13.8 / 4.2    | not slower | -                                                        |
