@@ -6,6 +6,7 @@ DOCKER_SOCK = /var/run/docker.sock
 GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat -c %g $(DOCKER_SOCK)) \
 	-e POC_TEST_RUNTIME $(GO_IMAGE)
 
+FUZZ ?= FuzzReadMsg
 FUZZTIME ?= 10m
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/poc/internal/node.Version=poc-$(GIT_SHA)
@@ -27,13 +28,13 @@ build:
 	$(GO_RUN) -e CGO_ENABLED=0 $(GO_IMAGE) go build -trimpath -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
 
 test:
-	$(GO) go test ./...
+	$(GO) go test -race ./...
 
 lint:
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
 
 fuzz:
-	$(GO) go test ./internal/wire -run=^$$ -fuzz=FuzzReadMsg -fuzztime=$(FUZZTIME)
+	$(GO) go test ./internal/wire -run=^$$ -fuzz='^$(FUZZ)$$' -fuzztime=$(FUZZTIME)
 
 test-docker:
 	$(GO_DOCKER) go test -count=1 -tags docker ./internal/driver/...
