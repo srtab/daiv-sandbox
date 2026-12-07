@@ -10,11 +10,16 @@ import (
 const (
 	AgentDir  = "/opt/daiv"
 	AgentPath = AgentDir + "/daiv-agent"
+
+	BrowserAgentDir  = "/opt/daiv-agent"
+	BrowserAgentPath = BrowserAgentDir + "/daiv-agent"
 )
 
 var (
 	ErrNotFound    = errors.New("driver: sandbox not found")
 	ErrUnavailable = errors.New("driver: sandbox unavailable")
+
+	ErrImageUnavailable = errors.New("driver: image unavailable")
 )
 
 type Driver interface {
@@ -29,6 +34,32 @@ type Driver interface {
 	Attach(ctx context.Context, id string) (io.ReadWriteCloser, error)
 	Pause(ctx context.Context, id string) error
 	Unpause(ctx context.Context, id string) error
+
+	CreateBrowser(ctx context.Context, s BrowserSpec) (containerID string, err error)
+	FindBrowser(ctx context.Context, node, sessionID string) (BrowserState, error)
+	StartBrowser(ctx context.Context, id string) error
+	StopBrowser(ctx context.Context, id string, timeout time.Duration) error
+	RemoveBrowser(ctx context.Context, id string) error
+	UpdateBrowser(ctx context.Context, id string, memoryBytes, nanoCPUs int64) error
+	ExecAs(ctx context.Context, id, user string, argv []string) (code int, stdout, stderr []byte, err error)
+	CopyFiles(ctx context.Context, id string, files []InitFile) error
+	PathExists(ctx context.Context, id, path string) (bool, error)
+	ImagePresent(ctx context.Context, ref string) (bool, error)
+	PullImage(ctx context.Context, ref string) error
+}
+
+type BrowserSpec struct {
+	Image, Node, Runtime, SessionID string
+	MemoryBytes, NanoCPUs           int64
+	PidsLimit                       int64
+	AgentVolume                     string // "" = no agent volume
+	InitFiles                       []InitFile
+}
+
+type BrowserState struct {
+	ID                    string
+	Running, OOMKilled    bool
+	MemoryBytes, NanoCPUs int64
 }
 
 type SandboxSpec struct {

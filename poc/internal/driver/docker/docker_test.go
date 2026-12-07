@@ -91,6 +91,14 @@ func sweep() {
 	for _, st := range states {
 		_ = testDriver.Remove(ctx, st.ID, true)
 	}
+	bs, _ := testDriver.c.ContainerList(ctx, container.ListOptions{
+		All: true,
+		Filters: filters.NewArgs(
+			filters.Arg("label", labelKind+"="+kindBrowser), filters.Arg("label", labelNode+"="+testNode)),
+	})
+	for _, b := range bs {
+		_ = testDriver.RemoveBrowser(ctx, b.ID)
+	}
 	vols, _ := testDriver.c.VolumeList(ctx, volume.ListOptions{Filters: filters.NewArgs(filters.Arg("label", labelNode+"="+testNode))})
 	for _, v := range vols.Volumes {
 		removeVolume(v.Name)

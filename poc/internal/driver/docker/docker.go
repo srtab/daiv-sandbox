@@ -36,7 +36,9 @@ const (
 	labelNode      = "daiv.poc.node"
 	labelKind      = "daiv.poc.kind"
 	labelWorkspace = "daiv.poc.workspace"
+	labelSession   = "daiv.poc.session"
 	kindSandbox    = "sandbox"
+	kindBrowser    = "browser"
 	kindWorkspace  = "workspace"
 	kindAgent      = "agent"
 
@@ -249,13 +251,27 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 }
 
 func (d *Driver) ensureImage(ctx context.Context, ref string) error {
-	_, err := d.c.ImageInspect(ctx, ref)
+	ok, err := d.ImagePresent(ctx, ref)
+	if err != nil || ok {
+		return err
+	}
+	return d.PullImage(ctx, ref)
+}
+
+func (d *Driver) ImagePresent(ctx context.Context, ref string) (bool, error) {
+	ictx, cancel := context.WithTimeout(ctx, d.apiTimeout)
+	defer cancel()
+	_, err := d.c.ImageInspect(ictx, ref)
 	if err == nil {
-		return nil
+		return true, nil
 	}
-	if !cerrdefs.IsNotFound(err) {
-		return unavailable(err)
+	if cerrdefs.IsNotFound(err) {
+		return false, nil
 	}
+	return false, unavailable(err)
+}
+
+func (d *Driver) PullImage(ctx context.Context, ref string) error {
 	rc, err := d.c.ImagePull(ctx, ref, image.PullOptions{})
 	if err != nil {
 		return unavailable(err)
@@ -284,7 +300,7 @@ func (d *Driver) ensureImage(ctx context.Context, ref string) error {
 }
 
 func (d *Driver) Start(ctx context.Context, id string) error {
-	c, err := d.sandbox(ctx, id)
+	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
 	}
@@ -292,7 +308,7 @@ func (d *Driver) Start(ctx context.Context, id string) error {
 }
 
 func (d *Driver) Stop(ctx context.Context, id string, timeout time.Duration) error {
-	c, err := d.sandbox(ctx, id)
+	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
 	}
@@ -312,7 +328,7 @@ func (d *Driver) unpauseForKill(ctx context.Context, c container.InspectResponse
 }
 
 func (d *Driver) Pause(ctx context.Context, id string) error {
-	c, err := d.sandbox(ctx, id)
+	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
 	}
@@ -320,7 +336,7 @@ func (d *Driver) Pause(ctx context.Context, id string) error {
 }
 
 func (d *Driver) Unpause(ctx context.Context, id string) error {
-	c, err := d.sandbox(ctx, id)
+	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
 	}
@@ -328,7 +344,7 @@ func (d *Driver) Unpause(ctx context.Context, id string) error {
 }
 
 func (d *Driver) Remove(ctx context.Context, id string, withWorkspace bool) error {
-	c, err := d.sandbox(ctx, id)
+	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
 	}
@@ -348,7 +364,7 @@ func (d *Driver) Remove(ctx context.Context, id string, withWorkspace bool) erro
 }
 
 func (d *Driver) Inspect(ctx context.Context, id string) (driver.State, error) {
-	c, err := d.sandbox(ctx, id)
+	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return driver.State{}, err
 	}
@@ -387,7 +403,7 @@ func (d *Driver) List(ctx context.Context, node string) ([]driver.State, error) 
 
 // ExecRoot runs argv as uid 0, which still has no capabilities: the sandbox drops them all.
 func (d *Driver) ExecRoot(ctx context.Context, id string, argv []string, stdin io.Reader) (int, []byte, error) {
-	c, err := d.running(ctx, id)
+	c, err := d.running(ctx, id, kindSandbox)
 	if err != nil {
 		return -1, nil, err
 	}
@@ -433,16 +449,20 @@ func (d *Driver) ExecRoot(ctx context.Context, id string, argv []string, stdin i
 // Attach returns ErrUnavailable when the attach process dies before Attach returns (e.g. a
 // missing binary); if it dies later, the first Read fails with an error wrapping ErrUnavailable.
 func (d *Driver) Attach(ctx context.Context, id string) (io.ReadWriteCloser, error) {
-	c, err := d.running(ctx, id)
+	c, err := d.running(ctx, id, "")
 	if err != nil {
 		return nil, err
+	}
+	agentPath := driver.AgentPath
+	if c.Config.Labels[labelKind] == kindBrowser {
+		agentPath = driver.BrowserAgentPath
 	}
 	user := c.Config.User
 	if user == "" {
 		user = defaultUser
 	}
 	ex, err := d.c.ContainerExecCreate(ctx, c.ID, container.ExecOptions{
-		User: user, Cmd: []string{driver.AgentPath, "attach"},
+		User: user, Cmd: []string{agentPath, "attach"},
 		AttachStdin: true, AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
@@ -548,23 +568,34 @@ func (s *stderrLog) Write(p []byte) (int, error) {
 	return s.tail.Write(p)
 }
 
-// sandbox inspects id and treats any container not labelled as a sandbox as missing. It bounds the
-// inspect so a daemon that stops answering fails every operation fast instead of hanging it.
-func (d *Driver) sandbox(ctx context.Context, id string) (container.InspectResponse, error) {
+// container inspects id and treats any container not labelled as kind as missing; an empty kind accepts a
+// sandbox or a browser. It bounds the inspect so a daemon that stops answering fails every operation fast.
+func (d *Driver) container(ctx context.Context, id, kind string) (container.InspectResponse, error) {
 	ictx, cancel := context.WithTimeout(ctx, d.apiTimeout)
 	defer cancel()
 	c, err := d.c.ContainerInspect(ictx, id)
 	if err != nil {
 		return c, wrap(err)
 	}
-	if c.Config == nil || c.Config.Labels[labelKind] != kindSandbox {
-		return container.InspectResponse{}, fmt.Errorf("%w: container %s is not a sandbox", driver.ErrNotFound, id)
+	got := ""
+	if c.Config != nil {
+		got = c.Config.Labels[labelKind]
+	}
+	if got != kind && (kind != "" || got != kindSandbox && got != kindBrowser) {
+		return container.InspectResponse{}, fmt.Errorf("%w: container %s is not a %s", driver.ErrNotFound, id, kindName(kind))
 	}
 	return c, nil
 }
 
-func (d *Driver) running(ctx context.Context, id string) (container.InspectResponse, error) {
-	c, err := d.sandbox(ctx, id)
+func kindName(kind string) string {
+	if kind == "" {
+		return "sandbox or browser"
+	}
+	return kind
+}
+
+func (d *Driver) running(ctx context.Context, id, kind string) (container.InspectResponse, error) {
+	c, err := d.container(ctx, id, kind)
 	if err != nil {
 		return c, err
 	}
@@ -573,7 +604,7 @@ func (d *Driver) running(ctx context.Context, id string) (container.InspectRespo
 		if c.State != nil {
 			status = string(c.State.Status)
 		}
-		return c, fmt.Errorf("%w: sandbox %s is %s", driver.ErrUnavailable, id, status)
+		return c, fmt.Errorf("%w: %s %s is %s", driver.ErrUnavailable, kindName(kind), id, status)
 	}
 	return c, nil
 }
@@ -674,4 +705,193 @@ func randomHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (string, error) {
+	archive, err := initArchive(s.InitFiles)
+	if err != nil {
+		return "", err
+	}
+	ok, err := d.ImagePresent(ctx, s.Image)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		if err := d.PullImage(ctx, s.Image); err != nil {
+			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
+		}
+	}
+	var mounts []mount.Mount
+	if s.AgentVolume != "" {
+		mounts = append(mounts, mount.Mount{
+			Type: mount.TypeVolume, Source: s.AgentVolume, Target: driver.BrowserAgentDir, ReadOnly: true,
+		})
+	}
+	res := container.Resources{
+		Memory: max(s.MemoryBytes, 0), MemorySwap: max(s.MemoryBytes, 0), NanoCPUs: max(s.NanoCPUs, 0),
+	}
+	if s.PidsLimit > 0 {
+		res.PidsLimit = &s.PidsLimit
+	}
+	dockerInit := false
+	resp, err := d.c.ContainerCreate(ctx,
+		&container.Config{
+			Image:      s.Image,
+			User:       defaultUser,
+			Entrypoint: []string{driver.BrowserAgentPath, "init", "--browser"},
+			Labels:     map[string]string{labelNode: s.Node, labelKind: kindBrowser, labelSession: s.SessionID},
+		},
+		&container.HostConfig{
+			NetworkMode: "none",
+			Init:        &dockerInit,
+			CapDrop:     []string{"ALL"},
+			SecurityOpt: []string{"no-new-privileges"},
+			Runtime:     s.Runtime,
+			Resources:   res,
+			Mounts:      mounts,
+		}, nil, nil, "")
+	if err != nil {
+		return "", unavailable(err)
+	}
+	if archive != nil {
+		if err := d.c.CopyToContainer(ctx, resp.ID, "/", archive, container.CopyToContainerOptions{}); err != nil {
+			d.forceRemove(ctx, resp.ID)
+			return "", unavailable(err)
+		}
+	}
+	return resp.ID, nil
+}
+
+func (d *Driver) FindBrowser(ctx context.Context, node, sessionID string) (driver.BrowserState, error) {
+	lctx, cancel := context.WithTimeout(ctx, d.apiTimeout)
+	defer cancel()
+	cs, err := d.c.ContainerList(lctx, container.ListOptions{
+		All: true,
+		Filters: filters.NewArgs(
+			filters.Arg("label", labelKind+"="+kindBrowser),
+			filters.Arg("label", labelNode+"="+node),
+			filters.Arg("label", labelSession+"="+sessionID),
+		),
+	})
+	if err != nil {
+		return driver.BrowserState{}, unavailable(err)
+	}
+	if len(cs) == 0 {
+		return driver.BrowserState{}, fmt.Errorf("%w: no browser for session %s", driver.ErrNotFound, sessionID)
+	}
+	c, err := d.container(ctx, cs[0].ID, kindBrowser)
+	if err != nil {
+		return driver.BrowserState{}, err
+	}
+	st := driver.BrowserState{ID: c.ID}
+	if c.State != nil {
+		st.Running, st.OOMKilled = c.State.Running, c.State.OOMKilled
+	}
+	if c.HostConfig != nil {
+		st.MemoryBytes, st.NanoCPUs = c.HostConfig.Memory, c.HostConfig.NanoCPUs
+	}
+	return st, nil
+}
+
+func (d *Driver) StartBrowser(ctx context.Context, id string) error {
+	c, err := d.container(ctx, id, kindBrowser)
+	if err != nil {
+		return err
+	}
+	return wrap(d.c.ContainerStart(ctx, c.ID, container.StartOptions{}))
+}
+
+func (d *Driver) StopBrowser(ctx context.Context, id string, timeout time.Duration) error {
+	c, err := d.container(ctx, id, kindBrowser)
+	if err != nil {
+		return err
+	}
+	secs := int(math.Ceil(timeout.Seconds()))
+	return wrap(d.c.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &secs}))
+}
+
+func (d *Driver) RemoveBrowser(ctx context.Context, id string) error {
+	c, err := d.container(ctx, id, kindBrowser)
+	if err != nil {
+		return err
+	}
+	err = d.c.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
+	if err != nil && !cerrdefs.IsNotFound(err) {
+		return unavailable(err)
+	}
+	return nil
+}
+
+func (d *Driver) UpdateBrowser(ctx context.Context, id string, memoryBytes, nanoCPUs int64) error {
+	c, err := d.container(ctx, id, kindBrowser)
+	if err != nil {
+		return err
+	}
+	mem := max(memoryBytes, 0)
+	_, err = d.c.ContainerUpdate(ctx, c.ID, container.UpdateConfig{
+		Resources: container.Resources{Memory: mem, MemorySwap: mem, NanoCPUs: max(nanoCPUs, 0)},
+	})
+	return wrap(err)
+}
+
+func (d *Driver) ExecAs(ctx context.Context, id, user string, argv []string) (int, []byte, []byte, error) {
+	c, err := d.running(ctx, id, kindBrowser)
+	if err != nil {
+		return -1, nil, nil, err
+	}
+	ex, err := d.c.ContainerExecCreate(ctx, c.ID, container.ExecOptions{
+		User: user, Cmd: argv, AttachStdout: true, AttachStderr: true,
+	})
+	if err != nil {
+		return -1, nil, nil, wrap(err)
+	}
+	resp, err := d.c.ContainerExecAttach(ctx, ex.ID, container.ExecAttachOptions{})
+	if err != nil {
+		return -1, nil, nil, wrap(err)
+	}
+	defer resp.Close()
+	defer context.AfterFunc(ctx, resp.Close)()
+	stdout, stderr := &cappedBuffer{limit: execOutputCap}, &cappedBuffer{limit: execOutputCap}
+	if _, err := stdcopy.StdCopy(stdout, stderr, resp.Reader); err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return -1, nil, nil, unavailable(err)
+	}
+	for {
+		st, err := d.c.ContainerExecInspect(ctx, ex.ID)
+		if err != nil {
+			return -1, nil, nil, wrap(err)
+		}
+		if !st.Running {
+			return st.ExitCode, stdout.Bytes(), stderr.Bytes(), nil
+		}
+		if err := sleep(ctx, pollInterval); err != nil {
+			return -1, nil, nil, unavailable(err)
+		}
+	}
+}
+
+func (d *Driver) CopyFiles(ctx context.Context, id string, files []driver.InitFile) error {
+	c, err := d.container(ctx, id, "")
+	if err != nil {
+		return err
+	}
+	archive, err := initArchive(files)
+	if err != nil || archive == nil {
+		return err
+	}
+	return wrap(d.c.CopyToContainer(ctx, c.ID, "/", archive, container.CopyToContainerOptions{}))
+}
+
+func (d *Driver) PathExists(ctx context.Context, id, p string) (bool, error) {
+	c, err := d.container(ctx, id, "")
+	if err != nil {
+		return false, err
+	}
+	_, err = d.c.ContainerStatPath(ctx, c.ID, p)
+	if cerrdefs.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, unavailable(err)
 }

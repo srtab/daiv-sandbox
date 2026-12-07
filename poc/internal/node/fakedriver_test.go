@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -37,6 +39,10 @@ type fakeDriver struct {
 	attaches, initCopies, execRoots, starts int
 	execArgv                                [][]string
 
+	images  map[string]bool
+	pullErr error
+	pulls   []string
+
 	// The agent's yamux send loop takes dropMu; stopLocked holds mu while that loop drains.
 	dropMu    sync.Mutex
 	dropReply string
@@ -45,6 +51,11 @@ type fakeDriver struct {
 type fakeContainer struct {
 	id      string
 	spec    driver.SandboxSpec
+	browser *driver.BrowserSpec
+	files   map[string]driver.InitFile
+	copied  []driver.InitFile
+	memory  int64
+	cpus    int64
 	root    string
 	run     string
 	egress  string
@@ -58,7 +69,7 @@ type fakeContainer struct {
 var _ driver.Driver = (*fakeDriver)(nil)
 
 func newFakeDriver(t *testing.T) *fakeDriver {
-	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}}
+	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{}}
 }
 
 func randomContainerID() string {
@@ -104,12 +115,20 @@ func (f *fakeDriver) Create(_ context.Context, s driver.SandboxSpec) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.initCopies += len(s.InitFiles)
-	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run}
+	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run, files: fileMap(s.InitFiles)}
 	f.created = append(f.created, id)
 	return id, nil
 }
 
-func (f *fakeDriver) lookup(id string) (*fakeContainer, error) {
+func fileMap(files []driver.InitFile) map[string]driver.InitFile {
+	m := map[string]driver.InitFile{}
+	for _, file := range files {
+		m[path.Clean(file.Path)] = file
+	}
+	return m
+}
+
+func (f *fakeDriver) lookupAny(id string) (*fakeContainer, error) {
 	if real, ok := f.aliases[id]; ok {
 		id = real
 	}
@@ -118,6 +137,22 @@ func (f *fakeDriver) lookup(id string) (*fakeContainer, error) {
 		return nil, fmt.Errorf("%w: %s", driver.ErrNotFound, id)
 	}
 	return c, nil
+}
+
+func (f *fakeDriver) lookup(id string) (*fakeContainer, error) {
+	c, err := f.lookupAny(id)
+	if err == nil && c.browser != nil {
+		return nil, fmt.Errorf("%w: %s is not a sandbox", driver.ErrNotFound, id)
+	}
+	return c, err
+}
+
+func (f *fakeDriver) lookupBrowser(id string) (*fakeContainer, error) {
+	c, err := f.lookupAny(id)
+	if err == nil && c.browser == nil {
+		return nil, fmt.Errorf("%w: %s is not a browser", driver.ErrNotFound, id)
+	}
+	return c, err
 }
 
 func freeAddr(t *testing.T) string {
@@ -141,7 +176,16 @@ func (f *fakeDriver) Start(_ context.Context, id string) error {
 		return nil
 	}
 	c.egress = freeAddr(f.t)
-	c.agent = agent.New(agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, EgressListen: c.egress})
+	f.runAgent(c, id)
+	return nil
+}
+
+func (f *fakeDriver) runAgent(c *fakeContainer, id string) {
+	cfg := agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, EgressListen: c.egress}
+	if c.browser != nil {
+		cfg = agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, Browser: true, SocksListen: "127.0.0.1:0"}
+	}
+	c.agent = agent.New(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	a := c.agent
@@ -153,7 +197,6 @@ func (f *fakeDriver) Start(_ context.Context, id string) error {
 	}()
 	c.stop = func() { cancel(); <-done }
 	c.running = true
-	return nil
 }
 
 func (f *fakeDriver) stopLocked(c *fakeContainer) {
@@ -237,7 +280,7 @@ func (f *fakeDriver) Attach(_ context.Context, id string) (io.ReadWriteCloser, e
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.attaches++
-	c, err := f.lookup(id)
+	c, err := f.lookupAny(id)
 	if err != nil {
 		return nil, err
 	}
@@ -340,4 +383,149 @@ func (f *fakeDriver) container(id string) *fakeContainer {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.containers[id]
+}
+
+func (f *fakeDriver) CreateBrowser(_ context.Context, s driver.BrowserSpec) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.images[s.Image] {
+		if err := f.pullLocked(s.Image); err != nil {
+			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
+		}
+	}
+	root := f.t.TempDir()
+	run, err := os.MkdirTemp("", "fd")
+	if err != nil {
+		return "", err
+	}
+	id := randomContainerID()
+	f.t.Cleanup(func() {
+		f.mu.Lock()
+		if c := f.containers[id]; c != nil {
+			f.stopLocked(c)
+		}
+		f.mu.Unlock()
+		os.RemoveAll(run)
+	})
+	f.initCopies += len(s.InitFiles)
+	f.containers[id] = &fakeContainer{
+		id: id, browser: &s, root: root, run: run, files: fileMap(s.InitFiles),
+		memory: s.MemoryBytes, cpus: s.NanoCPUs,
+	}
+	f.created = append(f.created, id)
+	return id, nil
+}
+
+func (f *fakeDriver) FindBrowser(_ context.Context, node, sessionID string) (driver.BrowserState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		if b := c.browser; b != nil && b.Node == node && b.SessionID == sessionID {
+			return driver.BrowserState{ID: c.id, Running: c.running, MemoryBytes: c.memory, NanoCPUs: c.cpus}, nil
+		}
+	}
+	return driver.BrowserState{}, fmt.Errorf("%w: no browser for session %s", driver.ErrNotFound, sessionID)
+}
+
+func (f *fakeDriver) StartBrowser(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.lookupBrowser(id)
+	if err != nil {
+		return err
+	}
+	f.starts++
+	if !c.running {
+		f.runAgent(c, id)
+	}
+	return nil
+}
+
+func (f *fakeDriver) StopBrowser(_ context.Context, id string, _ time.Duration) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.lookupBrowser(id)
+	if err != nil {
+		return err
+	}
+	f.stopLocked(c)
+	return nil
+}
+
+func (f *fakeDriver) RemoveBrowser(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.lookupBrowser(id)
+	if err != nil {
+		return err
+	}
+	f.stopLocked(c)
+	delete(f.containers, c.id)
+	return nil
+}
+
+func (f *fakeDriver) UpdateBrowser(_ context.Context, id string, memoryBytes, nanoCPUs int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.lookupBrowser(id)
+	if err != nil {
+		return err
+	}
+	c.memory, c.cpus = memoryBytes, nanoCPUs
+	return nil
+}
+
+func (f *fakeDriver) ExecAs(_ context.Context, id, _ string, _ []string) (int, []byte, []byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, err := f.lookupBrowser(id); err != nil {
+		return -1, nil, nil, err
+	}
+	return -1, nil, nil, errors.New("fakeDriver: ExecAs not scripted")
+}
+
+func (f *fakeDriver) CopyFiles(_ context.Context, id string, files []driver.InitFile) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.lookupAny(id)
+	if err != nil {
+		return err
+	}
+	c.copied = append(c.copied, files...)
+	for _, file := range files {
+		c.files[path.Clean(file.Path)] = file
+	}
+	return nil
+}
+
+func (f *fakeDriver) PathExists(_ context.Context, id, p string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.lookupAny(id)
+	if err != nil {
+		return false, err
+	}
+	_, ok := c.files[path.Clean(p)]
+	return ok, nil
+}
+
+func (f *fakeDriver) ImagePresent(_ context.Context, ref string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.images[ref], nil
+}
+
+func (f *fakeDriver) PullImage(_ context.Context, ref string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pullLocked(ref)
+}
+
+func (f *fakeDriver) pullLocked(ref string) error {
+	f.pulls = append(f.pulls, ref)
+	if f.pullErr != nil {
+		return f.pullErr
+	}
+	f.images[ref] = true
+	return nil
 }
