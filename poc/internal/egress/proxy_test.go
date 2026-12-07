@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -803,5 +804,143 @@ func TestLeafCertificates(t *testing.T) {
 	}
 	if n := len(cache.leaves); n > maxCachedLeaves {
 		t.Fatalf("cache holds %d leaves, bound is %d", n, maxCachedLeaves)
+	}
+}
+
+func (e *testEnv) clientVia(serve func(context.Context, string, net.Conn), session string) *http.Client {
+	pool := x509.NewCertPool()
+	pool.AddCert(e.proxyCA.cert)
+	pool.AddCert(e.upCA.cert)
+	tr := &http.Transport{
+		Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "egress.invalid:3128"}),
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			a, b := net.Pipe()
+			go serve(context.Background(), session, b)
+			return a, nil
+		},
+		TLSClientConfig: &tls.Config{RootCAs: pool},
+	}
+	e.t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Transport: tr}
+}
+
+func TestForeignOriginGetsNoCredential(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	own := "127.0.0.1:" + strconv.Itoa(up.Listener.Addr().(*net.TCPAddr).Port)
+	cases := map[string]map[string]string{
+		"cross-site":    {"Sec-Fetch-Site": "cross-site"},
+		"same-site":     {"Sec-Fetch-Site": "same-site"},
+		"other-origin":  {"Origin": "https://evil.example"},
+		"other-port":    {"Origin": "https://127.0.0.1:8443"},
+		"opaque-origin": {"Origin": "null"},
+		"other-scheme":  {"Sec-Fetch-Site": "same-origin", "Origin": "http://" + own},
+	}
+	for id, headers := range cases {
+		t.Run(id, func(t *testing.T) {
+			before := len(up.requests())
+			req := newRequest(t, "GET", up.URL+"/x", nil)
+			req.Header.Set("Authorization", "page-supplied")
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			if resp, _ := do(t, e.client("s", true), req); resp.StatusCode != http.StatusOK {
+				t.Fatalf("status %d", resp.StatusCode)
+			}
+			got := up.requests()[before:]
+			if len(got) != 1 || len(got[0].auth) != 0 {
+				t.Fatalf("upstream saw %+v, want no Authorization", got)
+			}
+		})
+	}
+}
+
+func TestOwnOriginGetsCredential(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	own := "127.0.0.1:" + strconv.Itoa(up.Listener.Addr().(*net.TCPAddr).Port)
+	cases := map[string]map[string]string{
+		"not-a-browser":           {},
+		"typed-navigation":        {"Sec-Fetch-Site": "none"},
+		"same-origin":             {"Sec-Fetch-Site": "same-origin", "Origin": "https://" + own},
+		"same-origin-on-its-port": {"Origin": " HTTPS://" + own + " "},
+	}
+	for id, headers := range cases {
+		t.Run(id, func(t *testing.T) {
+			before := len(up.requests())
+			req := newRequest(t, "GET", up.URL+"/x", nil)
+			req.Header.Set("Authorization", "page-supplied")
+			for k, v := range headers {
+				req.Header.Set(k, v)
+			}
+			if resp, _ := do(t, e.client("s", true), req); resp.StatusCode != http.StatusOK {
+				t.Fatalf("status %d", resp.StatusCode)
+			}
+			got := up.requests()[before:]
+			if len(got) != 1 || !slices.Equal(got[0].auth, []string{"Bearer A"}) {
+				t.Fatalf("upstream saw %+v, want Bearer A", got)
+			}
+		})
+	}
+}
+
+func TestBrowserWithoutFetchMetadataGetsNoCredential(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(false, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	req := newRequest(t, "GET", up.URL+"/plain", nil)
+	req.Header.Set("Authorization", "page-supplied")
+	resp, _ := do(t, e.clientVia(e.proxy.ServeBrowserConn, "s"), req)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if got := up.requests(); len(got) != 1 || len(got[0].auth) != 0 {
+		t.Fatalf("upstream saw %+v, want no Authorization", got)
+	}
+}
+
+func TestBrowserInterceptedExchangeInheritsMark(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	req := newRequest(t, "GET", up.URL+"/x", nil)
+	do(t, e.clientVia(e.proxy.ServeBrowserConn, "s"), req)
+	if got := up.requests(); len(got) != 1 || len(got[0].auth) != 0 {
+		t.Fatalf("upstream saw %+v, want no Authorization", got)
+	}
+}
+
+func TestBrowserOwnOriginGetsCredential(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	for _, site := range []string{"same-origin", "none"} {
+		t.Run(site, func(t *testing.T) {
+			before := len(up.requests())
+			req := newRequest(t, "GET", up.URL+"/x", nil)
+			req.Header.Set("Sec-Fetch-Site", site)
+			do(t, e.clientVia(e.proxy.ServeBrowserConn, "s"), req)
+			got := up.requests()[before:]
+			if len(got) != 1 || !slices.Equal(got[0].auth, []string{"Bearer A"}) {
+				t.Fatalf("upstream saw %+v, want Bearer A", got)
+			}
+		})
+	}
+}
+
+func TestOriginOf(t *testing.T) {
+	for _, c := range []struct{ scheme, host, port, want string }{
+		{"https", "Example.COM", "443", "https://example.com"},
+		{"http", "example.com", "80", "http://example.com"},
+		{"https", "example.com", "8443", "https://example.com:8443"},
+		{"http", "example.com", "443", "http://example.com:443"},
+		{"https", "::1", "443", "https://[::1]"},
+		{"http", "2001:DB8::1", "8080", "http://[2001:db8::1]:8080"},
+	} {
+		if got := originOf(c.scheme, c.host, c.port); got != c.want {
+			t.Errorf("originOf(%q,%q,%q) = %q, want %q", c.scheme, c.host, c.port, got, c.want)
+		}
 	}
 }

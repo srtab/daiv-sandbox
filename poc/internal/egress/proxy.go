@@ -74,10 +74,21 @@ func NewProxy(store *Store, caCertPEM, caKeyPEM []byte, dial DialFunc, extraRoot
 
 // ServeConn serves one connection the sandbox opened to its proxy port, then closes c.
 func (p *Proxy) ServeConn(ctx context.Context, sessionID string, c net.Conn) {
+	p.serve(ctx, sessionID, c, false)
+}
+
+// ServeBrowserConn is ServeConn for a browser's connection: requests without fetch metadata count as
+// another origin's.
+func (p *Proxy) ServeBrowserConn(ctx context.Context, sessionID string, c net.Conn) {
+	p.serve(ctx, sessionID, c, true)
+}
+
+func (p *Proxy) serve(ctx context.Context, sessionID string, c net.Conn, browser bool) {
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	x := p.newExchange(sessionID, c, c)
+	x.browser = browser
 	defer x.closeUpstream()
 	defer func() {
 		if r := recover(); r != nil {
@@ -171,6 +182,7 @@ type exchange struct {
 	bw      *bufio.Writer
 	upKey   string
 	up      *http.Transport
+	browser bool
 }
 
 func (p *Proxy) newExchange(session string, conn net.Conn, r io.Reader) *exchange {
@@ -299,6 +311,7 @@ func (x *exchange) intercept(ctx context.Context, host, port string) {
 	}
 	x.conn.SetDeadline(time.Time{})
 	t := x.p.newExchange(x.session, inner, inner)
+	t.browser = x.browser
 	defer t.closeUpstream()
 	for {
 		req, err := t.readRequest()
@@ -347,7 +360,13 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 	}
 	removeHopByHop(req.Header)
 	if d.Inject != nil {
-		setHeader(req.Header, d.Inject.Name, d.Inject.Value)
+		deleteHeader(req.Header, d.Inject.Name)
+		if fromAnotherOrigin(req.Header, scheme, host, port, x.browser) {
+			log.Printf("egress: session %q: did not inject %s for %s: another origin's page may have sent it",
+				x.session, d.Inject.Name, host)
+		} else {
+			req.Header.Set(d.Inject.Name, d.Inject.Value)
+		}
 	}
 	if _, ok := req.Header["User-Agent"]; !ok {
 		req.Header["User-Agent"] = []string{""}
@@ -558,13 +577,12 @@ func hostHeaderMatches(hostHeader, host string) bool {
 	return m != nil && strings.EqualFold(m[1]+m[2], host)
 }
 
-func setHeader(h http.Header, name, value string) {
+func deleteHeader(h http.Header, name string) {
 	for k := range h {
 		if strings.EqualFold(k, name) {
 			delete(h, k)
 		}
 	}
-	h.Set(name, value)
 }
 
 func removeHopByHop(h http.Header) {
