@@ -20,7 +20,7 @@ dependencies = [
   "fastapi[standard]==0.165.0",
   "ipython==9.19.1",
   "pydantic==2.14.4",
-  "pydantic-settings==2.16.3",
+  "pydantic-settings==2.16.4",
   "redis>=8.0.1",
   "sentry-sdk==3.0.2",
 ]
