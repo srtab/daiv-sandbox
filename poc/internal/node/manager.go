@@ -56,12 +56,13 @@ type Manager struct {
 	store *egress.Store
 	proxy *egress.Proxy
 
-	mu    sync.Mutex
-	slots map[string]*slot
+	mu     sync.Mutex
+	slots  map[string]*slot
+	timers map[string]map[string]*time.Timer
 }
 
 func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.Proxy) *Manager {
-	return &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}}
+	return &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}}
 }
 
 func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (string, error) {
@@ -155,6 +156,7 @@ func (m *Manager) bootstrap(ctx context.Context, id, cid string, policy *api.Egr
 func (m *Manager) discard(ctx context.Context, id, cid string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
+	m.dropTimers(id)
 	m.forget(id)
 	if err := m.d.Remove(ctx, cid, true); err != nil {
 		log.Printf("node: removing failed sandbox %s: %v", id, err)
@@ -181,6 +183,7 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 	case st.Running:
 		return nil
 	}
+	m.dropTimers(id)
 	m.closeLink(id)
 	if err := m.d.Start(ctx, cid); err != nil {
 		return notFound(err)
@@ -196,6 +199,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	if _, err := m.inspect(ctx, cid); err != nil {
 		return err
 	}
+	m.dropTimers(id)
 	m.closeLink(id)
 	return notFound(m.d.Stop(ctx, cid, stopTimeout))
 }
@@ -208,6 +212,7 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	if _, err := m.inspect(ctx, cid); err != nil {
 		return err
 	}
+	m.dropTimers(id)
 	m.forget(id)
 	if err := m.d.Remove(ctx, cid, true); err != nil {
 		return notFound(err)

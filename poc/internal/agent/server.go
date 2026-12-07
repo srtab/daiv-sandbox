@@ -322,7 +322,7 @@ func (a *Agent) execKill(raw json.RawMessage, _ io.Reader) (any, io.Reader, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := a.execs.Kill(args.ExecID); err != nil {
+	if err := a.execs.Kill(args.ExecID, args.TimedOut); err != nil {
 		return nil, nil, execErr(err)
 	}
 	return struct{}{}, nil, nil

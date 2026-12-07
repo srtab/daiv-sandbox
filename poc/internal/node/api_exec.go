@@ -71,10 +71,8 @@ func (h *handler) run(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) startExec(ctx context.Context, id, cmd string, timeout int) (string, error) {
-	var started api.ExecStartResponse
 	args := wire.ExecStartArgs{Command: cmd, Workdir: runWorkdir, TimeoutSeconds: timeout, Env: h.commandEnv(id)}
-	err := h.m.Call(ctx, id, wire.OpExecStart, args, &started)
-	return started.ExecID, err
+	return h.m.StartExec(ctx, id, args)
 }
 
 // runCommand kills the command when it cannot see it finish, so nothing runs on without the lock.

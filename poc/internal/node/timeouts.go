@@ -1,0 +1,68 @@
+package node
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/wire"
+)
+
+const timeoutKillWait = 30 * time.Second
+
+// StartExec starts the command and, with a timeout, kills it from the host clock: the agent's own
+// timers run on the sandbox clock, which gVisor warps.
+func (m *Manager) StartExec(ctx context.Context, id string, args wire.ExecStartArgs) (string, error) {
+	var started api.ExecStartResponse
+	if err := m.Call(ctx, id, wire.OpExecStart, args, &started); err != nil {
+		return "", err
+	}
+	if args.TimeoutSeconds > 0 {
+		m.armTimeout(id, started.ExecID, time.Duration(args.TimeoutSeconds)*time.Second)
+	}
+	return started.ExecID, nil
+}
+
+func (m *Manager) armTimeout(id, execID string, d time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := time.AfterFunc(d, func() {
+		m.mu.Lock()
+		if byExec := m.timers[id]; byExec != nil {
+			delete(byExec, execID)
+			if len(byExec) == 0 {
+				delete(m.timers, id)
+			}
+		}
+		m.mu.Unlock()
+		m.timeoutKill(id, execID)
+	})
+	if m.timers[id] == nil {
+		m.timers[id] = map[string]*time.Timer{}
+	}
+	m.timers[id][execID] = t
+}
+
+// timeoutKill takes no session lock: a run holding it is waiting on this very command.
+func (m *Manager) timeoutKill(id, execID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutKillWait)
+	defer cancel()
+	err := m.Call(ctx, id, wire.OpExecKill, wire.ExecKillArgs{ExecID: execID, TimedOut: true}, nil)
+	var re *wire.RemoteError
+	if err == nil || errors.Is(err, ErrSessionNotFound) || errors.As(err, &re) && re.Code == wire.CodeUnknownExec {
+		return
+	}
+	log.Printf("node: timeout kill of %s in %s: %v", execID, id, err)
+}
+
+func (m *Manager) dropTimers(id string) {
+	m.mu.Lock()
+	byExec := m.timers[id]
+	delete(m.timers, id)
+	m.mu.Unlock()
+	for _, t := range byExec {
+		t.Stop()
+	}
+}

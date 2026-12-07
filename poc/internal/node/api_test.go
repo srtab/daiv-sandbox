@@ -691,3 +691,67 @@ func TestEgressRefresh(t *testing.T) {
 		t.Fatal("PUT egress did not replace the policy")
 	}
 }
+
+func timeoutExec(t *testing.T, a *apiRig, id, cmd string, timeout int) string {
+	t.Helper()
+	req := api.ExecStartRequest{Command: cmd, Timeout: &timeout}
+	return decode[api.ExecStartResponse](t, a.expect(200, "POST", "/session/"+id+"/exec/", req)).ExecID
+}
+
+func TestRunTimeoutEnforcedByNode(t *testing.T) {
+	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
+	one := 1
+	start := time.Now()
+	res := a.run(id, api.RunRequest{Commands: []string{"sleep 30"}, Timeout: &one})
+	if len(res) != 1 || !res[0].TimedOut || res[0].ExitCode != 124 || time.Since(start) > 10*time.Second {
+		t.Fatalf("run = %+v after %v", res, time.Since(start))
+	}
+}
+
+func TestExecTimeoutEnforcedByNode(t *testing.T) {
+	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
+	start := time.Now()
+	execID := timeoutExec(t, a, id, "sleep 30", 1)
+	st := decode[api.ExecStatus](t, a.expect(200, "GET", "/session/"+id+"/exec/"+execID+"?wait=15", nil))
+	if st.State != "exited" || !st.TimedOut || *st.ExitCode != 124 || time.Since(start) > 10*time.Second {
+		t.Fatalf("exec %+v after %v", st, time.Since(start))
+	}
+}
+
+func TestFinishedCommandNotMarkedTimedOut(t *testing.T) {
+	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
+	execID := timeoutExec(t, a, id, "true", 1)
+	time.Sleep(1500 * time.Millisecond)
+	st := decode[api.ExecStatus](t, a.expect(200, "GET", "/session/"+id+"/exec/"+execID, nil))
+	if st.TimedOut || st.ExitCode == nil || *st.ExitCode != 0 {
+		t.Fatalf("exec %+v", st)
+	}
+}
+
+func TestTimeoutTimersDroppedWithSession(t *testing.T) {
+	a := newAPI(t, testConfig())
+	timers := func(id string) int {
+		a.m.mu.Lock()
+		defer a.m.mu.Unlock()
+		return len(a.m.timers[id])
+	}
+	id := a.createSession(api.StartSessionRequest{})
+	timeoutExec(t, a, id, "sleep 30", 5)
+	if timers(id) != 1 {
+		t.Fatalf("timers = %d, want 1", timers(id))
+	}
+	a.expect(204, "DELETE", "/session/"+id+"/", nil)
+	if timers(id) != 0 {
+		t.Fatalf("timers after stop = %d", timers(id))
+	}
+	a.expect(204, "GET", "/session/"+id+"/", nil)
+	timeoutExec(t, a, id, "sleep 30", 5)
+	a.expect(204, "DELETE", "/session/"+id+"/?force=true", nil)
+	if timers(id) != 0 {
+		t.Fatalf("timers after force delete = %d", timers(id))
+	}
+	a.m.timeoutKill(id, "gone")
+}

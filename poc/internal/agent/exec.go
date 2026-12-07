@@ -32,6 +32,8 @@ const (
 	stateExited  = "exited"
 )
 
+var backstopSlack = 60 * time.Second
+
 var ErrUnknownExec = errors.New("unknown exec")
 
 type Execs struct {
@@ -129,7 +131,7 @@ func (e *Execs) Start(cmd, workdir string, timeout time.Duration, env map[string
 		go e.waitOne(x)
 	}
 	if timeout > 0 {
-		x.timer = time.AfterFunc(timeout, func() { e.expire(x) })
+		x.timer = time.AfterFunc(timeout+backstopSlack, func() { e.expire(x) })
 	}
 	go e.collect(x)
 	return id, nil
@@ -162,12 +164,16 @@ func (e *Execs) Get(id string, wait time.Duration) (api.ExecStatus, error) {
 	return st, nil
 }
 
-func (e *Execs) Kill(id string) error {
+func (e *Execs) Kill(id string, timedOut bool) error {
 	e.mu.Lock()
 	x := e.execs[id]
 	e.mu.Unlock()
 	if x == nil {
 		return ErrUnknownExec
+	}
+	if timedOut {
+		e.expire(x)
+		return nil
 	}
 	return e.killTree(x)
 }

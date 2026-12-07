@@ -30,7 +30,7 @@ func startExec(t *testing.T, e *Execs, cmd, workdir string, timeout time.Duratio
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = e.Kill(id) })
+	t.Cleanup(func() { _ = e.Kill(id, false) })
 	return id
 }
 
@@ -79,6 +79,7 @@ func TestExecPipefail(t *testing.T) {
 }
 
 func TestExecTimeoutKillsTree(t *testing.T) {
+	setBackstopSlack(t, 0)
 	e := newExecs(t)
 	pidFile := filepath.Join(t.TempDir(), "pids")
 	t.Cleanup(func() {
@@ -170,7 +171,7 @@ func TestRetention(t *testing.T) {
 			t.Fatalf("exec %d: %v", i, err)
 		}
 	}
-	if err := e.Kill(ids[0]); !errors.Is(err, ErrUnknownExec) {
+	if err := e.Kill(ids[0], false); !errors.Is(err, ErrUnknownExec) {
 		t.Fatalf("kill evicted: %v", err)
 	}
 	if _, err := e.Get("nope", 0); !errors.Is(err, ErrUnknownExec) {
@@ -228,7 +229,7 @@ func TestKillRunning(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if err := e.Kill(id); err != nil {
+	if err := e.Kill(id, false); err != nil {
 		t.Fatal(err)
 	}
 	st, err := e.Get(id, 5*time.Second)
@@ -283,4 +284,47 @@ func TestReaperRoutesExitsAndReapsOrphans(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+func setBackstopSlack(t *testing.T, d time.Duration) {
+	t.Helper()
+	old := backstopSlack
+	backstopSlack = d
+	t.Cleanup(func() { backstopSlack = old })
+}
+
+func TestKillTimedOutRendersTimeout(t *testing.T) {
+	e := newExecs(t)
+	id := startExec(t, e, "sleep 30", "", 2*time.Second, nil)
+	if err := e.Kill(id, true); err != nil {
+		t.Fatal(err)
+	}
+	st := waitExited(t, e, id)
+	eq(t, *st.ExitCode, 124)
+	eq(t, st.TimedOut, true)
+	if !strings.HasSuffix(st.Output, "Command timed out after 2s and was killed.") {
+		t.Fatalf("output %q", st.Output)
+	}
+}
+
+func TestBackstopFiresAfterSlack(t *testing.T) {
+	setBackstopSlack(t, 300*time.Millisecond)
+	e := newExecs(t)
+	start := time.Now()
+	st := runExec(t, e, "sleep 30", time.Second)
+	eq(t, *st.ExitCode, 124)
+	if time.Since(start) < 1300*time.Millisecond {
+		t.Fatalf("backstop fired after %v", time.Since(start))
+	}
+}
+
+func TestPlainKillIsNotTimedOut(t *testing.T) {
+	e := newExecs(t)
+	id := startExec(t, e, "sleep 30", "", 0, nil)
+	if err := e.Kill(id, false); err != nil {
+		t.Fatal(err)
+	}
+	st := waitExited(t, e, id)
+	eq(t, *st.ExitCode, 143)
+	eq(t, st.TimedOut, false)
 }

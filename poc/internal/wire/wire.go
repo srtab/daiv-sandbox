@@ -73,7 +73,8 @@ type ExecGetArgs struct {
 }
 
 type ExecKillArgs struct {
-	ExecID string `json:"exec_id"`
+	ExecID   string `json:"exec_id"`
+	TimedOut bool   `json:"timed_out,omitempty"`
 }
 
 type SeedArgs struct {
