@@ -478,6 +478,84 @@ def test_s4_policy_matrix(api, new_session, rules, args, connect, codes, injecte
             assert not stripped, echo
 
 
+WS_PROBE = r"""
+import base64, json, os, socket, ssl, sys, urllib.parse
+host, origin = sys.argv[1], sys.argv[2]
+proxy = urllib.parse.urlsplit(os.environ["HTTPS_PROXY"])
+def head(sock, buf=b""):
+    while b"\r\n\r\n" not in buf:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        buf += chunk
+    lines, _, rest = buf.partition(b"\r\n\r\n")
+    status = lines.split(b"\r\n", 1)[0].split()
+    return int(status[1]) if len(status) > 1 and status[1].isdigit() else 0, rest
+def read(sock, buf, n):
+    while len(buf) < n:
+        chunk = sock.recv(65536)
+        if not chunk:
+            raise EOFError(f"closed after {len(buf)} of {n} bytes")
+        buf += chunk
+    return buf[:n], buf[n:]
+out = {"connect": 0, "status": 0, "echo": None}
+sock = socket.create_connection((proxy.hostname, proxy.port), timeout=30)
+sock.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+out["connect"], _ = head(sock)
+if out["connect"] == 200:
+    sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+    key = base64.b64encode(os.urandom(16)).decode()
+    extra = f"Origin: {origin}\r\n" if origin else ""
+    sock.sendall(
+        f"GET /ws HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n".encode()
+    )
+    out["status"], buf = head(sock)
+    if out["status"] == 101:
+        payload, mask = b"S4-WS-PROBE", os.urandom(4)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        sock.sendall(bytes([0x81, 0x80 | len(payload)]) + mask + masked)
+        frame, buf = read(sock, buf, 2)
+        size = frame[1] & 0x7F
+        if size >= 126:
+            ext, buf = read(sock, buf, 2 if size == 126 else 8)
+            size = int.from_bytes(ext)
+        data, buf = read(sock, buf, size)
+        out["echo"] = json.loads(data)
+print(json.dumps(out))
+"""
+
+# id, rules, CONNECT host, Origin, CONNECT status, handshake status (0: none), token injected (None: no echo)
+WS_CASES = [
+    ("ws-allowed-injected", INJECT, UPSTREAM, "", 200, 101, True),
+    ("ws-denied-host", INJECT, "example.com", "", 403, 0, None),
+    ("ws-denied-path", GIT_PATH, UPSTREAM, "", 200, 403, None),
+    ("ws-other-origin", INJECT, UPSTREAM, "https://evil.example", 200, 101, False),
+]
+
+
+@pytest.mark.both
+@pytest.mark.parametrize(
+    ("rules", "host", "origin", "connect", "status", "injected"),
+    [pytest.param(*case[1:], id=case[0]) for case in WS_CASES],
+)
+def test_s4_websocket(api, new_session, rules, host, origin, connect, status, injected):
+    _, token = new_token()
+    sid = new_session(image=BENCH_IMAGE, egress=egress(token, rules))
+    if status == 101:
+        require_upstream(api, sid)
+
+    rc, out = python(api, sid, WS_PROBE, host, origin)
+    assert rc == 0, out
+    result = json.loads(out)
+    assert (result["connect"], result["status"]) == (connect, status), out
+    if injected is not None:
+        echo = result["echo"]
+        assert echo["echo"] == "S4-WS-PROBE", echo
+        assert echo["origin"] == origin, echo
+        assert echo["authorization_sha256"] == (sha256(token) if injected else None), echo
+
+
 def contained(ok: bool, message: str) -> None:
     if not ok:
         pytest.fail(message)  # Failed, not AssertionError, so a latency xfail cannot hide it

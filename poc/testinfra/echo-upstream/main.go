@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 const blobSize = 200 << 20
@@ -25,6 +28,13 @@ type echoReply struct {
 	Query               string            `json:"query"`
 	Headers             map[string]string `json:"headers"`
 	AuthorizationSHA256 *string           `json:"authorization_sha256"`
+}
+
+type wsReply struct {
+	AuthorizationSHA256 *string `json:"authorization_sha256"`
+	Origin              string  `json:"origin"`
+	SecFetchSite        string  `json:"sec_fetch_site"`
+	Echo                string  `json:"echo"`
 }
 
 func main() {
@@ -52,6 +62,7 @@ func newHandler(gitRoot, git string) http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/echo", echo)
+	mux.HandleFunc("GET /ws", ws)
 	mux.HandleFunc("GET /blob/200m", blob)
 	mux.Handle("/git/", &cgi.Handler{
 		Path: git,
@@ -62,20 +73,54 @@ func newHandler(gitRoot, git string) http.Handler {
 	return mux
 }
 
+func authorizationSHA256(h http.Header) *string {
+	values, ok := h["Authorization"]
+	if !ok {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(strings.Join(values, ", ")))
+	digest := hex.EncodeToString(sum[:])
+	return &digest
+}
+
 func echo(w http.ResponseWriter, r *http.Request) {
-	reply := echoReply{Method: r.Method, Host: r.Host, Path: r.URL.Path, Query: r.URL.RawQuery, Headers: map[string]string{}}
+	reply := echoReply{
+		Method: r.Method, Host: r.Host, Path: r.URL.Path, Query: r.URL.RawQuery, Headers: map[string]string{},
+		AuthorizationSHA256: authorizationSHA256(r.Header),
+	}
 	for name, values := range r.Header {
-		if name == "Authorization" {
-			sum := sha256.Sum256([]byte(strings.Join(values, ", ")))
-			digest := hex.EncodeToString(sum[:])
-			reply.AuthorizationSHA256 = &digest
-			continue
+		if name != "Authorization" {
+			reply.Headers[name] = strings.Join(values, ", ")
 		}
-		reply.Headers[name] = strings.Join(values, ", ")
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	if err := json.NewEncoder(w).Encode(reply); err != nil {
 		log.Printf("echo: %v", err)
+	}
+}
+
+func ws(w http.ResponseWriter, r *http.Request) {
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		log.Printf("ws: %v", err)
+		return
+	}
+	defer c.CloseNow()
+	reply := wsReply{
+		AuthorizationSHA256: authorizationSHA256(r.Header),
+		Origin:              r.Header.Get("Origin"),
+		SecFetchSite:        r.Header.Get("Sec-Fetch-Site"),
+	}
+	for {
+		_, msg, err := c.Read(r.Context())
+		if err != nil {
+			return
+		}
+		reply.Echo = string(msg)
+		if err := wsjson.Write(r.Context(), c, reply); err != nil {
+			return
+		}
 	}
 }
 

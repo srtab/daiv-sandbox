@@ -29,6 +29,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 )
 
@@ -174,7 +176,8 @@ func (e *testEnv) client(session string, trustUpstream bool) *http.Client {
 
 type rawConn struct {
 	net.Conn
-	br *bufio.Reader
+	br     *bufio.Reader
+	served <-chan struct{}
 }
 
 func (e *testEnv) open(session string) *rawConn {
@@ -189,7 +192,7 @@ func (e *testEnv) open(session string) *rawConn {
 		<-done
 	})
 	a.SetDeadline(time.Now().Add(10 * time.Second))
-	return &rawConn{Conn: a, br: bufio.NewReader(a)}
+	return &rawConn{Conn: a, br: bufio.NewReader(a), served: done}
 }
 
 func (c *rawConn) roundTrip(t *testing.T, request string) (*http.Response, string) {
@@ -942,5 +945,243 @@ func TestOriginOf(t *testing.T) {
 		if got := originOf(c.scheme, c.host, c.port); got != c.want {
 			t.Errorf("originOf(%q,%q,%q) = %q, want %q", c.scheme, c.host, c.port, got, c.want)
 		}
+	}
+}
+
+func wsEcho(w http.ResponseWriter, r *http.Request) {
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	for {
+		typ, msg, err := c.Read(r.Context())
+		if err != nil || c.Write(r.Context(), typ, msg) != nil || r.URL.Query().Has("once") {
+			return
+		}
+	}
+}
+
+func wsDial(t *testing.T, c *http.Client, target string, header http.Header) (*websocket.Conn, *http.Response, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	return websocket.Dial(ctx, target, &websocket.DialOptions{HTTPClient: c, HTTPHeader: header})
+}
+
+func wsEchoes(t *testing.T, c *websocket.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := c.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if typ, msg, err := c.Read(ctx); err != nil || typ != websocket.MessageText || string(msg) != "hello" {
+		t.Fatalf("read %v %q %v, want the echo of hello", typ, msg, err)
+	}
+}
+
+func wantHandshakeStatus(t *testing.T, resp *http.Response, err error, code int) {
+	t.Helper()
+	if err == nil || resp == nil || resp.StatusCode != code {
+		got := 0
+		if resp != nil {
+			got = resp.StatusCode
+		}
+		t.Fatalf("handshake = %d (%v), want %d", got, err, code)
+	}
+}
+
+func (e *testEnv) tunnelClient(session, target string) (*http.Client, *rawConn) {
+	e.t.Helper()
+	tunnel := e.open(session)
+	if resp, _ := tunnel.roundTrip(e.t, "CONNECT "+target+" HTTP/1.1\r\n\r\n"); resp.StatusCode != http.StatusOK {
+		e.t.Fatalf("CONNECT %s = %d", target, resp.StatusCode)
+	}
+	conn := &bufferedConn{Conn: tunnel.Conn, r: tunnel.br}
+	tr := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) { return conn, nil }}
+	return &http.Client{Transport: tr}, tunnel
+}
+
+func TestWebSocketRelayed(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, wsEcho)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c, resp, err := wsDial(t, e.client("s", true), "wss://"+up.hostport()+"/ws", http.Header{"Authorization": {"page-supplied"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	if resp.TLS == nil || resp.TLS.PeerCertificates[0].Issuer.CommonName != "proxy-ca" {
+		t.Fatal("the handshake was not intercepted")
+	}
+	wsEchoes(t, c)
+	if err := c.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatalf("close handshake: %v", err)
+	}
+	if got := up.requests(); len(got) != 1 || !slices.Equal(got[0].auth, []string{"Bearer A"}) {
+		t.Fatalf("upstream saw %+v, want exactly Authorization: Bearer A", got)
+	}
+}
+
+func TestWebSocketDeniedHost(t *testing.T) {
+	e := newEnv(t)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c := e.client("s", true)
+	if _, _, err := wsDial(t, c, "wss://evil.example/ws", nil); err == nil || !strings.Contains(err.Error(), "Forbidden") {
+		t.Fatalf("wss dial error = %v, want the CONNECT's 403", err)
+	}
+	_, resp, err := wsDial(t, c, "ws://evil.example/ws", nil)
+	wantHandshakeStatus(t, resp, err, http.StatusForbidden)
+	if d := e.dials(); len(d) != 0 {
+		t.Fatalf("denied handshakes dialed %v", d)
+	}
+}
+
+func TestWebSocketDeniedPath(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, wsEcho)
+	cfg := injectConfig("127.0.0.1", "A")
+	cfg.Policy.Rules[0].PathPrefix = ptr("/git/app.git")
+	e.set("s", cfg)
+	_, resp, err := wsDial(t, e.client("s", true), "wss://"+up.hostport()+"/ws", nil)
+	wantHandshakeStatus(t, resp, err, http.StatusForbidden)
+	if got := up.requests(); len(got) != 0 {
+		t.Fatalf("upstream saw %+v", got)
+	}
+}
+
+func TestWebSocketForeignOrigin(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, wsEcho)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	header := http.Header{"Origin": {"https://evil.example"}, "Authorization": {"page-supplied"}}
+	c, _, err := wsDial(t, e.client("s", true), "wss://"+up.hostport()+"/ws", header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	wsEchoes(t, c)
+	if got := up.requests(); len(got) != 1 || len(got[0].auth) != 0 {
+		t.Fatalf("upstream saw %+v, want no Authorization", got)
+	}
+}
+
+func TestWebSocketOverPlainHTTPInTunnel(t *testing.T) {
+	for _, closer := range []string{"client", "upstream"} {
+		t.Run(closer+"-closes", func(t *testing.T) {
+			e := newEnv(t)
+			ended := make(chan struct{})
+			up := e.upstream(false, func(w http.ResponseWriter, r *http.Request) {
+				defer close(ended)
+				wsEcho(w, r)
+			})
+			e.set("s", injectConfig("127.0.0.1", "A"))
+			hc, tunnel := e.tunnelClient("s", up.hostport())
+			target := "ws://" + up.hostport() + "/ws"
+			if closer == "upstream" {
+				target += "?once"
+			}
+			c, _, err := wsDial(t, hc, target, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.CloseNow()
+			wsEchoes(t, c)
+			if closer == "client" {
+				c.CloseNow()
+			}
+			for name, ch := range map[string]<-chan struct{}{"the proxy connection": tunnel.served, "the upstream": ended} {
+				select {
+				case <-ch:
+				case <-time.After(5 * time.Second):
+					t.Fatalf("%s outlived the %s's close", name, closer)
+				}
+			}
+			if got := up.requests(); len(got) != 1 || !slices.Equal(got[0].auth, []string{"Bearer A"}) {
+				t.Fatalf("upstream saw %+v, want exactly Authorization: Bearer A", got)
+			}
+		})
+	}
+}
+
+func TestUnwantedSwitchBadGateway(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(false, func(w http.ResponseWriter, r *http.Request) {
+		conn, brw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		brw.WriteString("HTTP/1.1 101 Switching Protocols\r\n" + r.URL.Query().Get("h") + "\r\n")
+		brw.Flush()
+	})
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	const upgrade = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+		"Sec-WebSocket-Version: 13\r\n"
+	for name, c := range map[string]struct{ request, reply string }{
+		"not-requested":    {"", "Connection: Upgrade\r\nUpgrade: websocket\r\n"},
+		"other-protocol":   {upgrade, "Connection: Upgrade\r\nUpgrade: h2c\r\n"},
+		"no-upgrade-reply": {upgrade, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := up.URL + "/ws?h=" + url.QueryEscape(c.reply)
+			resp, body := e.raw("s", "GET "+target+" HTTP/1.1\r\nHost: 127.0.0.1\r\n"+c.request+"\r\n")
+			if resp.StatusCode != http.StatusBadGateway {
+				t.Fatalf("got %d %q, want 502", resp.StatusCode, body)
+			}
+		})
+	}
+}
+
+func TestUpgradeRequested(t *testing.T) {
+	for _, c := range []struct {
+		connection, upgrade []string
+		want                bool
+	}{
+		{[]string{"Upgrade"}, []string{"websocket"}, true},
+		{[]string{"keep-alive, UPGRADE"}, []string{"WebSocket"}, true},
+		{[]string{"keep-alive", "upgrade"}, []string{"h2c, websocket"}, true},
+		{[]string{"X-Hop"}, []string{"websocket"}, false},
+		{[]string{"upgrades"}, []string{"websocket"}, false},
+		{[]string{"Upgrade"}, []string{"h2c"}, false},
+		{[]string{"Upgrade"}, nil, false},
+		{nil, []string{"websocket"}, false},
+	} {
+		h := http.Header{}
+		if c.connection != nil {
+			h["Connection"] = c.connection
+		}
+		if c.upgrade != nil {
+			h["Upgrade"] = c.upgrade
+		}
+		if got := upgradeRequested(h); got != c.want {
+			t.Errorf("upgradeRequested(%v) = %v, want %v", h, got, c.want)
+		}
+	}
+}
+
+func TestWebSocketFrameSentWithHandshake(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(false, wsEcho)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c := e.open("s")
+	frame := []byte{0x81, 0x85, 1, 2, 3, 4}
+	for i, b := range []byte("hello") {
+		frame = append(frame, b^byte(i%4+1))
+	}
+	handshake := "GET " + up.URL + "/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+	go c.Write(append([]byte(handshake), frame...))
+	resp, err := http.ReadResponse(c.br, nil)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("handshake = %v %v, want 101", resp, err)
+	}
+	if accept := resp.Header.Get("Sec-WebSocket-Accept"); accept != "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" {
+		t.Fatalf("Sec-WebSocket-Accept = %q, want the upstream's", accept)
+	}
+	echo := make([]byte, 7)
+	if _, err := io.ReadFull(c.br, echo); err != nil || string(echo) != "\x81\x05hello" {
+		t.Fatalf("echo = %q %v, want the frame sent with the handshake echoed", echo, err)
 	}
 }

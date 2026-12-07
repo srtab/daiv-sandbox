@@ -358,6 +358,8 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 		x.deny(req, label, &policy.BlockReason{Code: policy.ReasonHostHeaderMismatch})
 		return false
 	}
+	// A body would leave the transport reading x.br while relayUpgrade reads it too.
+	upgrade := req.Body == http.NoBody && upgradeRequested(req.Header)
 	removeHopByHop(req.Header)
 	if d.Inject != nil {
 		deleteHeader(req.Header, d.Inject.Name)
@@ -367,6 +369,10 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 		} else {
 			req.Header.Set(d.Inject.Name, d.Inject.Value)
 		}
+	}
+	if upgrade {
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
 	}
 	if _, ok := req.Header["User-Agent"]; !ok {
 		req.Header["User-Agent"] = []string{""}
@@ -399,10 +405,41 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusSwitchingProtocols {
+		if upgrade {
+			return x.relayUpgrade(resp)
+		}
 		x.writeStatus(http.StatusBadGateway)
 		return false
 	}
 	return x.writeResponse(req, resp, req.Close || !body.eof.Load())
+}
+
+func (x *exchange) relayUpgrade(resp *http.Response) bool {
+	up, ok := resp.Body.(io.ReadWriteCloser)
+	if !ok || !upgradeRequested(resp.Header) {
+		x.writeStatus(http.StatusBadGateway)
+		return false
+	}
+	removeHopByHop(resp.Header)
+	resp.Header.Set("Connection", "Upgrade")
+	resp.Header.Set("Upgrade", "websocket")
+	x.bw.WriteString("HTTP/1.1 101 Switching Protocols\r\n")
+	resp.Header.Write(x.bw)
+	x.bw.WriteString("\r\n")
+	if x.bw.Flush() != nil {
+		return false
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		io.Copy(up, x.br)
+		up.Close()
+	}()
+	io.Copy(x.conn, up)
+	x.conn.Close()
+	up.Close()
+	<-done
+	return false
 }
 
 func (x *exchange) upstream(scheme, target string) *http.Transport {
@@ -583,6 +620,21 @@ func deleteHeader(h http.Header, name string) {
 			delete(h, k)
 		}
 	}
+}
+
+func upgradeRequested(h http.Header) bool {
+	return hasToken(h["Connection"], "upgrade") && hasToken(h["Upgrade"], "websocket")
+}
+
+func hasToken(values []string, token string) bool {
+	for _, v := range values {
+		for t := range strings.SplitSeq(v, ",") {
+			if strings.EqualFold(textproto.TrimString(t), token) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func removeHopByHop(h http.Header) {
