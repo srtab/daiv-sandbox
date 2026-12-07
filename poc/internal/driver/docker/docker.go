@@ -53,6 +53,11 @@ const (
 	attachStartLimit = 30 * time.Second
 	helperStaleAfter = 30 * time.Second
 	cleanupTimeout   = 30 * time.Second
+
+	// runsc's sentry and systrap stubs hold about 2.3 host pids per sandboxed process, so a host cap equal to
+	// the process cap lets a fork bomb crash the whole sandbox; RLIMIT_NPROC caps the processes inside instead.
+	runscHostPidsPerProcess = 4
+	runscHostPidsBase       = 256
 )
 
 type Driver struct {
@@ -210,7 +215,12 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 	}
 	res := container.Resources{Memory: max(s.MemoryBytes, 0), NanoCPUs: max(s.NanoCPUs, 0)}
 	if s.PidsLimit > 0 {
-		res.PidsLimit = &s.PidsLimit
+		hostPids := s.PidsLimit
+		if s.Runtime == "runsc" {
+			hostPids = s.PidsLimit*runscHostPidsPerProcess + runscHostPidsBase
+			res.Ulimits = []*container.Ulimit{{Name: "nproc", Soft: s.PidsLimit, Hard: s.PidsLimit}}
+		}
+		res.PidsLimit = &hostPids
 	}
 	dockerInit := false
 	resp, err := d.c.ContainerCreate(ctx,

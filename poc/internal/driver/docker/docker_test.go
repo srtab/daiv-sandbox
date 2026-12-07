@@ -274,8 +274,16 @@ func TestSandboxSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	hc, cfg := ins.HostConfig, ins.Config
-	if hc.PidsLimit == nil || *hc.PidsLimit != 512 {
-		t.Errorf("PidsLimit %v", hc.PidsLimit)
+	wantPids, wantUlimits := int64(512), []string(nil)
+	if testRuntime == "runsc" {
+		wantPids, wantUlimits = 512*runscHostPidsPerProcess+runscHostPidsBase, []string{"nproc=512:512"}
+	}
+	var ulimits []string
+	for _, u := range hc.Ulimits {
+		ulimits = append(ulimits, fmt.Sprintf("%s=%d:%d", u.Name, u.Soft, u.Hard))
+	}
+	if hc.PidsLimit == nil || *hc.PidsLimit != wantPids || !slices.Equal(ulimits, wantUlimits) {
+		t.Errorf("PidsLimit %v Ulimits %v", hc.PidsLimit, ulimits)
 	}
 	if hc.NetworkMode != "none" || cfg.User != "1000:1000" || hc.Runtime != testRuntime {
 		t.Errorf("NetworkMode %q User %q Runtime %q", hc.NetworkMode, cfg.User, hc.Runtime)
@@ -327,6 +335,23 @@ func TestSandboxSettings(t *testing.T) {
 	}
 	if list, err := testDriver.List(ctx, "other-"+testNode); err != nil || len(list) != 0 {
 		t.Errorf("List(other node) = %+v, %v", list, err)
+	}
+}
+
+func TestProcessCapSaturationKeepsSandbox(t *testing.T) {
+	s := newSpec()
+	s.PidsLimit = 128
+	id := start(t, s)
+	sess := attach(t, id)
+	_, out := runAsAgent(t, sess, "while :; do sleep 3 & echo x; done")
+	if n := strings.Count(out, "x\n"); n == 0 || n > int(s.PidsLimit) {
+		t.Errorf("started %d processes under a cap of %d", n, s.PidsLimit)
+	}
+	if st, err := testDriver.Inspect(testCtx(t), id); err != nil || !st.Running {
+		t.Fatalf("sandbox after saturating its process cap: %+v, %v", st, err)
+	}
+	if code, out := runAsAgent(t, sess, "echo alive"); code != 0 || out != "alive\n" {
+		t.Errorf("after saturation: exit %d %q", code, out)
 	}
 }
 
