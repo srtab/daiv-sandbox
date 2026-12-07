@@ -338,6 +338,28 @@ func TestMethodDenied(t *testing.T) {
 	}
 }
 
+func TestCaseFoldedConnectNotForwarded(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	plain := e.upstream(false, nil)
+	cfg := injectConfig("127.0.0.1", "A")
+	cfg.Policy.Rules[0].Methods = []string{"GET"}
+	e.set("s", cfg)
+	c := e.client("s", false)
+	for _, method := range []string{"connect", "Connect"} {
+		if resp, body := do(t, c, newRequest(t, method, up.URL+"/x", nil)); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s inside a tunnel = %d %q, want 400", method, resp.StatusCode, body)
+		}
+		req := method + " http://" + plain.hostport() + "/x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+		if resp, body := e.raw("s", req); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("absolute-form %s = %d %q, want 400", method, resp.StatusCode, body)
+		}
+	}
+	if got := append(up.requests(), plain.requests()...); len(got) != 0 {
+		t.Fatalf("upstream saw %+v", got)
+	}
+}
+
 func TestHostHeaderMismatch(t *testing.T) {
 	e := newEnv(t)
 	up := e.upstream(true, nil)

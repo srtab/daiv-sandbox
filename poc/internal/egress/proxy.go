@@ -318,6 +318,12 @@ func (x *exchange) intercept(ctx context.Context, host, port string) {
 // forward evaluates req against host (the CONNECT target or absolute-URL host, never the Host
 // header) and relays it; it reports whether the client connection may carry another request.
 func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host, port string) bool {
+	// Evaluate upper-cases the method and checks only reachability for CONNECT, so no spelling of
+	// CONNECT may arrive here as an ordinary request.
+	if strings.EqualFold(req.Method, http.MethodConnect) {
+		x.writeStatus(http.StatusBadRequest)
+		return false
+	}
 	label := req.Method + " " + strconv.Quote(host)
 	if !validHost(host) {
 		x.deny(req, label, &policy.BlockReason{Code: reasonInvalidHost})
