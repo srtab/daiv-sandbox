@@ -53,6 +53,7 @@ const (
 	attachStartLimit = 30 * time.Second
 	helperStaleAfter = 30 * time.Second
 	cleanupTimeout   = 30 * time.Second
+	apiTimeout       = 15 * time.Second
 
 	// runsc's sentry and systrap stubs hold about 2.3 host pids per sandboxed process, so a host cap equal to
 	// the process cap lets a fork bomb crash the whole sandbox; RLIMIT_NPROC caps the processes inside instead.
@@ -61,7 +62,8 @@ const (
 )
 
 type Driver struct {
-	c *client.Client
+	c          *client.Client
+	apiTimeout time.Duration
 }
 
 var _ driver.Driver = (*Driver)(nil)
@@ -71,7 +73,7 @@ func New() (*Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Driver{c: c}, nil
+	return &Driver{c: c, apiTimeout: apiTimeout}, nil
 }
 
 func (d *Driver) Close() error {
@@ -358,6 +360,8 @@ func (d *Driver) Inspect(ctx context.Context, id string) (driver.State, error) {
 }
 
 func (d *Driver) List(ctx context.Context, node string) ([]driver.State, error) {
+	ctx, cancel := context.WithTimeout(ctx, d.apiTimeout)
+	defer cancel()
 	cs, err := d.c.ContainerList(ctx, container.ListOptions{
 		All: true,
 		Filters: filters.NewArgs(
@@ -544,9 +548,12 @@ func (s *stderrLog) Write(p []byte) (int, error) {
 	return s.tail.Write(p)
 }
 
-// sandbox inspects id and treats any container not labelled as a sandbox as missing.
+// sandbox inspects id and treats any container not labelled as a sandbox as missing. It bounds the
+// inspect so a daemon that stops answering fails every operation fast instead of hanging it.
 func (d *Driver) sandbox(ctx context.Context, id string) (container.InspectResponse, error) {
-	c, err := d.c.ContainerInspect(ctx, id)
+	ictx, cancel := context.WithTimeout(ctx, d.apiTimeout)
+	defer cancel()
+	c, err := d.c.ContainerInspect(ictx, id)
 	if err != nil {
 		return c, wrap(err)
 	}
