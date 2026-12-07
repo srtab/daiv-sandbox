@@ -7,8 +7,12 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"regexp"
+	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
@@ -19,6 +23,9 @@ const (
 	minBrowserMemory  = 256 << 20
 	minBrowserCpus    = 0.25
 	formOverhead      = 1 << 20
+	cdpReadSize       = 32 << 10
+
+	wsCloseNotFound websocket.StatusCode = 4404
 )
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -71,6 +78,82 @@ func (h *handler) stopBrowser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, resp)
 		return nil
 	})
+}
+
+// browserCDP relays one stream to the browser's DevTools port as binary messages, without the session lock.
+func (h *handler) browserCDP(w http.ResponseWriter, r *http.Request) {
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		return
+	}
+	ws.SetReadLimit(-1)
+	id := r.PathValue("id")
+	tunnel, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	key := h.m.trackTunnel(id, cancel)
+	defer h.m.untrackTunnel(id, key)
+	st, err := h.m.OpenCDP(tunnel, id)
+	code := websocket.StatusInternalError
+	switch {
+	case err == nil:
+		relayCDP(tunnel, ws, st)
+		return
+	case errors.Is(err, ErrSessionNotFound), errors.Is(err, ErrBrowserNotRunning):
+		code = wsCloseNotFound
+	case tunnel.Err() != nil:
+		code = websocket.StatusNormalClosure
+	default:
+		log.Printf("node: opening a CDP tunnel to the browser of %s: %v", id, err)
+	}
+	_ = ws.Close(code, "")
+}
+
+// relayCDP pumps until either side ends or the tunnel is closed, then closes both and waits for the pumps.
+// The pumps' websocket calls take no tunnel context: cancelling one drops the connection without a close frame.
+func relayCDP(tunnel context.Context, ws *websocket.Conn, st net.Conn) {
+	ended := make(chan websocket.StatusCode, 2)
+	go func() { ended <- cdpToBrowser(ws, st) }()
+	go func() { ended <- cdpToClient(ws, st) }()
+	code, pending := websocket.StatusNormalClosure, 2
+	select {
+	case code = <-ended:
+		pending--
+	case <-tunnel.Done():
+	}
+	_ = st.SetDeadline(time.Now())
+	_ = st.Close()
+	_ = ws.Close(code, "")
+	for ; pending > 0; pending-- {
+		<-ended
+	}
+}
+
+func cdpToBrowser(ws *websocket.Conn, st net.Conn) websocket.StatusCode {
+	for {
+		typ, msg, err := ws.Reader(context.Background())
+		switch {
+		case err != nil:
+			return websocket.StatusNormalClosure
+		case typ != websocket.MessageBinary:
+			return websocket.StatusUnsupportedData
+		}
+		if _, err := io.Copy(st, msg); err != nil {
+			return websocket.StatusNormalClosure
+		}
+	}
+}
+
+func cdpToClient(ws *websocket.Conn, st net.Conn) websocket.StatusCode {
+	buf := make([]byte, cdpReadSize)
+	for {
+		n, err := st.Read(buf)
+		if n > 0 && ws.Write(context.Background(), websocket.MessageBinary, buf[:n]) != nil {
+			return websocket.StatusNormalClosure
+		}
+		if err != nil {
+			return websocket.StatusNormalClosure
+		}
+	}
 }
 
 // browserFault maps a browser failure to today's answers; session errors keep their own.

@@ -2,17 +2,23 @@ package node
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
@@ -522,6 +528,255 @@ func TestBrowserCapabilities(t *testing.T) {
 		}
 		if a.f.browserOf(id) != nil {
 			t.Fatal("a browser container exists without its image")
+		}
+	})
+}
+
+func pointCDPAt(t *testing.T, port int) {
+	t.Helper()
+	old := cdpDialPort
+	cdpDialPort = port
+	t.Cleanup(func() { cdpDialPort = old })
+}
+
+// cdpRig is an API with a session whose fake browser is running, and CDP pointed at an echo listener.
+func cdpRig(t *testing.T) (*apiRig, string) {
+	t.Helper()
+	a := newAPI(t, testConfig())
+	port, _ := echoListener(t, "127.0.0.1:0")
+	pointCDPAt(t, port)
+	id := a.createSession(api.StartSessionRequest{})
+	startFakeBrowser(t, a.m, a.f, id)
+	return a, id
+}
+
+func (a *apiRig) dialCDP(id, key string) (*websocket.Conn, *http.Response, error) {
+	a.t.Helper()
+	header := http.Header{}
+	if key != "" {
+		header.Set("X-API-Key", key)
+	}
+	url := "ws" + strings.TrimPrefix(a.url, "http") + "/session/" + id + "/browser/cdp"
+	c, resp, err := websocket.Dial(testCtx(a.t), url, &websocket.DialOptions{HTTPHeader: header})
+	if c != nil {
+		c.SetReadLimit(-1)
+		a.t.Cleanup(func() { c.CloseNow() })
+	}
+	return c, resp, err
+}
+
+func (a *apiRig) openCDP(id string) *websocket.Conn {
+	a.t.Helper()
+	c, _, err := a.dialCDP(id, testKey)
+	if err != nil {
+		a.t.Fatalf("dialing the CDP tunnel of %s: %v", id, err)
+	}
+	return c
+}
+
+// cdpEcho sends payload as one binary message and reads it back from the echo listener.
+func cdpEcho(t *testing.T, c *websocket.Conn, payload []byte) {
+	t.Helper()
+	ctx := testCtx(t)
+	sent := make(chan error, 1)
+	go func() { sent <- c.Write(ctx, websocket.MessageBinary, payload) }()
+	var got []byte
+	for len(got) < len(payload) {
+		typ, msg, err := c.Read(ctx)
+		if err != nil {
+			t.Fatalf("reading the echo after %d bytes: %v", len(got), err)
+		}
+		if typ != websocket.MessageBinary || len(msg) > 32<<10 {
+			t.Fatalf("echo message of type %v and %d bytes", typ, len(msg))
+		}
+		got = append(got, msg...)
+	}
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("echo of %d bytes differs", len(payload))
+	}
+}
+
+func wantClose(t *testing.T, c *websocket.Conn, code websocket.StatusCode) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		_, _, err := c.Read(ctx)
+		if err == nil {
+			continue
+		}
+		if got := websocket.CloseStatus(err); got != code {
+			t.Fatalf("tunnel ended with %d (%v), want %d", got, err, code)
+		}
+		return
+	}
+}
+
+// quietGoroutines waits for the goroutine count to stop falling and returns it.
+func quietGoroutines() int {
+	n := runtime.NumGoroutine()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		m := runtime.NumGoroutine()
+		if m >= n {
+			return n
+		}
+		n = m
+	}
+	return n
+}
+
+func TestCDPWrongKey403(t *testing.T) {
+	a, id := cdpRig(t)
+	for key, detail := range map[string]string{"": "API Key header is missing", "nope": "Invalid API Key"} {
+		_, resp, err := a.dialCDP(id, key)
+		if err == nil {
+			t.Fatalf("key %q: upgraded", key)
+		}
+		if resp == nil || resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("key %q: response %+v, %v", key, resp, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if d := detailOf(t, body); d != detail {
+			t.Fatalf("key %q: detail %v, want %q", key, d, detail)
+		}
+	}
+}
+
+func TestCDPNoBrowser4404(t *testing.T) {
+	a, running := cdpRig(t)
+	stopped := a.createSession(api.StartSessionRequest{})
+	startFakeBrowser(t, a.m, a.f, stopped)
+	a.expect(http.StatusOK, "DELETE", "/session/"+stopped+"/browser/", nil)
+	cdpEcho(t, a.openCDP(running), []byte("the running browser answers"))
+
+	for name, id := range map[string]string{
+		"unknown session": sessionid.Format("node-a", randomContainerID()),
+		"another node":    sessionid.Format("node-b", randomContainerID()),
+		"malformed":       "not-an-id",
+		"no browser":      a.createSession(api.StartSessionRequest{}),
+		"stopped browser": stopped,
+	} {
+		t.Run(name, func(t *testing.T) { wantClose(t, a.openCDP(id), 4404) })
+	}
+}
+
+func TestCDPRelaysBinary(t *testing.T) {
+	a, id := cdpRig(t)
+	c := a.openCDP(id)
+	cdpEcho(t, c, []byte(`{"id":1,"method":"Browser.getVersion"}`))
+	big := make([]byte, 300<<10)
+	for i := range big {
+		big[i] = byte(i * 7)
+	}
+	cdpEcho(t, c, big)
+
+	t.Run("client closes", func(t *testing.T) {
+		if err := c.Close(websocket.StatusNormalClosure, ""); err != nil {
+			t.Fatalf("close handshake: %v", err)
+		}
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			a.m.mu.Lock()
+			n := len(a.m.tunnels)
+			a.m.mu.Unlock()
+			if n == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the tunnel is still tracked after the client closed")
+			}
+		}
+	})
+
+	t.Run("browser closes", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			conn, err := ln.Accept()
+			if err == nil {
+				_, _ = io.WriteString(conn, "bye")
+				conn.Close()
+			}
+		}()
+		pointCDPAt(t, ln.Addr().(*net.TCPAddr).Port)
+		c := a.openCDP(id)
+		typ, msg, err := c.Read(testCtx(t))
+		if err != nil || typ != websocket.MessageBinary || string(msg) != "bye" {
+			t.Fatalf("first message %v %q, %v", typ, msg, err)
+		}
+		wantClose(t, c, websocket.StatusNormalClosure)
+	})
+}
+
+func TestCDPTextFrame1003(t *testing.T) {
+	a, id := cdpRig(t)
+	c := a.openCDP(id)
+	if err := c.Write(testCtx(t), websocket.MessageText, []byte(`{"id":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	wantClose(t, c, websocket.StatusUnsupportedData)
+}
+
+func TestStopBrowserEndsCDPTunnels(t *testing.T) {
+	a, id := cdpRig(t)
+
+	c := a.openCDP(id)
+	cdpEcho(t, c, []byte("x"))
+	a.m.closeTunnels(id)
+	wantClose(t, c, websocket.StatusNormalClosure)
+	if a.m.current(browserKey(id)) == nil {
+		t.Fatal("closing the tunnels dropped the browser's link")
+	}
+
+	c = a.openCDP(id)
+	cdpEcho(t, c, []byte("y"))
+	a.expect(http.StatusOK, "DELETE", "/session/"+id+"/browser/", nil)
+	wantClose(t, c, websocket.StatusNormalClosure)
+
+	tunnel, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.m.trackTunnel(id, cancel)
+	if _, err := a.m.StopBrowser(testCtx(t), id, false); err != nil || tunnel.Err() == nil {
+		t.Fatalf("StopBrowser with no browser left its tunnel open (err %v)", err)
+	}
+}
+
+func TestCloseSessionEndsCDPTunnels(t *testing.T) {
+	a, warm := cdpRig(t)
+	a.expect(http.StatusNoContent, "DELETE", "/session/"+warm+"/?force=true", nil)
+	base := quietGoroutines()
+
+	id := a.createSession(api.StartSessionRequest{})
+	startFakeBrowser(t, a.m, a.f, id)
+	c := a.openCDP(id)
+	cdpEcho(t, c, []byte("before the close"))
+	a.expect(http.StatusNoContent, "DELETE", "/session/"+id+"/?force=true", nil)
+	deadline := time.Now().Add(2 * time.Second)
+	wantClose(t, c, websocket.StatusNormalClosure)
+	c.CloseNow()
+	for n := runtime.NumGoroutine(); n > base; n = runtime.NumGoroutine() {
+		if time.Now().After(deadline) {
+			buf := make([]byte, 1<<20)
+			t.Fatalf("%d goroutines 2 s after the close, %d before the tunnel:\n%s", n, base, buf[:runtime.Stack(buf, true)])
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	t.Run("each close step", func(t *testing.T) {
+		for name, op := range map[string]func(context.Context, string) error{"Stop": a.m.Stop, "Remove": a.m.Remove} {
+			id := a.createSession(api.StartSessionRequest{})
+			tunnel, cancel := context.WithCancel(context.Background())
+			a.m.trackTunnel(id, cancel)
+			if err := op(testCtx(t), id); err != nil || tunnel.Err() == nil {
+				t.Errorf("%s left the tunnel open (err %v)", name, err)
+			}
+			cancel()
 		}
 	})
 }

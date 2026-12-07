@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
 
 const (
@@ -30,6 +32,7 @@ const (
 	browserMarker     = sandboxDaivDir + "/browser"
 	launchTimeoutExit = 5
 	saveTabsTimeout   = 15 * time.Second
+	cdpOpenTimeout    = 10 * time.Second
 
 	profileEmpty    = "empty"
 	profileRestored = "restored"
@@ -38,6 +41,8 @@ const (
 
 // launchSlack is how long the node waits for launch.py beyond the timeout it passes it.
 var launchSlack = 10 * time.Second
+
+var cdpDialPort = devtoolsPort
 
 // browserReport is what launch.py prints, for a probe and a launch alike.
 type browserReport struct {
@@ -331,6 +336,7 @@ func (m *Manager) saveTabs(ctx context.Context, bid string) []string {
 // StopBrowser saves the tabs of a running browser unless forced, then stops it, or removes it when forced.
 // A session or browser that is gone answers empty values.
 func (m *Manager) StopBrowser(ctx context.Context, id string, force bool) (api.BrowserStopResponse, error) {
+	m.closeTunnels(id)
 	resp := api.BrowserStopResponse{SavedURLs: []string{}}
 	m.mu.Lock()
 	delete(m.browserStarts, id)
@@ -338,8 +344,6 @@ func (m *Manager) StopBrowser(ctx context.Context, id string, force bool) (api.B
 	if _, err := m.resolve(id); err != nil {
 		return resp, nil
 	}
-	// Once first, to end the CDP tunnels, and once last, for a tunnel that linked again meanwhile.
-	m.forget(browserKey(id))
 	defer m.forget(browserKey(id))
 	st, err := m.d.FindBrowser(ctx, m.cfg.Node, id)
 	if errors.Is(err, driver.ErrNotFound) {
@@ -364,6 +368,53 @@ func (m *Manager) StopBrowser(ctx context.Context, id string, force bool) (api.B
 		err = nil
 	}
 	return resp, err
+}
+
+func (m *Manager) OpenCDP(ctx context.Context, id string) (net.Conn, error) {
+	l, err := m.browserLink(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, cdpOpenTimeout)
+	defer cancel()
+	st, err := wire.Open(ctx, l.sess, wire.OpDial, wire.DialArgs{Port: cdpDialPort})
+	if err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+func (m *Manager) trackTunnel(id string, cancel context.CancelFunc) uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tunnels == nil {
+		m.tunnels = map[string]map[uint64]context.CancelFunc{}
+	}
+	if m.tunnels[id] == nil {
+		m.tunnels[id] = map[uint64]context.CancelFunc{}
+	}
+	m.tunnelSeq++
+	m.tunnels[id][m.tunnelSeq] = cancel
+	return m.tunnelSeq
+}
+
+func (m *Manager) untrackTunnel(id string, key uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.tunnels[id], key)
+	if len(m.tunnels[id]) == 0 {
+		delete(m.tunnels, id)
+	}
+}
+
+func (m *Manager) closeTunnels(id string) {
+	m.mu.Lock()
+	cancels := m.tunnels[id]
+	delete(m.tunnels, id)
+	m.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 func nanoCPUs(cpus float64) int64 { return int64(min(cpus*1e9, maxNanoCPUs)) }

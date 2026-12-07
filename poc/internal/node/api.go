@@ -57,6 +57,7 @@ func newHandler(m *Manager, cfg Config) *handler {
 		"GET /session/{id}/exec/{exec_id}": h.auth(h.execGet),
 		"POST /session/{id}/browser/{$}":   h.auth(h.startBrowser),
 		"DELETE /session/{id}/browser/{$}": h.auth(h.stopBrowser),
+		"GET /session/{id}/browser/cdp":    h.auth(h.browserCDP),
 		"GET /-/health/{$}":                h.health,
 		"GET /-/version/{$}":               h.version,
 		"GET /-/capabilities/{$}":          h.capabilities,

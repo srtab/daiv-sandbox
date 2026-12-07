@@ -1,6 +1,8 @@
 package router
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 const (
@@ -55,6 +59,8 @@ func newFakeNode(t *testing.T, name string, sessions int) *fakeNode {
 		case strings.HasSuffix(r.URL.Path, "/seed/"):
 			nn, _ := io.Copy(io.Discard, r.Body)
 			fmt.Fprintf(w, `{"bytes":%d}`, nn)
+		case strings.HasSuffix(r.URL.Path, "/browser/cdp"):
+			echoWebSocket(w, r)
 		default:
 			fmt.Fprintf(w, `{"node":%q,"path":%q}`, name, r.URL.Path)
 		}
@@ -298,5 +304,101 @@ func TestConcurrentCreatesSpread(t *testing.T) {
 	ca, cb := a.creates.Load(), b.creates.Load()
 	if ca+cb != 20 || ca < 9 || ca > 11 {
 		t.Fatalf("creates a=%d b=%d", ca, cb)
+	}
+}
+
+// echoWebSocket upgrades only a request carrying the node key, then echoes every message.
+func echoWebSocket(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-API-Key") != nodeKey {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	for {
+		typ, msg, err := c.Read(context.Background())
+		if err != nil || c.Write(context.Background(), typ, msg) != nil {
+			return
+		}
+	}
+}
+
+func dialWS(t *testing.T, u, key string) (*websocket.Conn, *http.Response, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(u, "http"), &websocket.DialOptions{HTTPHeader: http.Header{"X-API-Key": {key}}})
+	if c != nil {
+		t.Cleanup(func() { c.CloseNow() })
+	}
+	return c, resp, err
+}
+
+func TestBrowserStopUnknownNode200(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	for _, path := range []string{"/session/node-z." + hexID + "/browser/", "/session/garbage/browser/?force=true"} {
+		code, body := do(t, "DELETE", r.URL+path, nil, clientKey)
+		if code != 200 || body != `{"saved_urls":[],"oom_killed":false}`+"\n" {
+			t.Fatalf("DELETE %s: got %d %q", path, code, body)
+		}
+	}
+	code, body := do(t, "DELETE", r.URL+"/session/node-a."+hexID+"/browser/", nil, clientKey)
+	if code != 200 || !strings.Contains(body, `"path":"/session/node-a.`+hexID+`/browser/"`) {
+		t.Fatalf("known node: got %d %s", code, body)
+	}
+}
+
+func TestCDPUnknownNode4404(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	for _, id := range []string{"node-z." + hexID, "garbage"} {
+		u := r.URL + "/session/" + id + "/browser/cdp"
+		c, resp, err := dialWS(t, u, clientKey)
+		if err != nil {
+			t.Fatalf("%s: dial: %v (%+v)", id, err, resp)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, _, err = c.Read(ctx)
+		cancel()
+		if code := websocket.CloseStatus(err); code != 4404 {
+			t.Fatalf("%s: closed with %d (%v), want 4404", id, code, err)
+		}
+		if code, body := do(t, "GET", u, nil, clientKey); code != 404 || !strings.Contains(body, "Session not found or already closed") {
+			t.Fatalf("%s: plain GET got %d %s", id, code, body)
+		}
+	}
+	_, resp, err := dialWS(t, r.URL+"/session/node-z."+hexID+"/browser/cdp", "wrong")
+	if err == nil || resp == nil || resp.StatusCode != 403 {
+		t.Fatalf("wrong key: %+v, %v", resp, err)
+	}
+}
+
+func TestCDPProxiedWithKeySwap(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	c, resp, err := dialWS(t, r.URL+"/session/node-a."+hexID+"/browser/cdp", clientKey)
+	if err != nil {
+		t.Fatalf("dial through the router: %v (%+v)", err, resp)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	payload := []byte{0, 1, 2, 0xfe, 0xff}
+	if err := c.Write(ctx, websocket.MessageBinary, payload); err != nil {
+		t.Fatal(err)
+	}
+	typ, got, err := c.Read(ctx)
+	if err != nil || typ != websocket.MessageBinary || !bytes.Equal(got, payload) {
+		t.Fatalf("echo through the router: %v %v, %v", typ, got, err)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, k := range a.keys {
+		if k != nodeKey {
+			t.Fatalf("node saw key %q", k)
+		}
 	}
 }

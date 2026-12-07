@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
 )
@@ -28,6 +30,8 @@ const (
 	sessionNotFound   = "Session not found or already closed"
 	apiKeyHeader      = "X-API-Key"
 	sessionPathPrefix = "/session/"
+
+	wsCloseNotFound websocket.StatusCode = 4404
 )
 
 type Config struct {
@@ -175,20 +179,46 @@ func (rt *router) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *router) session(w http.ResponseWriter, r *http.Request) {
-	id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, sessionPathPrefix), "/")
+	rest := strings.TrimPrefix(r.URL.Path, sessionPathPrefix)
+	id, _, _ := strings.Cut(rest, "/")
 	var n *nodeState
 	if name, _, err := sessionid.Parse(id); err == nil {
 		n = rt.byName[name]
 	}
 	if n == nil {
-		if r.Method == http.MethodDelete && strings.TrimPrefix(r.URL.Path, sessionPathPrefix) == id+"/" {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		writeDetail(w, http.StatusNotFound, sessionNotFound)
+		unknownSession(w, r, strings.TrimPrefix(rest, id))
 		return
 	}
 	n.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, id)))
+}
+
+// unknownSession answers for an id that names no node as a node answers for a session it does not have.
+func unknownSession(w http.ResponseWriter, r *http.Request, sub string) {
+	switch {
+	case r.Method == http.MethodDelete && sub == "/":
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodDelete && sub == "/browser/":
+		writeJSON(w, http.StatusOK, api.BrowserStopResponse{})
+	case r.Method == http.MethodGet && sub == "/browser/cdp" && hasToken(r.Header, "Connection", "upgrade") &&
+		hasToken(r.Header, "Upgrade", "websocket"):
+		opts := &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled}
+		if c, err := websocket.Accept(w, r, opts); err == nil {
+			_ = c.Close(wsCloseNotFound, "")
+		}
+	default:
+		writeDetail(w, http.StatusNotFound, sessionNotFound)
+	}
+}
+
+func hasToken(h http.Header, name, token string) bool {
+	for _, v := range h.Values(name) {
+		for t := range strings.SplitSeq(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(t), token) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type sessionKey struct{}
@@ -272,7 +302,11 @@ func (rt *router) fetchStatus(ctx context.Context, n *nodeState) (api.NodeStatus
 }
 
 func writeDetail(w http.ResponseWriter, status int, detail string) {
+	writeJSON(w, status, api.ErrorMessage{Detail: detail})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(api.ErrorMessage{Detail: detail})
+	_ = json.NewEncoder(w).Encode(v)
 }

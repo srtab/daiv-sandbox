@@ -62,6 +62,8 @@ type Manager struct {
 	slots         map[string]*slot
 	timers        map[string]map[string]*time.Timer
 	browserStarts map[string]api.BrowserStartResponse
+	tunnels       map[string]map[uint64]context.CancelFunc
+	tunnelSeq     uint64
 
 	browserAvailable atomic.Bool
 }
@@ -201,6 +203,7 @@ func (m *Manager) Ensure(ctx context.Context, id string) error {
 }
 
 func (m *Manager) Stop(ctx context.Context, id string) error {
+	m.closeTunnels(id)
 	cid, err := m.resolve(id)
 	if err != nil {
 		return err
@@ -214,6 +217,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 }
 
 func (m *Manager) Remove(ctx context.Context, id string) error {
+	m.closeTunnels(id)
 	cid, err := m.resolve(id)
 	if err != nil {
 		return err
