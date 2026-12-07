@@ -18,9 +18,9 @@ COMPOSE = DOCKER_GID=$(shell stat -c %g $(DOCKER_SOCK)) POC_SECRETS_GID=$(shell 
 CTX = testinfra/context
 DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 K ?=
-export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE
+export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST
 
-.PHONY: build test lint fuzz test-docker docker-free images up down recreate-node-a e2e ca
+.PHONY: build test lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e ca
 
 build:
 	$(GO_RUN) -e CGO_ENABLED=0 $(GO_IMAGE) go build -trimpath -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
@@ -59,8 +59,15 @@ up:
 recreate-node-a:
 	$(COMPOSE) up -d --wait --no-deps node-a
 
+# The Docker-socket forwarder R5 stops and starts; recreate-node-a with POC_NODE_A_DOCKER_HOST points node-a at it.
+fault-up:
+	$(COMPOSE) --profile fault up -d --wait docker-fault
+
+fault-rm:
+	$(COMPOSE) --profile fault rm -fsv docker-fault
+
 down:
-	$(COMPOSE) down -v --remove-orphans
+	$(COMPOSE) --profile fault down -v --remove-orphans
 	ids=$$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$$ids" ] || docker rm -f -v $$ids
 	vols=$$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$$vols" ] || docker volume rm $$vols
 

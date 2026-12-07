@@ -74,11 +74,13 @@ services:
     environment:
       <<: *node-env
       POC_NODE: node-a
+      DOCKER_HOST: ${POC_NODE_A_DOCKER_HOST:-unix:///var/run/docker.sock}
     ports: ["127.0.0.1:9101:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - dialer-a:/run/poc-dialer
       - state-a:/var/lib/poc
+      - docker-fault:/run/poc-docker
       - *secrets
     depends_on: [dialer-a]
 
@@ -102,6 +104,38 @@ services:
   dialer-b:
     <<: *dialer
     volumes: [dialer-b:/run/poc-dialer]
+
+  # R5 points node-a at this forwarder (POC_NODE_A_DOCKER_HOST) and stops it to take Docker away.
+  docker-fault:
+    image: python:3.14-slim-trixie
+    profiles: [fault]
+    init: true
+    network_mode: none
+    command:
+      [
+        "python3",
+        "/docker_forward.py",
+        "/run/poc-docker/docker.sock",
+        "/var/run/docker.sock",
+        "${DOCKER_GID:-999}",
+      ]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-fault:/run/poc-docker
+      - ./testinfra/docker_forward.py:/docker_forward.py:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import socket; socket.socket(socket.AF_UNIX).connect('/run/poc-docker/docker.sock')",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
 
   poc-redis:
     image: alpine:latest
@@ -128,3 +162,4 @@ volumes:
   dialer-b:
   state-a:
   state-b:
+  docker-fault:

@@ -27,7 +27,7 @@ EXPOSE 80 443
 CMD ["echo-upstream"]
 
 FROM python:3.14-slim-trixie AS bench-sandbox
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git procps \
     && rm -rf /var/lib/apt/lists/*
 
 # The base image's CMD plus the test upstream's CA. ssl_verify_upstream_trusted_ca replaces mitmproxy's
