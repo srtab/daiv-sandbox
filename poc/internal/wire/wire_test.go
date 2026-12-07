@@ -481,6 +481,13 @@ func TestOpenRemoteError(t *testing.T) {
 	if st != nil {
 		t.Fatal("a stream was returned with the error")
 	}
+	deadline := time.Now().Add(5 * time.Second)
+	for cli.NumStreams() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("stream still open after the remote error: %d", cli.NumStreams())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func tcpPair(t *testing.T) (a, b *net.TCPConn) {
@@ -543,5 +550,33 @@ func TestSpliceHalfClose(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Splice did not return after both directions ended")
+	}
+}
+
+func TestSpliceTCPResetWithIdleYamuxPeer(t *testing.T) {
+	cli, srv := sessionPair(t)
+	acc := make(chan *yamux.Stream, 1)
+	go func() {
+		st, _ := srv.AcceptStream()
+		acc <- st
+	}()
+	remote, err := cli.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remote.Close()
+	local := <-acc
+	peer, inner := tcpPair(t)
+	done := make(chan struct{})
+	go func() {
+		Splice(local, inner)
+		close(done)
+	}()
+	_ = peer.SetLinger(0)
+	_ = peer.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Splice still blocked 2s after the TCP side was reset while the yamux peer was idle")
 	}
 }

@@ -284,8 +284,8 @@ func Splice(a, b io.ReadWriteCloser) {
 	pump := func(dst, src io.ReadWriteCloser) {
 		defer wg.Done()
 		if _, err := io.Copy(dst, src); err != nil {
-			_ = dst.Close()
-			_ = src.Close()
+			abort(dst)
+			abort(src)
 			return
 		}
 		halfClose(dst)
@@ -296,6 +296,14 @@ func Splice(a, b io.ReadWriteCloser) {
 	wg.Wait()
 	_ = a.Close()
 	_ = b.Close()
+}
+
+// Close only half-closes a yamux stream; the deadline also wakes a blocked read.
+func abort(c io.Closer) {
+	if d, ok := c.(interface{ SetDeadline(time.Time) error }); ok {
+		_ = d.SetDeadline(time.Now())
+	}
+	_ = c.Close()
 }
 
 func halfClose(c io.Closer) {
