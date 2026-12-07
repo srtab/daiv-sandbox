@@ -32,7 +32,8 @@ SECRETS = POC_DIR / ".secrets"
 RESULTS_ROOT = BENCH_DIR / "results"
 CORPUS_CACHE = REPO_ROOT / "benchmarks" / ".cache"
 
-TODAY_URL = "http://localhost:8888"
+TODAY_PORT = int(os.environ.get("POC_TODAY_PORT") or 8888)
+TODAY_URL = f"http://localhost:{TODAY_PORT}"
 ROUTER_URL = "http://localhost:9001"
 NODE_A_URL = "http://localhost:9101"
 NODE_A_CONTAINER = "poc-node-a-1"

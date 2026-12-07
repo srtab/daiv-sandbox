@@ -1,4 +1,4 @@
-"""Today's service as DAIV deploys it: the repo's root Dockerfile as a container on 127.0.0.1:8888.
+"""Today's service as DAIV deploys it: the repo's root Dockerfile as a container on 127.0.0.1:$POC_TODAY_PORT (8888).
 
 python poc/bench/baseline.py build | start --runtime runsc|runc --results-dir DIR | stop --results-dir DIR
 
@@ -19,6 +19,7 @@ from common import (
     EGRESS_LABEL,
     REPO_ROOT,
     SECRETS,
+    TODAY_PORT,
     TODAY_URL,
     BenchError,
     container_id,
@@ -74,7 +75,8 @@ def start(runtime: str, results: Path) -> dict:
         str(SECRETS / "egress-ca.crt"): f"{CA_DIR}/egress-ca.crt",
         str(SECRETS / "egress-ca.key"): f"{CA_DIR}/egress-ca.key",
     }
-    args = ["run", "-d", "--name", BASELINE_CONTAINER, "--label", f"{LABEL}=service", "-p", "127.0.0.1:8888:8000"]
+    args = ["run", "-d", "--name", BASELINE_CONTAINER, "--label", f"{LABEL}=service"]
+    args += ["-p", f"127.0.0.1:{TODAY_PORT}:8000"]
     for path in (Path(DOCKER_SOCK), SECRETS / "api-key"):
         args += ["--group-add", str(path.stat().st_gid)]
     for src, dst in mounts.items():
