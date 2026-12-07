@@ -23,7 +23,7 @@ RUN mkdir /tmp/django \
 FROM git AS upstream
 COPY --from=django-repo /srv/git /srv/git
 COPY --from=build /out/echo-upstream /usr/local/bin/echo-upstream
-EXPOSE 443
+EXPOSE 80 443
 CMD ["echo-upstream"]
 
 FROM python:3.14-slim-trixie AS bench-sandbox

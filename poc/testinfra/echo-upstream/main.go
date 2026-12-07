@@ -29,14 +29,20 @@ type echoReply struct {
 
 func main() {
 	addr := flag.String("addr", ":443", "listen address")
+	httpAddr := flag.String("http-addr", ":80", "plain HTTP listen address, empty for none")
 	cert := flag.String("cert", "/run/secrets/poc/upstream.crt", "TLS certificate")
 	key := flag.String("key", "/run/secrets/poc/upstream.key", "TLS key")
 	gitRoot := flag.String("git-root", "/srv/git", "directory holding the bare repositories served under /git/")
 	git := flag.String("git", "git", "git binary")
 	flag.Parse()
 
-	srv := &http.Server{Addr: *addr, Handler: newHandler(*gitRoot, *git), ReadHeaderTimeout: 30 * time.Second}
-	log.Printf("echo-upstream listening on %s", *addr)
+	h := newHandler(*gitRoot, *git)
+	if *httpAddr != "" {
+		plain := &http.Server{Addr: *httpAddr, Handler: h, ReadHeaderTimeout: 30 * time.Second}
+		go func() { log.Fatal(plain.ListenAndServe()) }()
+	}
+	srv := &http.Server{Addr: *addr, Handler: h, ReadHeaderTimeout: 30 * time.Second}
+	log.Printf("echo-upstream listening on %s (TLS) and %q (plain HTTP)", *addr, *httpAddr)
 	log.Fatal(srv.ListenAndServeTLS(*cert, *key))
 }
 

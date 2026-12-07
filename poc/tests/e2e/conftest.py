@@ -99,14 +99,21 @@ def node_a() -> Iterator[httpx.Client]:
 
 @pytest.fixture
 def new_session(api: httpx.Client) -> Iterator[Callable[..., str]]:
-    """Factory: new_session(image=..., egress=None, client=None) -> session id, force-deleted on teardown."""
+    """Factory: new_session(image=..., egress=None, client=None, cpus=None) -> session id, force-deleted on teardown."""
     created: list[tuple[httpx.Client, str]] = []
 
-    def create(image: str = DEFAULT_IMAGE, egress: dict | None = None, client: httpx.Client | None = None) -> str:
+    def create(
+        image: str = DEFAULT_IMAGE,
+        egress: dict | None = None,
+        client: httpx.Client | None = None,
+        cpus: float | None = None,
+    ) -> str:
         client = client or api
         body: dict = {"base_image": image}
         if egress is not None:
             body["egress"] = egress
+        if cpus is not None:
+            body["cpus"] = cpus
         resp = client.post("/session/", json=body)
         assert resp.status_code == 200, resp.text
         session_id = resp.json()["session_id"]

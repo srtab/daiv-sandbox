@@ -20,7 +20,7 @@ DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3e
 K ?=
 export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE
 
-.PHONY: build test lint fuzz test-docker docker-free images up down e2e ca
+.PHONY: build test lint fuzz test-docker docker-free images up down recreate-node-a e2e ca
 
 build:
 	$(GO_RUN) -e CGO_ENABLED=0 $(GO_IMAGE) go build -trimpath -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
@@ -54,6 +54,10 @@ images: ca
 
 up:
 	$(COMPOSE) up -d --wait
+
+# Applies the exported POC_* variables to node-a alone (S2 turns the frame tap on and off with it).
+recreate-node-a:
+	$(COMPOSE) up -d --wait --no-deps node-a
 
 down:
 	$(COMPOSE) down -v --remove-orphans

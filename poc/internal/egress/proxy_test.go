@@ -397,6 +397,59 @@ func TestHostHeaderMismatch(t *testing.T) {
 	}
 }
 
+func TestUnverifiableUpstreamBadGateway(t *testing.T) {
+	e := newEnv(t)
+	rogue := newCA(t, "rogue-ca")
+	up := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("an unverified upstream received %s %s", r.Method, r.URL)
+	}))
+	up.TLS = &tls.Config{Certificates: []tls.Certificate{rogue.serverCert(t)}}
+	up.StartTLS()
+	t.Cleanup(up.Close)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	resp, body := do(t, e.client("s", false), newRequest(t, "GET", up.URL+"/x", nil))
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("got %d %q, want 502", resp.StatusCode, body)
+	}
+}
+
+func TestHopByHopHeadersStripped(t *testing.T) {
+	e := newEnv(t)
+	received := make(chan http.Header, 1)
+	up := e.upstream(false, func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Header.Clone()
+		w.Header().Set("Connection", "X-Resp-Hop")
+		w.Header().Set("X-Resp-Hop", "1")
+		w.Header().Set("Proxy-Authenticate", "Basic")
+		w.Header().Set("X-Resp-Kept", "1")
+		io.WriteString(w, "ok")
+	})
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	resp, body := e.raw("s", "GET "+up.URL+"/x HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: X-Hop\r\nX-Hop: 1\r\n"+
+		"Keep-Alive: timeout=5\r\nProxy-Authorization: Basic Zm9v\r\nProxy-Connection: keep-alive\r\nTE: trailers\r\n"+
+		"Upgrade: websocket\r\nX-Kept: 1\r\n\r\n")
+	if resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Fatalf("got %d %q", resp.StatusCode, body)
+	}
+	got := <-received
+	for _, name := range []string{"Connection", "X-Hop", "Keep-Alive", "Proxy-Authorization", "Proxy-Connection", "Te", "Upgrade"} {
+		if _, ok := got[name]; ok {
+			t.Errorf("upstream received hop-by-hop %s: %v", name, got)
+		}
+	}
+	if got.Get("X-Kept") != "1" || got.Get("Authorization") != "Bearer A" {
+		t.Errorf("upstream lost end-to-end headers: %v", got)
+	}
+	for _, name := range []string{"X-Resp-Hop", "Proxy-Authenticate"} {
+		if _, ok := resp.Header[name]; ok {
+			t.Errorf("client received hop-by-hop %s: %v", name, resp.Header)
+		}
+	}
+	if resp.Header.Get("X-Resp-Kept") != "1" {
+		t.Errorf("client lost end-to-end headers: %v", resp.Header)
+	}
+}
+
 func TestPassthroughNotIntercepted(t *testing.T) {
 	e := newEnv(t)
 	up := e.upstream(true, nil)

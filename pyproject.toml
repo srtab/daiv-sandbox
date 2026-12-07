@@ -89,7 +89,7 @@ lint.ignore = [ "N812", "S101" ]
 # Scripts run inside the browser image: CLIs that print JSON and run Chromium/certutil.
 lint.per-file-ignores."browser/*.py" = [ "S404", "S603", "S607", "T20" ]
 # Go POC helper scripts: CLIs that print and shell out to docker.
-lint.per-file-ignores."poc/**/*.py" = [ "S311", "S404", "S603", "S607", "T20" ]
+lint.per-file-ignores."poc/**/*.py" = [ "S108", "S311", "S404", "S603", "S607", "T20" ]
 lint.isort.known-first-party = [
   "daiv_sandbox",
 ]
