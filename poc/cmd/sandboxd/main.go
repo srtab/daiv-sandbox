@@ -62,6 +62,10 @@ func run() error {
 		return fmt.Errorf("agent binary: %w", err)
 	}
 	cfg.AgentBinary = bin
+	cfg.Clocksource, cfg.ClockWarning = node.CheckClock(cfg.Runtime)
+	if cfg.ClockWarning != "" {
+		log.Printf("node: %s", cfg.ClockWarning)
+	}
 	if cfg.AgentDelivery == node.DeliveryVolume {
 		sum := sha256.Sum256(bin)
 		if cfg.AgentVolume, err = d.EnsureAgent(ctx, hex.EncodeToString(sum[:])[:16], map[string][]byte{agentFileName: bin}); err != nil {

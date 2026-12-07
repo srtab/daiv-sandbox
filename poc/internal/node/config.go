@@ -28,6 +28,8 @@ type Config struct {
 	// Set by sandboxd after EnsureAgent, never read from the environment.
 	AgentVolume string
 	AgentBinary []byte
+
+	Clocksource, ClockWarning string
 }
 
 func LoadConfig() (Config, error) {

@@ -649,7 +649,9 @@ func TestExecEndpoints(t *testing.T) {
 }
 
 func TestNodeStatus(t *testing.T) {
-	a := newAPI(t, testConfig())
+	cfg := testConfig()
+	cfg.Clocksource, cfg.ClockWarning = "hpet", "bad clock"
+	a := newAPI(t, cfg)
 	id := a.createSession(api.StartSessionRequest{})
 	a.createSession(api.StartSessionRequest{})
 	status := func(sessions int) {
@@ -657,6 +659,9 @@ func TestNodeStatus(t *testing.T) {
 		st := decode[api.NodeStatus](t, a.expect(200, "GET", "/-/node/", nil, withKey("")))
 		if st.Node != "node-a" || st.Sessions != sessions || st.Goroutines <= 0 || st.RSSBytes <= 0 {
 			t.Fatalf("node status %+v, want %d sessions", st, sessions)
+		}
+		if st.Clocksource != "hpet" || st.ClockWarning != "bad clock" {
+			t.Fatalf("node status clock %+v", st)
 		}
 	}
 	status(2)
