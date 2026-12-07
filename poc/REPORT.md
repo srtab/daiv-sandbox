@@ -489,6 +489,7 @@ Each of these is covered by a test on this branch.
 - **A client that disconnects from `run` stops its command.** The node sends `exec.kill` when the HTTP client goes away. Today's run handler has no disconnect handling, so the command runs on until its own timeout.
 - **Commands outlive a node restart.** The agent owns each command, and `exec/{id}` returns its full output after a `sandboxd` crash (R2). Today a service restart loses the `docker exec` stream, and with it the result.
 - **Create-only writes without a race.** `fs/write` uses `O_EXCL`; today checks first and writes second.
+- **A symlink redirected by a later one is dropped.** Seeding checks each extracted symlink against the real filesystem after the archive is written, and drops any that resolves outside the destination. The lexical check, here and in today's `_sanitize_archive_stream`, accepts `a -> b/c/../x` when `b/c` is not yet a symlink, and then a later `b/c -> ..` makes `a` point one level above the root. Every write also checks that its parent directory resolves inside the destination.
 
 ## Findings that need a decision
 
@@ -502,7 +503,8 @@ Each of these is covered by a test on this branch.
 
 1. **Today's sidecar opens a tunnel for plain-http lowercase `connect`.** Through today's sidecar, `curl -X connect http://host/` got `200` and then a hung connection, so mitmproxy appears to treat it as `CONNECT host:80`. If a GET-only rule can be bypassed through that tunnel, it is a policy bypass on today's service. **Unverified:** the test upstream is not reachable from today's egress network, and attaching it would have changed the dev stack. Worth a direct test against today's service.
 2. **DAIV's `is_transient_sandbox_error` treats every `409` as transient.** That includes `update_egress`'s permanent "session has no egress proxy" `409`, which the client's own docstring documents. Nothing breaks today, because DAIV's `session.py` recreates the session on any `update_egress` failure instead of retrying, but the classification is wrong.
-3. **Today's service can gain the capability drop, `no-new-privileges` and a pids limit now.** They are `docker run` options and do not need the new architecture. Under runsc the pids limit needs the RLIMIT_NPROC treatment described above.
+3. **Today's archive sanitizer accepts a symlink that a later symlink redirects outside the root** (see the improvements above). Each extra level of symlinked directory lets the link climb one more level. The archive is extracted inside the sandbox, so this reaches only the sandbox's own filesystem, but the sanitizer is meant to prevent it.
+4. **Today's service can gain the capability drop, `no-new-privileges` and a pids limit now.** They are `docker run` options and do not need the new architecture. Under runsc the pids limit needs the RLIMIT_NPROC treatment described above.
 
 ## Known gaps in the POC code
 

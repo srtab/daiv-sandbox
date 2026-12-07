@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -170,6 +172,7 @@ type dirStamp struct {
 
 type extractor struct {
 	dest         string
+	root         string
 	now          time.Time
 	seenDirs     map[string]bool
 	seenSymlinks map[string]bool
@@ -222,13 +225,17 @@ func extractArchive(dest string, r io.Reader) (report skipReport, err error) {
 	if err := clearDir(dest); err != nil {
 		return report, err
 	}
+	root, err := filepath.EvalSymlinks(dest)
+	if err != nil {
+		return report, err
+	}
 	dr, closeDecoder, err := openDecompressed(r)
 	if err != nil {
 		return report, err
 	}
 	defer closeDecoder()
 	x := &extractor{
-		dest: dest, now: time.Now(), seenDirs: map[string]bool{}, seenSymlinks: map[string]bool{},
+		dest: dest, root: root, now: time.Now(), seenDirs: map[string]bool{}, seenSymlinks: map[string]bool{},
 	}
 	tr := tar.NewReader(dr)
 	for {
@@ -249,6 +256,9 @@ func extractArchive(dest string, r io.Reader) (report skipReport, err error) {
 		if name == "" {
 			continue
 		}
+		if !filepath.IsLocal(name) {
+			return report, invalid("Archive member escapes the destination: %q", h.Name)
+		}
 		ok, err := x.member(h, name, tr)
 		if err != nil {
 			return report, err
@@ -260,6 +270,9 @@ func extractArchive(dest string, r io.Reader) (report skipReport, err error) {
 				report.Names = append(report.Names, h.Name)
 			}
 		}
+	}
+	if err := x.dropEscapedSymlinks(&report); err != nil {
+		return report, err
 	}
 	x.stampDirs()
 	if _, err := io.Copy(io.Discard, r); err != nil {
@@ -302,6 +315,9 @@ func (x *extractor) member(h *tar.Header, name string, body io.Reader) (kept boo
 		if !symlinkTargetIsSafe(name, h.Linkname, x.seenSymlinks) {
 			return false, nil
 		}
+		if x.escapes(filepath.Dir(x.real(name)) + string(filepath.Separator) + h.Linkname) {
+			return false, nil
+		}
 		if err := x.ensureParents(name); err != nil {
 			return false, err
 		}
@@ -333,6 +349,42 @@ func (x *extractor) real(name string) string {
 	return filepath.Join(x.dest, filepath.FromSlash(name))
 }
 
+// escapes resolves p through existing symlinks. A path that does not resolve (a dangling link)
+// is left to the lexical checks.
+func (x *extractor) escapes(p string) bool {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(x.root, resolved)
+	return err != nil || !filepath.IsLocal(rel)
+}
+
+func (x *extractor) checkParent(name, p string) error {
+	if x.escapes(filepath.Dir(p)) {
+		return invalid("Archive member escapes the destination: %q", name)
+	}
+	return nil
+}
+
+// A symlink extracted later can redirect an earlier link's target outside the root.
+func (x *extractor) dropEscapedSymlinks(report *skipReport) error {
+	for _, name := range slices.Sorted(maps.Keys(x.seenSymlinks)) {
+		p := x.real(name)
+		if !x.escapes(p) {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			return err
+		}
+		report.Count++
+		if len(report.Names) < maxReportedSkips {
+			report.Names = append(report.Names, name)
+		}
+	}
+	return nil
+}
+
 func (x *extractor) ensureParents(name string) error {
 	parts := strings.Split(name, "/")
 	for i := 1; i < len(parts); i++ {
@@ -349,6 +401,9 @@ func (x *extractor) ensureParents(name string) error {
 
 func (x *extractor) makeDir(name string, mode os.FileMode, mtime time.Time) error {
 	p := x.real(name)
+	if err := x.checkParent(name, p); err != nil {
+		return err
+	}
 	fi, err := os.Lstat(p)
 	switch {
 	case err == nil && fi.IsDir():
@@ -379,6 +434,9 @@ func (x *extractor) clearLeaf(p string) error {
 
 func (x *extractor) writeFile(name string, mode os.FileMode, mtime time.Time, body io.Reader) error {
 	p := x.real(name)
+	if err := x.checkParent(name, p); err != nil {
+		return err
+	}
 	if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
 		if err := os.RemoveAll(p); err != nil {
 			return err
@@ -406,6 +464,9 @@ func (x *extractor) writeFile(name string, mode os.FileMode, mtime time.Time, bo
 
 func (x *extractor) writeSymlink(name, target string, mtime time.Time) error {
 	p := x.real(name)
+	if err := x.checkParent(name, p); err != nil {
+		return err
+	}
 	if err := x.clearLeaf(p); err != nil {
 		return err
 	}

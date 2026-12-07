@@ -396,6 +396,25 @@ func TestSeedNeverWritesOutsideDestination(t *testing.T) {
 	}
 }
 
+func TestSeedDropsSymlinkRedirectedOutsideByLaterSymlink(t *testing.T) {
+	root := t.TempDir()
+	dest := filepath.Join(root, "repo")
+	if err := os.WriteFile(filepath.Join(root, "secret"), []byte("s"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data := newTar(t).dir("b", 0).sym("a", "b/c/../secret", 0).sym("b/c", "..", 0).sym("ok", "b", 0).bytes()
+	skipped, err := extractArchive(dest, bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	absent(t, dest, "a")
+	lstat(t, dest, "b/c")
+	lstat(t, dest, "ok")
+	if skipped.Count != 1 || skipped.Total != 4 || len(skipped.Names) != 1 || skipped.Names[0] != "a" {
+		t.Errorf("skipped = %+v, want only a", skipped)
+	}
+}
+
 func TestSeedClearsDestination(t *testing.T) {
 	ws := &Workspace{Root: t.TempDir()}
 	dest := filepath.Join(ws.Root, "repo")
