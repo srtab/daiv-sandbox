@@ -89,6 +89,7 @@ func New(cfg Config) *Agent {
 }
 
 func (a *Agent) Run(ctx context.Context) error {
+	ReserveThreads(reservedThreads)
 	if err := os.MkdirAll(a.cfg.SocketDir, 0o700); err != nil {
 		return err
 	}

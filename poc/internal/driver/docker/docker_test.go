@@ -355,6 +355,30 @@ func TestProcessCapSaturationKeepsSandbox(t *testing.T) {
 	}
 }
 
+func TestAgentSurvivesForkBomb(t *testing.T) {
+	for round := range 4 {
+		s := newSpec()
+		s.Image = "python:3.14-slim-trixie" // bash retries a failed fork, so its bomb keeps the cap saturated
+		id := start(t, s)
+		sess := attach(t, id)
+		runAsAgent(t, sess, ":(){ :|:& };:")
+		var wg sync.WaitGroup
+		for range 32 {
+			wg.Go(func() {
+				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					_ = wire.Call(ctx, sess, wire.OpFsLs, api.FsLsRequest{Path: "/workspace"}, &api.FsLsResponse{})
+					cancel()
+				}
+			})
+		}
+		wg.Wait()
+		if st, err := testDriver.Inspect(testCtx(t), id); err != nil || !st.Running {
+			t.Fatalf("round %d: the agent died under a fork bomb: %+v, %v", round, st, err)
+		}
+	}
+}
+
 func TestAttachPing(t *testing.T) {
 	id := start(t, newSpec())
 	s := attach(t, id)
