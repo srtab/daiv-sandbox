@@ -32,6 +32,8 @@ type Config struct {
 	SocketDir     string
 	WorkspaceRoot string
 	EgressListen  string
+	Browser       bool
+	SocksListen   string
 	Prune         []string
 }
 
@@ -73,6 +75,13 @@ func New(cfg Config) *Agent {
 		egressSlots: make(chan struct{}, maxEgressConns),
 		ready:       make(chan struct{}),
 	}
+	if cfg.Browser {
+		a.ops = map[string]op{
+			wire.OpPing: {fn: pingOp},
+			wire.OpDial: {stream: dialOp},
+		}
+		return a
+	}
 	a.ops = map[string]op{
 		wire.OpPing:      {fn: pingOp},
 		wire.OpDial:      {stream: dialOp},
@@ -112,7 +121,11 @@ func (a *Agent) Run(ctx context.Context) error {
 	if err := os.Chmod(sock, 0o600); err != nil {
 		return err
 	}
-	eln, err := net.Listen("tcp", a.cfg.EgressListen)
+	proxyAddr := a.cfg.EgressListen
+	if a.cfg.Browser {
+		proxyAddr = a.cfg.SocksListen
+	}
+	eln, err := net.Listen("tcp", proxyAddr)
 	if err != nil {
 		return err
 	}
@@ -131,7 +144,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		eln.Close()
 		a.closeAttaches()
 	}()
-	go a.acceptEgress(ctx, eln)
+	if a.cfg.Browser {
+		go a.acceptSocks(ctx, eln)
+	} else {
+		go a.acceptEgress(ctx, eln)
+	}
 	return a.acceptAttaches(ctx, ln)
 }
 

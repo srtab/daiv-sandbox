@@ -14,7 +14,7 @@ import (
 
 const (
 	defaultSocketDir = "/run/daiv-agent"
-	usage            = "usage: daiv-agent init [--socket-dir DIR] [--workspace DIR] [--egress-listen ADDR]\n" +
+	usage            = "usage: daiv-agent init [--socket-dir DIR] [--workspace DIR] [--egress-listen ADDR] [--browser] [--socks-listen ADDR]\n" +
 		"       daiv-agent attach [--socket-dir DIR]\n"
 )
 
@@ -44,11 +44,13 @@ func runInit(args []string) error {
 	socketDir := fs.String("socket-dir", defaultSocketDir, "directory for the attach socket and seed marker")
 	workspace := fs.String("workspace", agent.LogicalRoot, "workspace root")
 	egress := fs.String("egress-listen", "127.0.0.1:3128", "address of the egress listener")
+	browser := fs.Bool("browser", false, "browser mode: serve ping and dial, and a SOCKS5 proxy instead of the egress listener")
+	socks := fs.String("socks-listen", "127.0.0.1:39223", "address of the SOCKS5 listener in browser mode")
 	_ = fs.Parse(args)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	return agent.New(agent.Config{SocketDir: *socketDir, WorkspaceRoot: *workspace, EgressListen: *egress}).Run(ctx)
+	return agent.New(agent.Config{SocketDir: *socketDir, WorkspaceRoot: *workspace, EgressListen: *egress, Browser: *browser, SocksListen: *socks}).Run(ctx)
 }
 
 func runAttach(args []string) error {
