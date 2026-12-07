@@ -90,6 +90,8 @@ lint.ignore = [ "N812", "S101" ]
 lint.per-file-ignores."browser/*.py" = [ "S404", "S603", "S607", "T20" ]
 # Go POC helper scripts: CLIs that print and shell out to docker.
 lint.per-file-ignores."poc/**/*.py" = [ "S108", "S311", "S404", "S603", "S607", "T20" ]
+# Scripts recorded as evidence of what ran, not maintained code.
+lint.per-file-ignores."poc/evidence/**" = [ "ALL" ]
 lint.isort.known-first-party = [
   "daiv_sandbox",
 ]

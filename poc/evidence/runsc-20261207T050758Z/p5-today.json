@@ -1,0 +1,75 @@
+{
+  "id": "p5",
+  "target": "today",
+  "url": "http://localhost:8888",
+  "summary": {
+    "idle_p50_bytes": {
+      "sandbox": 20143144,
+      "sidecar": 59926118,
+      "total": 80058776
+    },
+    "node_p50_bytes": {
+      "0": {
+        "container": 129079705,
+        "sandboxes": 0
+      },
+      "10": {
+        "container": 129813708,
+        "sandboxes": 137164223
+      },
+      "50": {
+        "container": 130128281,
+        "sandboxes": 688065060
+      }
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "finished_at": "2026-12-07T06:27:02+00:00",
+      "data": {
+        "idle": [
+          {
+            "sandbox": 20415774,
+            "sidecar": 59926118,
+            "total": 80341892
+          },
+          {
+            "sandbox": 20111687,
+            "sidecar": 59926118,
+            "total": 80037805
+          },
+          {
+            "sandbox": 19933429,
+            "sidecar": 59915632,
+            "total": 79849061
+          },
+          {
+            "sandbox": 20143144,
+            "sidecar": 59915632,
+            "total": 80058776
+          },
+          {
+            "sandbox": 20489175,
+            "sidecar": 59926118,
+            "total": 80415293
+          }
+        ],
+        "levels": {
+          "0": {
+            "container": 129079705,
+            "sandboxes": 0
+          },
+          "10": {
+            "container": 129813708,
+            "sandboxes": 137164223
+          },
+          "50": {
+            "container": 130128281,
+            "sandboxes": 688065060
+          }
+        }
+      }
+    }
+  ]
+}

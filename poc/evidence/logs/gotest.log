@@ -1,0 +1,19 @@
+make: Entering directory '<repo>/poc'
+docker run --rm --init -u 1000:1000 -e HOME=/tmp -e GOFLAGS=-buildvcs=false -v <repo>/poc:/src -w /src -v poc-go:/go golang:1.25-trixie go test ./...
+?   	github.com/srtab/daiv-sandbox/poc/cmd/daiv-agent	[no test files]
+?   	github.com/srtab/daiv-sandbox/poc/cmd/egress-dialer	[no test files]
+?   	github.com/srtab/daiv-sandbox/poc/cmd/router	[no test files]
+?   	github.com/srtab/daiv-sandbox/poc/cmd/sandboxd	[no test files]
+ok  	github.com/srtab/daiv-sandbox/poc/internal/agent	3.349s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/api	0.007s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/dialer	0.113s
+?   	github.com/srtab/daiv-sandbox/poc/internal/driver	[no test files]
+ok  	github.com/srtab/daiv-sandbox/poc/internal/driver/docker	0.309s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/egress	0.969s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/node	8.924s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/policy	0.005s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/router	0.186s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/sessionid	0.002s
+ok  	github.com/srtab/daiv-sandbox/poc/internal/wire	0.365s
+ok  	github.com/srtab/daiv-sandbox/poc/testinfra/echo-upstream	0.482s
+make: Leaving directory '<repo>/poc'

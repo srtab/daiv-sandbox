@@ -1,0 +1,196 @@
+{
+  "ops": {
+    "egress_blob": {
+      "count": 216,
+      "errors": 0,
+      "p50_ms": 3217.0,
+      "p95_ms": 5358.6
+    },
+    "egress_echo": {
+      "count": 4671,
+      "errors": 0,
+      "p50_ms": 136.0,
+      "p95_ms": 198.7
+    },
+    "egress_update": {
+      "count": 1165,
+      "errors": 0,
+      "p50_ms": 143.2,
+      "p95_ms": 205.8
+    },
+    "exec": {
+      "count": 2223,
+      "errors": 0,
+      "p50_ms": 246.6,
+      "p95_ms": 449.5
+    },
+    "fs_edit": {
+      "count": 2303,
+      "errors": 0,
+      "p50_ms": 24.0,
+      "p95_ms": 39.6
+    },
+    "fs_glob": {
+      "count": 2284,
+      "errors": 0,
+      "p50_ms": 7.4,
+      "p95_ms": 14.4
+    },
+    "fs_grep": {
+      "count": 2338,
+      "errors": 0,
+      "p50_ms": 8.1,
+      "p95_ms": 16.0
+    },
+    "fs_ls": {
+      "count": 3526,
+      "errors": 0,
+      "p50_ms": 5.6,
+      "p95_ms": 10.9
+    },
+    "fs_write_read": {
+      "count": 4623,
+      "errors": 0,
+      "p50_ms": 21.2,
+      "p95_ms": 35.9
+    },
+    "run_echo": {
+      "count": 4594,
+      "errors": 0,
+      "p50_ms": 32.9,
+      "p95_ms": 54.7
+    },
+    "run_output_1m": {
+      "count": 1123,
+      "errors": 0,
+      "p50_ms": 112.7,
+      "p95_ms": 176.7
+    },
+    "run_timeout": {
+      "count": 1135,
+      "errors": 0,
+      "p50_ms": 1012.0,
+      "p95_ms": 1893.9
+    },
+    "stop_warm": {
+      "count": 597,
+      "errors": 0,
+      "p50_ms": 342.9,
+      "p95_ms": 431.0
+    }
+  },
+  "nodes": {
+    "node-a": {
+      "cold": {
+        "goroutines": 14,
+        "rss_bytes": 87150592,
+        "sessions": 0
+      },
+      "baseline": {
+        "goroutines": 13,
+        "rss_bytes": 31338496,
+        "sessions": 0
+      },
+      "peak": {
+        "goroutines": 56,
+        "rss_bytes": 39739392
+      },
+      "after": {
+        "goroutines": 13,
+        "rss_bytes": 30662656,
+        "sessions": 0
+      }
+    },
+    "node-b": {
+      "cold": {
+        "goroutines": 12,
+        "rss_bytes": 18882560,
+        "sessions": 0
+      },
+      "baseline": {
+        "goroutines": 12,
+        "rss_bytes": 28749824,
+        "sessions": 0
+      },
+      "peak": {
+        "goroutines": 58,
+        "rss_bytes": 39874560
+      },
+      "after": {
+        "goroutines": 12,
+        "rss_bytes": 31793152,
+        "sessions": 0
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "node-a goroutines",
+      "ok": true,
+      "detail": "13 -> 13 (bar +10%)"
+    },
+    {
+      "name": "node-a RSS",
+      "ok": true,
+      "detail": "29 -> 29 MiB (bar +20%)"
+    },
+    {
+      "name": "node-a sessions",
+      "ok": true,
+      "detail": "0 -> 0"
+    },
+    {
+      "name": "node-b goroutines",
+      "ok": true,
+      "detail": "12 -> 12 (bar +10%)"
+    },
+    {
+      "name": "node-b RSS",
+      "ok": true,
+      "detail": "27 -> 30 MiB (bar +20%)"
+    },
+    {
+      "name": "node-b sessions",
+      "ok": true,
+      "detail": "0 -> 0"
+    },
+    {
+      "name": "docker containers",
+      "ok": true,
+      "detail": "0 -> 0"
+    },
+    {
+      "name": "docker volumes",
+      "ok": true,
+      "detail": "1 -> 1"
+    },
+    {
+      "name": "docker networks",
+      "ok": true,
+      "detail": "0 -> 0"
+    },
+    {
+      "name": "force delete",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "reported": [
+    {
+      "name": "node-a goroutines since cold start",
+      "detail": "14 -> 13 (-7%)"
+    },
+    {
+      "name": "node-a RSS since cold start",
+      "detail": "83 -> 29 MiB (-65%)"
+    },
+    {
+      "name": "node-b goroutines since cold start",
+      "detail": "12 -> 12 (+0%)"
+    },
+    {
+      "name": "node-b RSS since cold start",
+      "detail": "18 -> 30 MiB (+68%)"
+    }
+  ]
+}

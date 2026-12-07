@@ -1,0 +1,3 @@
+size=1024 read: agent marshal 0.00 ms, node envelope unmarshal 0.03 ms, node result unmarshal 0.02 ms, node re-encode 0.01 ms | write: decodeBody (map+struct) 0.05 ms, struct only 0.02 ms
+size=65536 read: agent marshal 0.32 ms, node envelope unmarshal 1.32 ms, node result unmarshal 0.98 ms, node re-encode 0.31 ms | write: decodeBody (map+struct) 2.51 ms, struct only 0.95 ms
+size=512000 read: agent marshal 1.13 ms, node envelope unmarshal 10.44 ms, node result unmarshal 8.13 ms, node re-encode 2.69 ms | write: decodeBody (map+struct) 21.42 ms, struct only 12.01 ms

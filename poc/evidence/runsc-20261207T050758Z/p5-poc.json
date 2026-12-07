@@ -1,0 +1,81 @@
+{
+  "id": "p5",
+  "target": "poc",
+  "url": "http://localhost:9101",
+  "summary": {
+    "idle_p50_bytes": {
+      "sandbox": 25868369,
+      "total": 25868369,
+      "agent_rss": 23334912
+    },
+    "node_p50_bytes": {
+      "0": {
+        "container": 21915238,
+        "rss_bytes": 28667904,
+        "sandboxes": 0
+      },
+      "10": {
+        "container": 21527265,
+        "rss_bytes": 28241920,
+        "sandboxes": 193200122
+      },
+      "50": {
+        "container": 27650949,
+        "rss_bytes": 33955840,
+        "sandboxes": 956448090
+      }
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "finished_at": "2026-12-07T06:29:06+00:00",
+      "data": {
+        "idle": [
+          {
+            "sandbox": 26497515,
+            "total": 26497515,
+            "agent_rss": 21843968
+          },
+          {
+            "sandbox": 25973227,
+            "total": 25973227,
+            "agent_rss": 24301568
+          },
+          {
+            "sandbox": 25113395,
+            "total": 25113395,
+            "agent_rss": 23334912
+          },
+          {
+            "sandbox": 25868369,
+            "total": 25868369,
+            "agent_rss": 24387584
+          },
+          {
+            "sandbox": 24977080,
+            "total": 24977080,
+            "agent_rss": 22691840
+          }
+        ],
+        "levels": {
+          "0": {
+            "container": 21915238,
+            "rss_bytes": 28667904,
+            "sandboxes": 0
+          },
+          "10": {
+            "container": 21527265,
+            "rss_bytes": 28241920,
+            "sandboxes": 193200122
+          },
+          "50": {
+            "container": 27650949,
+            "rss_bytes": 33955840,
+            "sandboxes": 956448090
+          }
+        }
+      }
+    }
+  ]
+}

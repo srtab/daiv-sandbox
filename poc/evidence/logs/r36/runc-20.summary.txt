@@ -1,0 +1,60 @@
+   {'round': 1, 'burst_start_utc': '09:53:23'}
+round 1 s 0 {'200': 1000} own 1000 other 0 wall 2.42 peak 979 fail 0
+round 1 s 1 {'200': 1000} own 1000 other 0 wall 2.42 peak 990 fail 0
+   {'round': 2, 'burst_start_utc': '09:53:29'}
+round 2 s 0 {'200': 1000} own 1000 other 0 wall 2.19 peak 962 fail 0
+round 2 s 1 {'200': 1000} own 1000 other 0 wall 2.18 peak 989 fail 0
+   {'round': 3, 'burst_start_utc': '09:53:34'}
+round 3 s 0 {'200': 1000} own 1000 other 0 wall 2.24 peak 987 fail 0
+round 3 s 1 {'200': 1000} own 1000 other 0 wall 2.28 peak 951 fail 0
+   {'round': 4, 'burst_start_utc': '09:53:39'}
+round 4 s 0 {'200': 1000} own 1000 other 0 wall 2.29 peak 971 fail 0
+round 4 s 1 {'200': 1000} own 1000 other 0 wall 2.29 peak 991 fail 0
+   {'round': 5, 'burst_start_utc': '09:53:44'}
+round 5 s 0 {'200': 1000} own 1000 other 0 wall 2.28 peak 985 fail 0
+round 5 s 1 {'200': 1000} own 1000 other 0 wall 2.29 peak 942 fail 0
+   {'round': 6, 'burst_start_utc': '09:53:50'}
+round 6 s 0 {'200': 1000} own 1000 other 0 wall 2.24 peak 991 fail 0
+round 6 s 1 {'200': 1000} own 1000 other 0 wall 2.23 peak 963 fail 0
+   {'round': 7, 'burst_start_utc': '09:53:55'}
+round 7 s 0 {'200': 1000} own 1000 other 0 wall 2.33 peak 926 fail 0
+round 7 s 1 {'200': 1000} own 1000 other 0 wall 2.32 peak 859 fail 0
+   {'round': 8, 'burst_start_utc': '09:54:00'}
+round 8 s 0 {'200': 1000} own 1000 other 0 wall 2.71 peak 964 fail 0
+round 8 s 1 {'200': 1000} own 1000 other 0 wall 2.72 peak 977 fail 0
+   {'round': 9, 'burst_start_utc': '09:54:06'}
+round 9 s 0 {'200': 1000} own 1000 other 0 wall 2.83 peak 967 fail 0
+round 9 s 1 {'200': 1000} own 1000 other 0 wall 2.83 peak 973 fail 0
+   {'round': 10, 'burst_start_utc': '09:54:12'}
+round 10 s 0 {'200': 1000} own 1000 other 0 wall 2.95 peak 972 fail 0
+round 10 s 1 {'200': 1000} own 1000 other 0 wall 2.94 peak 967 fail 0
+   {'round': 11, 'burst_start_utc': '09:54:18'}
+round 11 s 0 {'200': 1000} own 1000 other 0 wall 3.0 peak 967 fail 0
+round 11 s 1 {'200': 1000} own 1000 other 0 wall 3.02 peak 981 fail 0
+   {'round': 12, 'burst_start_utc': '09:54:24'}
+round 12 s 0 {'200': 1000} own 1000 other 0 wall 2.96 peak 977 fail 0
+round 12 s 1 {'200': 1000} own 1000 other 0 wall 2.96 peak 954 fail 0
+   {'round': 13, 'burst_start_utc': '09:54:30'}
+round 13 s 0 {'200': 1000} own 1000 other 0 wall 2.35 peak 993 fail 0
+round 13 s 1 {'200': 1000} own 1000 other 0 wall 2.33 peak 946 fail 0
+   {'round': 14, 'burst_start_utc': '09:54:35'}
+round 14 s 0 {'200': 1000} own 1000 other 0 wall 2.38 peak 925 fail 0
+round 14 s 1 {'200': 1000} own 1000 other 0 wall 2.36 peak 932 fail 0
+   {'round': 15, 'burst_start_utc': '09:54:41'}
+round 15 s 0 {'200': 1000} own 1000 other 0 wall 2.23 peak 943 fail 0
+round 15 s 1 {'200': 1000} own 1000 other 0 wall 2.22 peak 961 fail 0
+   {'round': 16, 'burst_start_utc': '09:54:46'}
+round 16 s 0 {'200': 1000} own 1000 other 0 wall 2.35 peak 983 fail 0
+round 16 s 1 {'200': 1000} own 1000 other 0 wall 2.36 peak 967 fail 0
+   {'round': 17, 'burst_start_utc': '09:54:51'}
+round 17 s 0 {'200': 1000} own 1000 other 0 wall 2.37 peak 948 fail 0
+round 17 s 1 {'200': 1000} own 1000 other 0 wall 2.37 peak 939 fail 0
+   {'round': 18, 'burst_start_utc': '09:54:57'}
+round 18 s 0 {'200': 1000} own 1000 other 0 wall 2.41 peak 698 fail 0
+round 18 s 1 {'200': 1000} own 1000 other 0 wall 2.42 peak 943 fail 0
+   {'round': 19, 'burst_start_utc': '09:55:02'}
+round 19 s 0 {'200': 1000} own 1000 other 0 wall 2.79 peak 984 fail 0
+round 19 s 1 {'200': 1000} own 1000 other 0 wall 2.79 peak 947 fail 0
+   {'round': 20, 'burst_start_utc': '09:55:08'}
+round 20 s 0 {'200': 1000} own 1000 other 0 wall 2.57 peak 975 fail 0
+round 20 s 1 {'200': 1000} own 1000 other 0 wall 2.56 peak 972 fail 0
