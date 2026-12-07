@@ -1,8 +1,6 @@
 # Two routers and two nodes on the host Docker daemon. make -C poc ca images up; make -C poc down.
 name: poc
 
-x-secrets: &secrets ./.secrets:/run/secrets/poc:ro
-
 x-node-env: &node-env
   POC_RUNTIME: ${POC_RUNTIME:-runsc}
   POC_AGENT_DELIVERY: ${POC_AGENT_DELIVERY:-volume}
@@ -15,6 +13,11 @@ x-node-env: &node-env
 
 x-node: &node
   image: poc-sandboxd
+  secrets:
+    - { source: node-api-key, target: /run/secrets/poc/node-api-key }
+    - { source: egress-ca.crt, target: /run/secrets/poc/egress-ca.crt }
+    - { source: egress-ca.key, target: /run/secrets/poc/egress-ca.key }
+    - { source: upstream-ca.crt, target: /run/secrets/poc/upstream-ca.crt }
   command:
     - sh
     - -c
@@ -42,7 +45,9 @@ x-router: &router
   environment:
     POC_ROUTER_NODES: node-a=http://node-a:8000,node-b=http://node-b:8000
   group_add: ["${POC_SECRETS_GID:-1000}"]
-  volumes: [*secrets]
+  secrets:
+    - { source: api-key, target: /run/secrets/poc/api-key }
+    - { source: node-api-key, target: /run/secrets/poc/node-api-key }
   networks: [poc-internal]
   healthcheck:
     test:
@@ -81,7 +86,6 @@ services:
       - dialer-a:/run/poc-dialer
       - state-a:/var/lib/poc
       - docker-fault:/run/poc-docker
-      - *secrets
     depends_on: [dialer-a]
 
   node-b:
@@ -94,7 +98,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - dialer-b:/run/poc-dialer
       - state-b:/var/lib/poc
-      - *secrets
     depends_on: [dialer-b]
 
   dialer-a:
@@ -146,7 +149,9 @@ services:
   poc-upstream:
     image: poc-upstream
     init: true
-    volumes: [*secrets]
+    secrets:
+      - { source: upstream.crt, target: /run/secrets/poc/upstream.crt }
+      - { source: upstream.key, target: /run/secrets/poc/upstream.key }
     networks:
       poc-egress:
         aliases: [upstream.poc.test]
@@ -156,6 +161,15 @@ networks:
     name: poc-internal
   poc-egress:
     name: poc-egress
+
+secrets:
+  api-key: { file: ./.secrets/api-key }
+  node-api-key: { file: ./.secrets/node-api-key }
+  egress-ca.crt: { file: ./.secrets/egress-ca.crt }
+  egress-ca.key: { file: ./.secrets/egress-ca.key }
+  upstream-ca.crt: { file: ./.secrets/upstream-ca.crt }
+  upstream.crt: { file: ./.secrets/upstream.crt }
+  upstream.key: { file: ./.secrets/upstream.key }
 
 volumes:
   dialer-a:
