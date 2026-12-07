@@ -1,8 +1,9 @@
 """P3: session start, create then the first fs/ls, without network and with an egress block.
 
-create_ms times POST /session/; ready_ms runs from that POST until the first fs/ls answers. Sessions are
-force-deleted untimed and the variants alternate. Seed timings come from P1's seed suite: the round copies this
-target's seed cells from p1.json when the results dir holds one. Appends a round to p3-<target>.json.
+create_ms times POST /session/; ready_ms runs from that POST until the first fs/ls answers. Ledgering today's
+egress token and the force-delete happen after the timers stop, and the variants alternate. Seed timings come
+from P1's seed suite: the round copies this target's seed cells from p1.json when the results dir holds one.
+Appends a round to p3-<target>.json.
 """
 
 import time
@@ -17,10 +18,11 @@ VARIANTS = ("plain", "egress")
 def start(client: Client, variant: str) -> tuple[float, float]:
     egress = local_egress(f"Bearer P3-{uuid.uuid4()}") if variant == "egress" else None
     started = time.perf_counter()
-    sid = client.create(DEFAULT_IMAGE, egress)
+    sid = client.create(DEFAULT_IMAGE, egress, defer_token=True)
     created = time.perf_counter()
     client.fs(sid, "ls", path="/workspace")
     ready = time.perf_counter()
+    client.track_egress(sid)
     client.delete(sid)
     return (created - started) * 1e3, (ready - started) * 1e3
 

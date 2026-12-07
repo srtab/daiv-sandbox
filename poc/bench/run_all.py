@@ -137,7 +137,8 @@ def main() -> int:
         }
         clean = not any(d["new"] or d["gone"] for d in diff.values())
         tidy = bool(cleanup) and cleanup["container_removed"]
-        tidy = tidy and not (cleanup["untracked_sandboxes"] or cleanup["leftovers_removed"] or cleanup["delete_status"])
+        findings = ("untracked_sandboxes", "leftovers_removed", "delete_status", "invalid_ledger_entries")
+        tidy = tidy and not any(cleanup[k] for k in findings)
         summary["ok"] = bool(ds.get("ok")) and clean and tidy and not errors and not summary["failed_steps"]
         write_json(out / "summary.json", summary)
         print(f"summary: {out / 'summary.json'} ok={summary['ok']}", flush=True)

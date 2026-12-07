@@ -16,9 +16,12 @@ from common import (
     BENCH_IMAGE,
     DEFAULT_IMAGE,
     NODE_A_CONTAINER,
+    BenchError,
     Client,
+    container_id,
     container_memory,
     docker,
+    egress_token_of,
     local_egress,
 )
 from stats import percentile
@@ -27,11 +30,13 @@ SIDECAR_FILTERS = ("label=daiv.sandbox.type=egress_proxy", "label=daiv.sandbox.e
 
 
 def container_of(sid: str) -> str:
-    return sid.rpartition(".")[2]
+    return container_id(sid.rpartition(".")[2])
 
 
 def sidecar_of(sid: str) -> str:
-    token = docker("inspect", "--format", '{{index .Config.Labels "daiv.sandbox.egress"}}', sid).strip()
+    token = egress_token_of(sid)
+    if token is None:
+        raise BenchError(f"{sid}: no egress token on its sandbox")
     filters = [a for f in SIDECAR_FILTERS for a in ("--filter", f.format(token=token))]
     [sidecar] = docker("ps", "-q", "--no-trunc", *filters).split()
     return sidecar

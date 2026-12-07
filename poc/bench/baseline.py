@@ -4,7 +4,8 @@ python poc/bench/baseline.py build | start --runtime runsc|runc --results-dir DI
 
 The reaper is off, so the dev stack's own sessions are never reaped. stop force-deletes, through the API, only
 the sessions in <results>/sessions.jsonl, checks that their sandboxes and egress triads are gone, removes any
-that are not by exact id, and only reports sandboxes it did not create.
+that are not by exact id, and only reports sandboxes it did not create. A ledger line whose id is not a full
+container id or whose token is malformed reaches neither docker nor the API: it is reported instead.
 """
 
 import argparse
@@ -20,7 +21,10 @@ from common import (
     SECRETS,
     TODAY_URL,
     BenchError,
+    container_id,
     docker,
+    egress_token,
+    egress_token_of,
     now,
     read_json,
     results_dir,
@@ -91,11 +95,25 @@ def start(runtime: str, results: Path) -> dict:
     return report
 
 
-def _ledger(results: Path) -> list[dict]:
+def _ledger(results: Path) -> tuple[dict[str, str | None], list[dict]]:
+    """Today's ledgered sessions as {container id: egress token}, and the lines with a malformed id or token."""
     path = results / "sessions.jsonl"
-    if not path.exists():
-        return []
-    return [e for e in map(json.loads, path.read_text().splitlines()) if e["target"] == "today"]
+    sessions: dict[str, str | None] = {}
+    invalid = []
+    for entry in map(json.loads, path.read_text().splitlines() if path.exists() else []):
+        if entry.get("target") != "today":
+            continue
+        sid, token = entry.get("session_id"), entry.get("egress_token")
+        try:
+            container_id(sid)
+        except BenchError:
+            invalid.append(entry)
+            continue
+        if token is not None and egress_token(token) is None:
+            invalid.append(entry)
+            token = None
+        sessions[sid] = token or sessions.get(sid)
+    return sessions, invalid
 
 
 def _exists(kind: str, *filters: str) -> list[str]:
@@ -107,34 +125,36 @@ def _exists(kind: str, *filters: str) -> list[str]:
 
 def stop(results: Path) -> dict:
     report = _report(results)
-    entries = _ledger(results)
-    tracked = {e["session_id"] for e in entries}
+    sessions, invalid = _ledger(results)
     report["untracked_sandboxes"] = []
     if _ours():
         created_since = _exists("container", f"since={BASELINE_CONTAINER}", "label=daiv.sandbox.type")
-        report["untracked_sandboxes"] = sorted(set(created_since) - tracked)
+        report["untracked_sandboxes"] = sorted(set(created_since) - set(sessions))
+    for sid, token in sessions.items():
+        sessions[sid] = token or egress_token_of(sid)
     deletes = {}
     with httpx.Client(base_url=TODAY_URL, headers={"X-API-Key": secret("api-key")}, timeout=300) as client:
-        for sid in sorted(tracked):
+        for sid in sorted(sessions):
             try:
-                deletes[sid] = client.delete(f"/session/{sid}/", params={"force": "true"}).status_code
+                deletes[sid] = client.delete(f"/session/{container_id(sid)}/", params={"force": "true"}).status_code
             except httpx.HTTPError as exc:
                 deletes[sid] = f"{type(exc).__name__}: {exc}"
     leftovers = []
-    for entry in entries:
-        leftovers += [("container", c) for c in _exists("container", f"id={entry['session_id']}")]
-        if entry["egress_token"]:
-            token = f"label={EGRESS_LABEL}={entry['egress_token']}"
-            leftovers += [("container", c) for c in _exists("container", token)]
-            leftovers += [("network", n) for n in _exists("network", token)]
+    for sid, token in sessions.items():
+        leftovers += [("container", c) for c in _exists("container", f"id={container_id(sid)}")]
+        if egress_token(token):
+            label = f"label={EGRESS_LABEL}={token}"
+            leftovers += [("container", c) for c in _exists("container", label)]
+            leftovers += [("network", n) for n in _exists("network", label)]
     for kind, rid in leftovers:
         if kind == "container":
-            docker("rm", "-f", "-v", rid, check=False)
+            docker("rm", "-f", "-v", container_id(rid), check=False)
         else:
             docker("network", "rm", rid, check=False)
     report.update({
         "stopped_at": now(),
-        "tracked_sessions": len(tracked),
+        "tracked_sessions": len(sessions),
+        "invalid_ledger_entries": invalid,
         "delete_status": {sid: code for sid, code in deletes.items() if code != 204},
         "leftovers_removed": [f"{kind} {rid}" for kind, rid in leftovers],
     })

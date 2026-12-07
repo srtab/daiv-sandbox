@@ -1,7 +1,8 @@
 """Shared plumbing for the P1-P8 benchmarks: targets, results files, environment capture and a tracked client.
 
 Every session a Client creates is appended to <results>/sessions.jsonl before anything else happens to it, so
-baseline.stop can force-delete exactly the sessions the benchmarks made on today's service.
+baseline.stop can force-delete exactly the sessions the benchmarks made on today's service. A today egress
+session's token follows in a second line, read from its sandbox's labels, and always before the session is deleted.
 """
 
 import argparse
@@ -44,6 +45,8 @@ UPSTREAM = "upstream.poc.test"
 TARGETS = ("today", "poc")
 TIMEOUT = 900.0
 EGRESS_LABEL = "daiv.sandbox.egress"
+CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
+EGRESS_TOKEN = re.compile(r"[0-9a-f]{12}")
 
 
 class BenchError(Exception):
@@ -119,6 +122,25 @@ def run(*cmd: str, check: bool = True) -> str:
 
 def docker(*args: str, check: bool = True) -> str:
     return run("docker", *args, check=check)
+
+
+def container_id(value: object) -> str:
+    """value if it is a full container id; anything else raises, so no docker filter or rm is handed a pattern."""
+    if not isinstance(value, str) or not CONTAINER_ID.fullmatch(value):
+        raise BenchError(f"not a full container id: {value!r}")
+    return value
+
+
+def egress_token(value: object) -> str | None:
+    """value if it is an egress token as today's service mints them, else None."""
+    return value if isinstance(value, str) and EGRESS_TOKEN.fullmatch(value) else None
+
+
+def egress_token_of(sid: str) -> str | None:
+    """The egress token on a today sandbox's labels, looked up by exact container id."""
+    inspect = ("inspect", "--type", "container", "--format", "{{json .Config.Labels}}", container_id(sid))
+    labels = json.loads(docker(*inspect, check=False).strip() or "null") or {}
+    return egress_token(labels.get(EGRESS_LABEL))
 
 
 def make_poc(target: str, env: dict | None = None) -> None:
@@ -251,6 +273,7 @@ class Client:
         self.ledger = results / "sessions.jsonl"
         self.http = httpx.Client(base_url=self.url, headers={"X-API-Key": target_key(target)}, timeout=TIMEOUT)
         self.sessions: list[str] = []
+        self.untokened: set[str] = set()
         self.lock = threading.Lock()
 
     def __enter__(self) -> Client:
@@ -271,21 +294,34 @@ class Client:
             raise BenchError(f"{method} {path}: {resp.status_code} {resp.text[:500]}")
         return resp
 
-    def create(self, image: str = DEFAULT_IMAGE, egress: dict | None = None) -> str:
+    def create(self, image: str = DEFAULT_IMAGE, egress: dict | None = None, *, defer_token: bool = False) -> str:
+        """POSTs a session and ledgers it; defer_token leaves a today egress token to track_egress, out of a timing."""
         body: dict = {"base_image": image}
         if egress is not None:
             body["egress"] = egress
         sid = self.call("POST", "/session/", json=body).json()["session_id"]
+        if self.target == "today":
+            container_id(sid)
         self.sessions.append(sid)
-        entry = {"target": self.target, "url": self.url, "session_id": sid, "egress_token": None}
+        self._ledger(sid, None)
         if self.target == "today" and egress is not None:
-            labels = docker("inspect", "--format", "{{json .Config.Labels}}", sid, check=False).strip()
-            entry["egress_token"] = json.loads(labels or "{}").get(EGRESS_LABEL)
-        with self.lock, self.ledger.open("a") as ledger:
-            ledger.write(json.dumps(entry) + "\n")
+            self.untokened.add(sid)
+            if not defer_token:
+                self.track_egress(sid)
         return sid
 
+    def track_egress(self, sid: str) -> None:
+        if sid in self.untokened:
+            self._ledger(sid, egress_token_of(sid))
+            self.untokened.discard(sid)
+
+    def _ledger(self, sid: str, token: str | None) -> None:
+        entry = {"target": self.target, "url": self.url, "session_id": sid, "egress_token": token}
+        with self.lock, self.ledger.open("a") as ledger:
+            ledger.write(json.dumps(entry) + "\n")
+
     def delete(self, sid: str) -> None:
+        self.track_egress(sid)
         self.call("DELETE", f"/session/{sid}/", expected=204, params={"force": "true"})
         self.sessions.remove(sid)
 
