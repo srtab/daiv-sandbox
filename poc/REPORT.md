@@ -72,7 +72,7 @@ Watch items, all under runsc: seeding django is 1.27x slower than today, and P6 
 | Topology        | 2 routers, 2 nodes (node-a, node-b) each with its egress dialer, a local HTTPS upstream (`upstream.poc.test`), all on one daemon                                                                                                                                                  |
 | Harness         | Python 3.14.7; `python -m benchmarks` unchanged for P1 and P7                                                                                                                                                                                                                     |
 
-The DAIV dev stack shares the daemon. `run_all.py` stopped it for each benchmark run and restarted the same six containers afterwards, as approved for these runs. Their container ids were unchanged, and they were running before and after both runs (healthy where they have a healthcheck). The e2e and contract runs left it running.
+The DAIV dev stack shares the daemon. `run_all.py` stopped it for each benchmark run and restarted the same six containers afterwards, as approved for these runs; that now takes `--stop-devstack`, and without it `run_all.py` refuses to start while any of them is running. Their container ids were unchanged, and they were running before and after both runs (healthy where they have a healthcheck). The e2e and contract runs left it running.
 
 ## Security
 
@@ -248,7 +248,7 @@ node-a's "cold" value is not a fresh process. The soak runs right after the huge
 
 ## DAIV unchanged
 
-`make -C poc contract` (`poc/evidence/logs/contract.log`) drives DAIV's own `DAIVSandboxClient` (DAIV checkout at `383b138d1`, used unchanged: `git status` was identical before and after) through router-1 on runsc. Result: **22 passed in 68 s.**
+`make -C poc contract DAIV_DIR=<a DAIV checkout>` (`poc/evidence/logs/contract.log`) drives DAIV's own `DAIVSandboxClient` (DAIV checkout at `383b138d1`, used unchanged: `git status` was identical before and after) through router-1 on runsc. Result: **22 passed in 68 s.**
 
 It covers:
 
@@ -539,8 +539,8 @@ None of these failed a check, but each needs work before production. They were f
 From the repository root, with Docker, gVisor registered as `runsc`, and `uv`:
 
 ```bash
-uv run python poc/bench/run_all.py --runtime runsc --p1-images python:3.14-slim-trixie alpine:latest
-uv run python poc/bench/run_all.py --runtime runc --p1-images python:3.14-slim-trixie alpine:latest --no-build
+uv run python poc/bench/run_all.py --runtime runsc --stop-devstack --p1-images python:3.14-slim-trixie alpine:latest
+uv run python poc/bench/run_all.py --runtime runc --stop-devstack --p1-images python:3.14-slim-trixie alpine:latest --no-build
 make -C poc images up                 # runsc by default; POC_RUNTIME=runc for runc
 POC_SOAK=1 make -C poc e2e
 make -C poc contract DAIV_DIR=<a DAIV checkout>
@@ -551,7 +551,7 @@ make -C poc fuzz FUZZ=FuzzBodyReader FUZZTIME=3m
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/poc/evidence/logs/jsonbench:/src" -w /src golang:1.25-trixie go run .
 ```
 
-`run_all.py` brings the POC stack and today's service up and down itself, and writes `poc/bench/results/<UTC timestamp>/` (gitignored) with one JSON file per step plus `summary.json`.
+`run_all.py` brings the POC stack and today's service up and down itself, stops the DAIV dev stack only with `--stop-devstack` (and refuses to run while it is up otherwise), and writes `poc/bench/results/<UTC timestamp>/` (gitignored) with one JSON file per step plus `summary.json`.
 
 ### Evidence
 

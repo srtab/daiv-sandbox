@@ -7,14 +7,14 @@ against the POC routers. It runs under DAIV's interpreter and pytest config, not
 
 ```bash
 make -C poc images up   # the stack; runsc is the default runtime
-make -C poc contract    # K=<expr> selects tests, as pytest -k
+make -C poc contract DAIV_DIR=<a DAIV checkout>   # K=<expr> selects tests, as pytest -k
 make -C poc down
 ```
 
 Variables:
 
-- `DAIV_DIR` — the DAIV checkout (default `/home/sfr/work/personal/daiv`). Its `.venv` must already be synced; the
-  target never syncs it.
+- `DAIV_DIR` — the DAIV checkout, required: the target stops with an error without it. Its `.venv` must already be
+  synced; the target never syncs it.
 - `POC_URL` — the router (default `http://localhost:9001`).
 
 The target leaves the DAIV checkout as it found it: `uv run --no-sync`, `PYTHONDONTWRITEBYTECODE=1`,

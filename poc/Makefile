@@ -19,7 +19,6 @@ COMPOSE = DOCKER_GID=$(shell stat -c %g $(DOCKER_SOCK)) POC_SECRETS_GID=$(shell 
 CTX = testinfra/context
 DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 K ?=
-DAIV_DIR ?= /home/sfr/work/personal/daiv
 export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST
 
 .PHONY: build test lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
@@ -78,6 +77,7 @@ e2e:
 
 # Runs in the user's DAIV checkout, which must stay unchanged: no venv sync, bytecode, pytest cache or coverage file.
 contract:
+	@test -n "$(DAIV_DIR)" || { echo "DAIV_DIR is required: make -C poc contract DAIV_DIR=<a DAIV checkout>" >&2; exit 2; }
 	cd $(DAIV_DIR) && POC_URL=$(or $(POC_URL),http://localhost:9001) PYTHONDONTWRITEBYTECODE=1 \
 		uv run --no-sync pytest -c pyproject.toml --rootdir . $(CURDIR)/tests/contract -p no:cacheprovider --no-cov -v -k "$(K)"
 

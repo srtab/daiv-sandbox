@@ -1,12 +1,15 @@
-"""Runs P1-P8 on one runtime with the DAIV dev stack stopped, then tears everything down and restarts it.
+"""Runs P1-P8 on one runtime with the DAIV dev stack down, then tears everything down.
 
-python poc/bench/run_all.py --runtime runsc|runc [--quick] [--only P1 P4 ...] [--no-build] [--p1-images IMAGE ...]
+python poc/bench/run_all.py --runtime runsc|runc [--stop-devstack] [--quick] [--only P1 P4 ...] [--no-build]
+    [--p1-images IMAGE ...]
 
-Builds both stacks' images, snapshots Docker's containers, volumes and networks, stops the dev stack, starts
-today's service and the POC on the runtime, and runs the P scripts; P2-P6 alternate today and the POC per round.
-However that ends, today's service is stopped (its sessions force-deleted), the POC taken down and the dev stack
-restarted. A failing P script is recorded and the rest still run. summary.json in the results dir holds every
-step, the P1 and P4 verdicts, the dev stack's `docker ps` before and after, and any Docker resource new or gone.
+The DAIV dev stack shares the Docker daemon. If any of its containers is running, the run aborts before measuring
+unless --stop-devstack is given, which stops the stack for the run and restarts the same containers afterwards.
+Builds both stacks' images, snapshots Docker's containers, volumes and networks, starts today's service and the POC
+on the runtime, and runs the P scripts; P2-P6 alternate today and the POC per round. However that ends, today's
+service is stopped (its sessions force-deleted), the POC taken down and a stopped dev stack restarted. A failing P
+script is recorded and the rest still run. summary.json in the results dir holds every step, the P1 and P4 verdicts,
+the dev stack's `docker ps` before and after, and any Docker resource new or gone.
 """
 
 import argparse
@@ -90,7 +93,13 @@ def main() -> int:
     parser.add_argument("--no-build", action="store_true", help="use the images already built")
     parser.add_argument("--p1-images", nargs="+", default=[DEFAULT_IMAGE])
     parser.add_argument("--results-dir", type=Path)
+    parser.add_argument(
+        "--stop-devstack", action="store_true", help="stop the DAIV dev stack for the run and restart it afterwards"
+    )
     args = parser.parse_args()
+    if reason := devstack.refusal({name: devstack.state(name) for name in devstack.NAMES}, args.stop_devstack):
+        print(f"run_all: {reason}", file=sys.stderr)
+        return 2
     out = results_dir(args.results_dir)
     print(f"results: {out}", flush=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -105,7 +114,7 @@ def main() -> int:
     errors: list[str] = []
     cleanup = None
     try:
-        with devstack.stopped(out):
+        with devstack.stopped(out, allow_stop=args.stop_devstack):
             try:
                 baseline.start(args.runtime, out)
                 make_poc("up", {"POC_RUNTIME": args.runtime, "POC_AGENT_DELIVERY": "volume"})

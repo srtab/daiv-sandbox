@@ -1,4 +1,5 @@
-"""Stops the DAIV dev stack for a measurement and restarts exactly the containers that were running.
+"""Stops the DAIV dev stack for a measurement, when the caller allows it, and restarts exactly the containers that were
+running.
 
 Only `docker stop` and `docker start` by container name: no removal, no compose, no volume or network change.
 The running set is written to <results>/devstack.json before anything is stopped, so after a hard kill
@@ -20,6 +21,10 @@ if TYPE_CHECKING:
 
 NAMES = ("daiv-db", "daiv-redis", "daiv-mailpit", "daiv-gitlab", "daiv-gitlab-runner", "daiv-sandbox")
 READY_TIMEOUT = 900.0
+
+
+class DevStackRunningError(RuntimeError):
+    pass
 
 
 def _docker(*args: str) -> subprocess.CompletedProcess:
@@ -49,6 +54,23 @@ def ps(names: tuple[str, ...] = NAMES) -> list[str]:
     return rows
 
 
+def _to_stop(states: dict[str, dict]) -> list[str]:
+    return [name for name, st in states.items() if st.get("running") and not st.get("paused")]
+
+
+def refusal(states: dict[str, dict], allow_stop: bool) -> str | None:
+    """Why a measurement must not start with these container states, or None."""
+    running = _to_stop(states)
+    if allow_stop or not running:
+        return None
+    return (
+        f"the DAIV dev stack is running ({', '.join(running)}). Its daiv-sandbox shares the Docker daemon and the "
+        "daiv.sandbox.type=cmd_executor label with today's service, and the rest of the stack competes for CPU, so the "
+        "numbers would not be comparable. Stop it first, or pass --stop-devstack to stop it for the run and restart "
+        "the same containers afterwards."
+    )
+
+
 def _ready(st: dict) -> bool:
     return st.get("running", False) and st.get("health") in {None, "healthy"}
 
@@ -74,11 +96,16 @@ def shielded() -> Generator[None]:
 
 
 @contextlib.contextmanager
-def stopped(results: Path, names: tuple[str, ...] = NAMES) -> Generator[dict]:
-    """Stops the running, unpaused containers among names; restarts exactly those on exit, however it exits."""
-    report: dict = {"names": list(names), "ps_before": ps(names), "stopped_at": now()}
+def stopped(results: Path, names: tuple[str, ...] = NAMES, allow_stop: bool = False) -> Generator[dict]:
+    """Stops the running, unpaused containers among names; restarts exactly those on exit, however it exits.
+
+    Raises DevStackRunningError, touching nothing, when any of them is running and allow_stop is false.
+    """
     states = {name: state(name) for name in names}
-    report["running"] = [n for n in names if states[n].get("running") and not states[n].get("paused")]
+    if reason := refusal(states, allow_stop):
+        raise DevStackRunningError(reason)
+    report: dict = {"names": list(names), "ps_before": ps(names), "stopped_at": now()}
+    report["running"] = _to_stop(states)
     report["left_alone"] = {n: st for n, st in states.items() if n not in report["running"]}
     path = results / "devstack.json"
     write_json(path, report)
