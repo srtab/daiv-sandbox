@@ -146,21 +146,39 @@ func ReadMsg(r io.Reader, v any) error {
 	return json.Unmarshal(buf, v)
 }
 
-func Config() *yamux.Config {
+const (
+	DefaultKeepAlive    = 15 * time.Second
+	DefaultWriteTimeout = 10 * time.Second
+)
+
+// AgentConfig has no clock-driven timers: the sandbox clock is warped under gVisor, so the node owns liveness.
+func AgentConfig() *yamux.Config {
 	cfg := yamux.DefaultConfig()
 	cfg.MaxStreamWindowSize = 1 << 20
-	cfg.KeepAliveInterval = 15 * time.Second
-	cfg.ConnectionWriteTimeout = 10 * time.Second
+	cfg.EnableKeepAlive = false
+	cfg.ConnectionWriteTimeout = time.Hour
+	cfg.StreamOpenTimeout = 0
+	cfg.StreamCloseTimeout = 0
+	cfg.LogOutput = io.Discard
+	return cfg
+}
+
+func NodeConfig(keepAlive, writeTimeout time.Duration) *yamux.Config {
+	cfg := yamux.DefaultConfig()
+	cfg.MaxStreamWindowSize = 1 << 20
+	cfg.KeepAliveInterval = keepAlive
+	cfg.ConnectionWriteTimeout = writeTimeout
+	cfg.StreamCloseTimeout = time.Minute
 	cfg.LogOutput = io.Discard
 	return cfg
 }
 
 func ClientSession(rwc io.ReadWriteCloser) (*yamux.Session, error) {
-	return yamux.Client(rwc, Config())
+	return yamux.Client(rwc, NodeConfig(DefaultKeepAlive, DefaultWriteTimeout))
 }
 
 func ServerSession(rwc io.ReadWriteCloser) (*yamux.Session, error) {
-	return yamux.Server(rwc, Config())
+	return yamux.Server(rwc, AgentConfig())
 }
 
 func Call(ctx context.Context, s *yamux.Session, op string, args, out any) error {

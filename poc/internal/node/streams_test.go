@@ -18,7 +18,7 @@ import (
 func hostileAgent(t *testing.T, serve func(context.Context, net.Conn)) (*yamux.Session, *link) {
 	t.Helper()
 	nodeEnd, agentEnd := net.Pipe()
-	l, err := newLink(nodeEnd, nil, serve)
+	l, err := newLink(nodeEnd, nil, serve, wire.NodeConfig(wire.DefaultKeepAlive, wire.DefaultWriteTimeout))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +125,23 @@ func TestLinkClosedByStreamFlood(t *testing.T) {
 	for !l.closed() {
 		if time.Now().After(deadline) {
 			t.Fatal("an agent that never closes its streams kept its link")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestLinkClosesWhenAgentStopsAnswering(t *testing.T) {
+	nodeEnd, agentEnd := net.Pipe()
+	defer agentEnd.Close()
+	l, err := newLink(nodeEnd, nil, nil, wire.NodeConfig(50*time.Millisecond, 50*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.close()
+	deadline := time.Now().Add(2 * time.Second)
+	for !l.closed() {
+		if time.Now().After(deadline) {
+			t.Fatal("link still open after 2s of an unread peer")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

@@ -22,7 +22,6 @@ const (
 	maxLinkStreams      = 2 * maxAgentStreams
 	maxEgressHeader     = 4 << 10
 	egressHeaderTimeout = 10 * time.Second
-	streamCloseTimeout  = time.Minute
 	attachTimeout       = 30 * time.Second
 	agentStartWait      = 5 * time.Second
 )
@@ -38,12 +37,10 @@ type link struct {
 }
 
 // newLink takes ownership of rwc and tap (nil for none); serve handles egress streams, nil refuses them.
-func newLink(rwc io.ReadWriteCloser, tap io.WriteCloser, serve func(context.Context, net.Conn)) (*link, error) {
+func newLink(rwc io.ReadWriteCloser, tap io.WriteCloser, serve func(context.Context, net.Conn), cfg *yamux.Config) (*link, error) {
 	if tap != nil {
 		rwc = &tapConn{ReadWriteCloser: rwc, tap: tap}
 	}
-	cfg := wire.Config()
-	cfg.StreamCloseTimeout = streamCloseTimeout
 	sess, err := yamux.Client(rwc, cfg)
 	if err != nil {
 		rwc.Close()
@@ -251,7 +248,7 @@ func (m *Manager) open(ctx context.Context, id, cid string, ping bool) (*link, e
 	if m.proxy != nil {
 		serve = func(ctx context.Context, c net.Conn) { m.proxy.ServeConn(ctx, id, c) }
 	}
-	l, err := newLink(rwc, tap, serve)
+	l, err := newLink(rwc, tap, serve, wire.NodeConfig(m.cfg.LinkKeepAlive, m.cfg.LinkWriteTimeout))
 	if err != nil {
 		return nil, err
 	}

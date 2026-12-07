@@ -5,6 +5,8 @@ x-node-env: &node-env
   POC_RUNTIME: ${POC_RUNTIME:-runsc}
   POC_AGENT_DELIVERY: ${POC_AGENT_DELIVERY:-volume}
   POC_FRAME_TAP_FILE: ${POC_FRAME_TAP_FILE:-}
+  POC_LINK_KEEPALIVE_SECONDS: ${POC_LINK_KEEPALIVE_SECONDS:-15}
+  POC_LINK_WRITE_TIMEOUT_SECONDS: ${POC_LINK_WRITE_TIMEOUT_SECONDS:-10}
   POC_STATE_DIR: /var/lib/poc
   POC_CA_CERT_FILE: /run/secrets/poc/egress-ca.crt
   POC_CA_KEY_FILE: /run/secrets/poc/egress-ca.key

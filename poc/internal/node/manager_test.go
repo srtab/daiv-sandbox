@@ -36,6 +36,7 @@ func testConfig() Config {
 	return Config{
 		Node: "node-a", Runtime: "runsc", RunUID: os.Getuid(), RunGID: os.Getgid(), PidsLimit: 512,
 		AgentDelivery: DeliveryVolume, AgentVolume: "daiv-poc-agent-test", LockWait: 30 * time.Second,
+		LinkKeepAlive: wire.DefaultKeepAlive, LinkWriteTimeout: wire.DefaultWriteTimeout,
 	}
 }
 

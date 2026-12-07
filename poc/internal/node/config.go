@@ -20,9 +20,10 @@ const (
 type Config struct {
 	Node, Listen, APIKey, Runtime, StateDir, CACertFile, CAKeyFile, DialerSocket, UpstreamExtraCAFile, FrameTapFile, AgentDelivery string
 
-	RunUID, RunGID           int
-	PidsLimit                int64
-	LockWait, CommandTimeout time.Duration
+	RunUID, RunGID                  int
+	PidsLimit                       int64
+	LockWait, CommandTimeout        time.Duration
+	LinkKeepAlive, LinkWriteTimeout time.Duration
 
 	// Set by sandboxd after EnsureAgent, never read from the environment.
 	AgentVolume string
@@ -47,6 +48,8 @@ func LoadConfig() (Config, error) {
 		RunGID:              int(r.int("POC_RUN_GID", 1000, 0, math.MaxInt32)),
 		PidsLimit:           r.int("POC_PIDS_LIMIT", 512, 1, math.MaxInt64),
 		LockWait:            r.seconds("POC_LOCK_WAIT_SECONDS", 30),
+		LinkKeepAlive:       r.positiveSeconds("POC_LINK_KEEPALIVE_SECONDS", 15),
+		LinkWriteTimeout:    r.positiveSeconds("POC_LINK_WRITE_TIMEOUT_SECONDS", 10),
 		CommandTimeout:      time.Duration(r.int("POC_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
 	}
 	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
@@ -100,4 +103,12 @@ func (r *envReader) seconds(name string, def float64) time.Duration {
 		return 0
 	}
 	return time.Duration(f * float64(time.Second))
+}
+
+func (r *envReader) positiveSeconds(name string, def float64) time.Duration {
+	d := r.seconds(name, def)
+	if d == 0 {
+		r.fail("%s must be a number of seconds > 0", name)
+	}
+	return d
 }

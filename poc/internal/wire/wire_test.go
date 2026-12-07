@@ -400,3 +400,25 @@ func TestReplyWithBodyDoesNotCopyStringBody(t *testing.T) {
 		t.Fatalf("allocated %d bytes to stream an %d-byte body", d, len(body))
 	}
 }
+
+func TestAgentConfigHasNoClockTimers(t *testing.T) {
+	cfg := AgentConfig()
+	if cfg.EnableKeepAlive || cfg.ConnectionWriteTimeout != time.Hour || cfg.StreamOpenTimeout != 0 ||
+		cfg.StreamCloseTimeout != 0 || cfg.MaxStreamWindowSize != 1<<20 {
+		t.Fatalf("unexpected agent config: %+v", cfg)
+	}
+	if err := yamux.VerifyConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNodeConfig(t *testing.T) {
+	cfg := NodeConfig(15*time.Second, 10*time.Second)
+	if !cfg.EnableKeepAlive || cfg.KeepAliveInterval != 15*time.Second || cfg.ConnectionWriteTimeout != 10*time.Second ||
+		cfg.StreamCloseTimeout != time.Minute {
+		t.Fatalf("unexpected node config: %+v", cfg)
+	}
+	if err := yamux.VerifyConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
