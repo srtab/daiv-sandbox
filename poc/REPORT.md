@@ -11,19 +11,19 @@ Raw results stay local, because `poc/bench/results/` is gitignored:
 
 ## Verdict per claim
 
-| Claim                | Bar (spec §8)                                                                                                                         | Verdict                                                                                                                                                                                                                                                                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **At least as fast** | Every P1 file-op cell within 5% of today, or the bootstrap CI contains 0; failing cells are re-run once. P4 throughput ≥ 80% of today | **Met, with one exception.** 66 of 72 cells are not slower on each runtime; the POC's median p50 is 0.23x today's on runsc and 0.16x on runc. The 6 failing cells are all `fs/read` of a 512 KB file: about 2x, +6–8 ms, on both runtimes, both images and every corpus. The cause is JSON decoding in the node and the fix is cheap. **P4 passes on both runtimes.** |
-| **More secure**      | S1–S9 all pass                                                                                                                        | **Not met in this run, by one check.** S3 lost 1–9 of 1,000 egress requests in 3 of 26 rounds: requests that got no response at the start of a 100-connection burst. The isolation it checks held in every response read. All other checks pass. S5 holds only when the session has a CPU quota.                                                                      |
-| **More reliable**    | R1–R7 all pass                                                                                                                        | **Met.** All pass, including the 30-minute soak: 30,798 operations, 0 errors, node memory and goroutines back to baseline, nothing leaked.                                                                                                                                                                                                                            |
-| **DAIV unchanged**   | DAIV's real client passes a contract suite through the router                                                                         | **Met.** 22 of 22, error statuses included.                                                                                                                                                                                                                                                                                                                           |
-| **Scales out**       | R6 and the routing tests pass                                                                                                         | **Met.** Node loss is contained, and new sessions go to the surviving node. Per-host capacity is in P6; cross-host capacity was not measurable, because both nodes share one Docker daemon.                                                                                                                                                                           |
+| Claim                | Bar (spec §8)                                                                                                                         | Verdict                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **At least as fast** | Every P1 file-op cell within 5% of today, or the bootstrap CI contains 0; failing cells are re-run once. P4 throughput ≥ 80% of today | **Met, with one exception.** 66 of 72 cells are not slower on each runtime; the POC's median p50 is 0.23x today's on runsc and 0.16x on runc. The 6 failing cells are all `fs/read` of a 512 KB file: about 2x, +6–8 ms, on both runtimes, both images and every corpus. The cause is JSON decoding in the node and the fix is cheap. **P4 passes on both runtimes.**                                                                                                                                                                        |
+| **More secure**      | S1–S9 all pass                                                                                                                        | **Not met in this run, by one check, and the cause is below the POC.** S3 lost 1–9 of 1,000 egress requests in 3 of 26 rounds, at the start of a 100-connection burst. The isolation it checks held in every response read. The losses come from this host's unsynchronized TSC (CPU 0 runs 5.42 s behind the others), which gVisor reads, so the agent's 10 s yamux timers can fire early; under runc, and under runsc kept off CPU 0, the sandbox clock is correct. All other checks pass. S5 holds only when the session has a CPU quota. |
+| **More reliable**    | R1–R7 all pass                                                                                                                        | **Met.** All pass, including the 30-minute soak: 30,798 operations, 0 errors, node memory and goroutines back to baseline, nothing leaked.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **DAIV unchanged**   | DAIV's real client passes a contract suite through the router                                                                         | **Met.** 22 of 22, error statuses included.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Scales out**       | R6 and the routing tests pass                                                                                                         | **Met.** Node loss is contained, and new sessions go to the surviving node. Per-host capacity is in P6; cross-host capacity was not measurable, because both nodes share one Docker daemon.                                                                                                                                                                                                                                                                                                                                                  |
 
 **Bottom line.** On this machine the design does what the proposal claims. Most file operations are 4–6x faster, idle egress sessions use a third of today's memory or less, commands survive a node restart, and DAIV's client works unchanged.
 
 Fix before starting migration step 2:
 
-1. **S3's dropped egress connections under a burst.** Diagnose this first. The suspect is the sandbox's non-monotonic clock under gVisor interacting with the agent's timers. It is not proven.
+1. **A clock check for runsc nodes, and no liveness timers in the agent.** S3's lost requests trace to this host's TSC under gVisor (see S3). A node should verify that the kernel's clocksource is `tsc` before it runs runsc, and the agent's yamux keepalive and write timeout should move to the node, which runs on the host's clock.
 2. **The double JSON decode on large reads.** It measures about 7 ms per 512 KB read, which is the whole 6–8 ms gap.
 3. **A default CPU quota per session.** Without one, a fork bomb slows its neighbours 3–4x.
 
@@ -52,7 +52,7 @@ The DAIV dev stack shares the daemon. `run_all.py` stopped it for each benchmark
 | ----------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | S1 No network                 | Pass                    | The sandbox has only `lo`. Direct connections to the upstream's name, its IP and 1.1.1.1 fail. Through `127.0.0.1:3128` the request answers 200 and carries the injected token.                                                                                                                                                                                                                                                                            |
 | S2 Secret never inside        | Pass                    | Searches as root and as uid 1000 cover every file, `/proc/*/environ` and `/proc/*/cmdline`, and find only the planted controls. Four paths that neither uid can read inside (two agent `environ` files, two locked dirs) were read from the host: no form of the token. The node's frame tap never carries it.                                                                                                                                             |
-| S3 Cross-session isolation    | **Fail (availability)** | **Isolation held:** every response read, nearly 50,000 of them, carried only its own session's token. **But requests were lost:** 3 of 26 rounds (2 sessions × 1,000 requests at 100 concurrency) lost 1, 7 and 9 requests, which got no response. See below.                                                                                                                                                                                              |
+| S3 Cross-session isolation    | **Fail (availability)** | **Isolation held:** every response read, nearly 50,000 of them, carried only its own session's token. **But requests were lost:** 3 of 26 rounds (2 sessions × 1,000 requests at 100 concurrency) lost 1, 7 and 9 requests, which got no response. The cause is this host's clock under gVisor, not the POC's isolation; see below.                                                                                                                        |
 | S4 Policy matrix              | Pass                    | All 21 end-to-end cases pass: unlisted host, method, path prefix, Host mismatch, plain http, IP literal, case and port, lowercase `connect`, hop-by-hop, untrusted upstream. The Go table tests ported from today's policy tests also pass.                                                                                                                                                                                                                |
 | S5 Fork bomb                  | Pass with a CPU quota   | With `cpus: 1.5`: the neighbour's fs/ls p95 went from 2.34 to 2.77 ms (1.18x); the bomb used 153% CPU. Without a quota it is an expected failure: 2.14 → 7.68 ms (3.58x), with the bomb on 1,400% CPU and 1,194 host pids. Containment held either way: the node stayed healthy, the run returned and the sandbox was not restarted.                                                                                                                       |
 | S6 Privilege                  | Pass                    | All `Cap*` are zero and `NoNewPrivs` is 1. Setuid `su` stays uid 1000. `/workspace` is owned by 1000, and `/opt/daiv` cannot be changed.                                                                                                                                                                                                                                                                                                                   |
@@ -64,24 +64,116 @@ The DAIV dev stack shares the daemon. `run_all.py` stopped it for each benchmark
 
 The test asks each of two sessions on node-a to send 1,000 HTTPS requests at 100 concurrency through its own injected token. Every request must answer 200 with its own token's hash. Across the full suite, the 5 re-runs and two read-only reproduction scripts (20 more rounds), **no response ever carried the other session's token**. The failures are lost requests:
 
-| Round                       | Lost       | Detail                                                                                                                                                                                                    |
-| --------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full suite                  | 7 of 1,000 | `URLError`. The node logged two `TLS handshake for "upstream.poc.test": EOF` at the same second.                                                                                                          |
-| Re-run 5 of 5               | 1 of 1,000 | `URLError`. That run took 27 s instead of the usual 15 s.                                                                                                                                                 |
-| Reproduction, round 3 of 12 | 9 of 1,000 | All within the first 1.04 s of the burst: `RemoteDisconnected` with no response to CONNECT (5), `BrokenPipeError` (3), `SSLEOFError` in the proxy's TLS handshake (1). The node logged one handshake EOF. |
+| Round                       | Lost       | Detail                                                                                                                                                                                                                                                                       |
+| --------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full suite                  | 7 of 1,000 | `URLError`. The node logged two `TLS handshake for "upstream.poc.test": EOF` at the same second.                                                                                                                                                                             |
+| Re-run 5 of 5               | 1 of 1,000 | `URLError`. That run took 27 s instead of the usual 15 s.                                                                                                                                                                                                                    |
+| Reproduction, round 3 of 12 | 9 of 1,000 | All within the first 1.04 s of the burst: `RemoteDisconnected` with no response to CONNECT (5), `BrokenPipeError` (3), `SSLEOFError` in the proxy's TLS handshake (1). The node logged one handshake EOF. Threads in the sandbox disagreed on `time.monotonic()` by 11–12 s. |
 
-What was ruled out, and what was seen:
+#### Cause: this host's TSC, read by gVisor
 
-- **It is not the per-session caps.** The agent and the node each close a connection silently when a session's 256 egress slots are full (`agent/egress.go`, `node/streams.go`), which would look exactly like this. But sampling `/proc/net/tcp` inside the sandbox showed at most 89–97 sockets on port 3128 in every round, failing ones included.
-- **The dialer and the upstream logged no errors** in the failing windows.
-- **The agent in the middle closed it.** In reproduction round 3 the client saw `SSLEOFError` and the node logged a handshake EOF in the same second. Both ends saw the connection close, which points at the agent between them.
-- **The sandbox's clock is not monotonic across threads under runsc.** The reproduction recorded `time.monotonic()` stepping back about 12 s inside the sandbox during the failing round. A separate check (100 threads reading `CLOCK_MONOTONIC` under a lock for 8 s in an idle runsc sandbox) found about 1% of reads (2,027 of 212,507, then 1,600 of 159,551) going backwards, by up to 0.997 s.
+A follow-up investigation (09:08–10:15 UTC, on a temporary debug build of the agent that logs why each egress stream ends and every step of its own clock) found the cause below the POC:
 
-The agent is a Go process inside that sandbox, and its yamux timers rely on that clock (10 s write timeout, 15 s keepalive). A step forward of that size could fire one early and drop the streams in flight, which fits a short burst of losses. **This is a hypothesis, not a proven cause.**
+1. **CPU 0's time-stamp counter (TSC) runs 5.42 s behind the other 15 CPUs on this host.** The kernel measured it at boot (`Measured 10829087460 cycles TSC warp between CPUs, turning off TSC clock`; 10,829,087,460 cycles at 1.996 GHz is 5.42 s), marked the TSC unstable and switched its clocksource to HPET. Host processes and runc containers therefore see a correct clock. A small C program that pins itself to each CPU in turn and reads the TSC against the kernel's clock gives the same answer today: CPU 0 at 0, CPUs 1–15 at +5.424719 s, stable over three passes.
+2. **gVisor reads the TSC anyway.** Inside a runsc sandbox, `CLOCK_MONOTONIC` and `CLOCK_REALTIME` step by seconds whenever the sandbox may run on CPU 0, and not when it may not. The agent logged steps of up to −0.9 and +1.9 s when it could run on any CPU, about ±5.4 s when pinned to CPUs 0–3, and once +15.6 and −13.3 s. The 11–12 s disagreement in the failing round fits.
+3. **The agent arms 10 s timers on that clock.** Each yamux stream write waits at most `ConnectionWriteTimeout` (10 s) for the session's send loop, and the keepalive waits 10 s for its pong. A forward jump larger than the time left fires them at once. The write fails with `connection write timeout`, `forwardEgress` closes the client's connection and the stream, and the request is lost: `RemoteDisconnected`, `BrokenPipe` or `SSLEOFError` depending on how far the client had got, and a TLS handshake EOF on the node. If the keepalive fires instead, the agent drops its whole attach.
 
-The soak (sequential egress requests, 0 errors in 6,052) and the earlier task runs did not hit it. Today's service has no Go process inside the sandbox, so it would not be exposed in the same way.
+Evidence, all on this host with the stack on runsc unless noted:
 
-**Recommendation.** Before migrating, reproduce this with agent-side logging of every close path, and check whether a runsc clock setting (or `runc`) makes it go away. This task measured and reported without fixing, so nothing was changed here.
+| Experiment                                                                          | Result                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Go timer program (below), no agent, no yamux, runc                                  | 1,152 timers of 10 s took 9.998–10.011 s by the host's clock                                                                                                                                                                                                                                                                          |
+| Same, runsc, all CPUs                                                               | 1,127 timers took 9.07–10.98 s: 14 fired more than 0.5 s early                                                                                                                                                                                                                                                                        |
+| Same, runsc pinned to CPUs 0 and 1                                                  | 1,111 timers took 4.58–15.50 s: 304 fired more than 0.5 s early, the earliest by exactly the TSC gap (5.42 s)                                                                                                                                                                                                                         |
+| Same, runsc pinned to CPUs 1–15                                                     | 1,152 timers took 9.996–10.008 s                                                                                                                                                                                                                                                                                                      |
+| S3 load, debug agent, production timeouts, all CPUs                                 | 64 rounds (128,000 requests): 0 lost. One more round broke differently: two handshake EOFs, then node-a's keepalive to the agent failed twice and the session answered `503` "could not be reached" for that round                                                                                                                    |
+| Same, sandboxes pinned to CPUs 0–3                                                  | 10 rounds: 0 lost, despite 17 steps of about ±5.4 s. Alone, a 5.4 s step is too small for a 10 s timer                                                                                                                                                                                                                                |
+| Same, sandboxes pinned to CPUs 0 and 1                                              | 12 rounds (24,000 requests): 0 lost, through 166 steps of about ±5.4 s and one of +10.7 s. A step costs requests only if it lands while a stream write or a keepalive is already waiting, which is rare at this load                                                                                                                  |
+| Agent's yamux timeouts cut to 4 s (debug only), CPUs 0–3                            | 3 of 5 rounds lost requests (411, 43 and 12 of 2,000). In all four failing sandboxes the first `connection write timeout` came 1–9 ms after the agent logged a +5.4 s step. In rounds 4 and 5 each lost request matches one write timeout in the agent's log; in round 2 the agent's keepalive fired too and dropped its whole attach |
+| Same 4 s timeouts, CPUs 1–4 (same CPU count, no CPU 0)                              | 6 rounds: 0 lost; the largest step was 1.9 s                                                                                                                                                                                                                                                                                          |
+| Agent with no yamux timers (keepalive off, 1 h write timeout; debug only), CPUs 0–3 | 8 rounds: 0 lost, through steps of +15.6 and −13.3 s                                                                                                                                                                                                                                                                                  |
+| runc stack, debug agent, production timeouts                                        | 20 rounds (40,000 requests): 0 lost, no clock steps                                                                                                                                                                                                                                                                                   |
+
+The other suspects were checked and cleared:
+
+- **yamux settings** (`wire.Config`, both sides): accept backlog 256, stream-open timeout 75 s, write timeout 10 s, keepalive every 15 s with a 10 s wait, stream-close timeout 5 min. The agent's `OpenStream` waits on a 256-slot SYN semaphore, so the node's accept backlog cannot overflow, and node-a's yamux log, kept for three of the debug runs, never showed its "backlog exceeded" reset.
+- **The proxy listener inside the sandbox:** no `Accept` error and no full-slot close was logged in any run, and at most 83–106 sockets were open on port 3128 under runsc.
+- **Deadlines in the agent's egress code:** none, apart from `SetDeadline(now)` after a copy fails, which only wakes the other copy.
+
+**Minimal reproduction, without the agent or yamux.** Build this with `CGO_ENABLED=0 go build -o clockrepro .`, run it with `docker run -d --name clockrepro --runtime runsc --network none -v $PWD/clockrepro:/clockrepro:ro debian:trixie-slim /clockrepro` (add `--cpuset-cpus` to choose CPUs), and pair each `arm` line with its `fire` line in `docker logs --timestamps clockrepro`, which stamps every line with the host's clock:
+
+```go
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"runtime"
+	"sync"
+	"time"
+)
+
+func main() {
+	busy := flag.Int("busy", 16, "busy goroutines")
+	timers := flag.Int("timers", 64, "timer goroutines")
+	d := flag.Duration("d", 10*time.Second, "timer duration")
+	run := flag.Duration("run", 3*time.Minute, "total run time")
+	flag.Parse()
+
+	stop := make(chan struct{})
+	for range *busy {
+		go func() {
+			x := 0
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				for i := range 200000 {
+					x += i
+				}
+				runtime.Gosched()
+				time.Sleep(time.Millisecond)
+			}
+		}()
+	}
+	var mu sync.Mutex
+	out := func(format string, a ...any) {
+		mu.Lock()
+		fmt.Fprintf(os.Stdout, format+"\n", a...)
+		mu.Unlock()
+	}
+	var wg sync.WaitGroup
+	deadline := time.Now().Add(*run)
+	for g := range *timers {
+		wg.Go(func() {
+			time.Sleep(time.Duration(g) * *d / time.Duration(*timers))
+			for seq := 0; time.Now().Before(deadline); seq++ {
+				armed := time.Now()
+				out("arm g=%d seq=%d", g, seq)
+				<-time.After(*d)
+				out("fire g=%d seq=%d inner=%.3f", g, seq, time.Since(armed).Seconds())
+			}
+		})
+	}
+	wg.Wait()
+	close(stop)
+}
+```
+
+On an affected host, `journalctl -k | grep -i tsc` shows the boot-time warp, and `/sys/devices/system/clocksource/clocksource0/current_clocksource` reads something other than `tsc`.
+
+**What it means.**
+
+- **S3 stays a reported finding, not a POC defect.** The isolation S3 checks held in every response. The losses need a host whose CPUs disagree about the TSC. With CPU 0 excluded, or under runc, neither the large clock steps nor, in the amplified test, the losses occurred.
+- **It is still an exposure the POC adds.** Today's service keeps no long-lived process with timers inside the sandbox; the POC's agent does, so a bad sandbox clock costs egress requests and, at worst, the attach. Any program in such a sandbox, including a user's command with its own timeouts, sees the same clock on today's service too.
+
+**Mitigations found** (neither is committed):
+
+1. **On the host.** Run runsc nodes only where the kernel's clocksource is `tsc`; a node could check this at start and refuse runsc, or warn, otherwise. On this host, starting the timer test's sandbox off CPU 0 (`--cpuset-cpus 1-15`) removed the steps entirely; sandboxes moved off CPU 0 after they started (`docker update`) kept only steps under 2 s.
+2. **In the agent.** Let the node, which runs on the host's clock, own liveness: turn yamux keepalive off on the agent's side and give its session a very long write timeout. The node keeps its own keepalive and timeouts and closes the attach when the agent stops answering. In the debug build this held through steps of 13–15 s.
 
 ## Reliability
 
@@ -367,7 +459,7 @@ Each of these is covered by a test on this branch.
 - **Under runsc the 512-process cap is RLIMIT_NPROC, and the Docker pids limit is 2304** (`512*4+256`). gVisor's own threads sit in the container's pids cgroup, about 2.3 host pids per sandboxed process, so a literal `pids_limit=512` kills the whole sandbox at about 230 processes. This run's bomb peaked at 1,194 host pids. runc keeps `pids_limit=512`. The agent reserves 64 threads at start so a bomb cannot starve it, because it shares uid 1000 with the commands.
 - **A backgrounded fork bomb holds its session at the cap until the session stops.** Its `run` returns exit 0 after the agent's 3 s drain, because the bomb backgrounds itself. The agent kills a command's process tree only on timeout or `exec.kill`. Later commands in that session fail to fork; other sessions are not affected.
 - **The kill tree misses a child that both clears its environment and leaves its process group and session** (`env -i setsid ...`). The agent finds descendants by an environment marker or by process group and session. Today has the same limit.
-- **The sandbox clock under runsc** (see S3). Whatever the cause of S3's losses turns out to be, a Go agent inside gVisor should not trust `CLOCK_MONOTONIC` to be consistent across threads on this host. Timeouts inside the agent need to tolerate steps, or the runsc clock source needs checking.
+- **The sandbox clock under runsc** (see S3). On a host whose CPUs disagree about the TSC, the clock inside a runsc sandbox steps by seconds, and every timer in the sandbox misfires: the agent's and the user's own. Today's service is exposed through user commands only, because it runs no long-lived process of its own inside the sandbox.
 
 ## Follow-ups outside the POC
 
@@ -422,17 +514,18 @@ make -C poc fuzz FUZZTIME=10m
 
 `run_all.py` brings the POC stack and today's service up and down itself, and writes `poc/bench/results/<UTC timestamp>/` with one JSON file per step plus `summary.json`. The runs behind this report:
 
-| Run                               | Results or outcome                                                        | Window (UTC, 2026-12-07)  |
-| --------------------------------- | ------------------------------------------------------------------------- | ------------------------- |
-| `run_all.py`, runsc               | `results/20261207T050758Z/`, `ok=true`                                    | 05:08–06:43               |
-| `run_all.py`, runc                | `results/20261207T064408Z/`, `ok=true`                                    | 06:44–07:54               |
-| e2e with soak, runsc              | 64 passed, 1 failed (S3), 2 expected failures (S5 and S7 without a quota) | 07:54–08:40               |
-| S3 re-runs and reproduction       | 5 re-runs of S3 alone (4 passed, 1 failed), then 20 reproduction rounds   | after the e2e run         |
-| Contract suite in DAIV's checkout | 22 passed in 68 s                                                         | after the S3 runs         |
-| `make -C poc test`                | all packages pass                                                         | after the stack went down |
-| Fuzz, `FuzzReadMsg`               | pass: 23.1 million inputs on 16 workers, no failing input                 | 08:53–09:03               |
+| Run                                                     | Results or outcome                                                                                                        | Window (UTC, 2026-12-07)  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `run_all.py`, runsc                                     | `results/20261207T050758Z/`, `ok=true`                                                                                    | 05:08–06:43               |
+| `run_all.py`, runc                                      | `results/20261207T064408Z/`, `ok=true`                                                                                    | 06:44–07:54               |
+| e2e with soak, runsc                                    | 64 passed, 1 failed (S3), 2 expected failures (S5 and S7 without a quota)                                                 | 07:54–08:40               |
+| S3 re-runs and reproduction                             | 5 re-runs of S3 alone (4 passed, 1 failed), then 20 reproduction rounds                                                   | after the e2e run         |
+| Contract suite in DAIV's checkout                       | 22 passed in 68 s                                                                                                         | after the S3 runs         |
+| `make -C poc test`                                      | all packages pass                                                                                                         | after the stack went down |
+| Fuzz, `FuzzReadMsg`                                     | pass: 23.1 million inputs on 16 workers, no failing input                                                                 | 08:53–09:03               |
+| S3 investigation, temporary debug agent (not committed) | runsc: 111 rounds in 7 configurations; runc: 20 rounds; timer program under runc and runsc; per-CPU TSC check on the host | 09:08–10:15               |
 
-After the last run the POC stack is down and no `daiv.poc.*` containers, volumes or networks are left.
+The investigation's timer program and TSC check ran as throwaway containers labelled `daiv.poc.kind=repro`, removed afterwards. After the last run the POC stack is down and no `daiv.poc.*` containers, volumes or networks are left.
 
 ## Appendix: every P1 cell
 
