@@ -58,7 +58,7 @@ type fakeContainer struct {
 	cpus    int64
 	root    string
 	run     string
-	egress  string
+	egress  string // the egress listener, or a browser's SOCKS listener
 	running bool
 	paused  bool
 	agent   *agent.Agent
@@ -183,7 +183,7 @@ func (f *fakeDriver) Start(_ context.Context, id string) error {
 func (f *fakeDriver) runAgent(c *fakeContainer, id string) {
 	cfg := agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, EgressListen: c.egress}
 	if c.browser != nil {
-		cfg = agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, Browser: true, SocksListen: "127.0.0.1:0"}
+		cfg = agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, Browser: true, SocksListen: c.egress}
 	}
 	c.agent = agent.New(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -436,6 +436,7 @@ func (f *fakeDriver) StartBrowser(_ context.Context, id string) error {
 	}
 	f.starts++
 	if !c.running {
+		c.egress = freeAddr(f.t)
 		f.runAgent(c, id)
 	}
 	return nil

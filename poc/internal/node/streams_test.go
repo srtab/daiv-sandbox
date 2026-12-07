@@ -18,7 +18,11 @@ import (
 func hostileAgent(t *testing.T, serve func(context.Context, net.Conn)) (*yamux.Session, *link) {
 	t.Helper()
 	nodeEnd, agentEnd := net.Pipe()
-	l, err := newLink(nodeEnd, nil, serve, wire.NodeConfig(wire.DefaultKeepAlive, wire.DefaultWriteTimeout))
+	var ss streamServer
+	if serve != nil {
+		ss = egressOnly(serve)
+	}
+	l, err := newLink(nodeEnd, nil, ss, wire.NodeConfig(wire.DefaultKeepAlive, wire.DefaultWriteTimeout))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,18 +26,23 @@ const (
 	agentStartWait      = 5 * time.Second
 )
 
-// link is the node's yamux client session over one attach to a sandbox's agent. It accepts every
-// stream the agent opens (yamux kills a session whose opened stream goes unacknowledged).
+var ErrBrowserNotRunning = errors.New("browser is not running")
+
+// link is the node's yamux client session over one attach to a sandbox's or a browser's agent. It
+// accepts every stream the agent opens (yamux kills a session whose opened stream goes unacknowledged).
 type link struct {
 	sess   *yamux.Session
 	ctx    context.Context
 	cancel context.CancelFunc
 	slots  chan struct{}
-	serve  func(context.Context, net.Conn)
+	serve  streamServer
 }
 
-// newLink takes ownership of rwc and tap (nil for none); serve handles egress streams, nil refuses them.
-func newLink(rwc io.ReadWriteCloser, tap io.WriteCloser, serve func(context.Context, net.Conn), cfg *yamux.Config) (*link, error) {
+// streamServer serves a stream the agent opened, after its request; returning closes the stream.
+type streamServer func(ctx context.Context, req wire.Request, c net.Conn)
+
+// newLink takes ownership of rwc and tap (nil for none); serve handles the agent's streams, nil refuses them.
+func newLink(rwc io.ReadWriteCloser, tap io.WriteCloser, serve streamServer, cfg *yamux.Config) (*link, error) {
 	if tap != nil {
 		rwc = &tapConn{ReadWriteCloser: rwc, tap: tap}
 	}
@@ -90,17 +95,43 @@ func (l *link) serveStream(st *yamux.Stream) {
 	defer st.Close()
 	_ = st.SetReadDeadline(time.Now().Add(egressHeaderTimeout))
 	var req wire.Request
-	if err := wire.ReadMsg(io.LimitReader(st, maxEgressHeader), &req); err != nil || req.Op != wire.OpEgress || l.serve == nil {
+	if err := wire.ReadMsg(io.LimitReader(st, maxEgressHeader), &req); err != nil || l.serve == nil {
 		return
 	}
 	_ = st.SetReadDeadline(time.Time{})
-	l.serve(l.ctx, egressConn{st})
+	l.serve(l.ctx, req, egressConn{st})
 }
 
 // egressConn lets the proxy half-close: a yamux Close only sends FIN and keeps reading.
 type egressConn struct{ *yamux.Stream }
 
 func (c egressConn) CloseWrite() error { return c.Stream.Close() }
+
+func egressOnly(serve func(context.Context, net.Conn)) streamServer {
+	return func(ctx context.Context, req wire.Request, c net.Conn) {
+		if req.Op == wire.OpEgress {
+			serve(ctx, c)
+		}
+	}
+}
+
+func (m *Manager) sandboxStreams(id string) streamServer {
+	if m.proxy == nil {
+		return nil
+	}
+	return egressOnly(func(ctx context.Context, c net.Conn) { m.proxy.ServeConn(ctx, id, c) })
+}
+
+func (m *Manager) browserStreams(id string) streamServer {
+	return func(ctx context.Context, req wire.Request, c net.Conn) {
+		switch {
+		case req.Op == wire.OpEgress && m.proxy != nil:
+			m.proxy.ServeBrowserConn(ctx, id, c)
+		case req.Op == wire.OpLoopback:
+			m.spliceLoopback(ctx, id, req.Args, c)
+		}
+	}
+}
 
 type tapConn struct {
 	io.ReadWriteCloser
@@ -189,35 +220,77 @@ func (m *Manager) link(ctx context.Context, id, cid string) (*link, error) {
 	if _, err := m.inspect(ctx, cid); err != nil {
 		return nil, err
 	}
-	s := m.slot(id)
-	s.attach.Lock()
-	defer s.attach.Unlock()
-	if l := m.current(id); l != nil {
+	return m.attach(ctx, id, cid, m.sandboxStreams(id), ErrSessionNotFound)
+}
+
+func browserKey(id string) string { return id + "/browser" }
+
+func (m *Manager) browserLink(ctx context.Context, id string) (*link, error) {
+	if _, err := m.resolve(id); err != nil {
+		return nil, err
+	}
+	key := browserKey(id)
+	if l := m.current(key); l != nil {
 		return l, nil
 	}
-	l, err := m.open(ctx, id, cid, false)
+	st, err := m.d.FindBrowser(ctx, m.cfg.Node, id)
+	switch {
+	case errors.Is(err, driver.ErrNotFound):
+		return nil, ErrBrowserNotRunning
+	case err != nil:
+		return nil, err
+	case !st.Running:
+		return nil, ErrBrowserNotRunning
+	}
+	return m.attach(ctx, key, st.ID, m.browserStreams(id), ErrBrowserNotRunning)
+}
+
+// attach links slot key to container cid's agent unless another caller just did; gone means cid
+// or the slot was removed.
+func (m *Manager) attach(ctx context.Context, key, cid string, serve streamServer, gone error) (*link, error) {
+	s := m.slot(key)
+	s.attach.Lock()
+	defer s.attach.Unlock()
+	if l := m.current(key); l != nil {
+		return l, nil
+	}
+	l, err := m.open(ctx, cid, serve, false)
+	if errors.Is(err, driver.ErrNotFound) {
+		return nil, gone
+	}
 	if err != nil {
 		return nil, err
 	}
-	if err := m.install(id, s, l); err != nil {
-		return nil, err
+	if !m.install(key, s, l) {
+		return nil, gone
 	}
 	return l, nil
 }
 
 // waitAgent attaches to a sandbox it just started, retrying while the agent creates its socket.
 func (m *Manager) waitAgent(ctx context.Context, id, cid string) error {
-	s := m.slot(id)
+	return m.waitLink(ctx, id, cid, m.sandboxStreams(id), ErrSessionNotFound)
+}
+
+func (m *Manager) waitBrowserAgent(ctx context.Context, id, browserID string) error {
+	return m.waitLink(ctx, browserKey(id), browserID, m.browserStreams(id), ErrBrowserNotRunning)
+}
+
+func (m *Manager) waitLink(ctx context.Context, key, cid string, serve streamServer, gone error) error {
+	s := m.slot(key)
 	s.attach.Lock()
 	defer s.attach.Unlock()
 	deadline := time.Now().Add(agentStartWait)
 	for delay := 20 * time.Millisecond; ; delay = min(2*delay, 250*time.Millisecond) {
-		l, err := m.open(ctx, id, cid, true)
+		l, err := m.open(ctx, cid, serve, true)
 		if err == nil {
-			return m.install(id, s, l)
+			if !m.install(key, s, l) {
+				return gone
+			}
+			return nil
 		}
-		if errors.Is(err, ErrSessionNotFound) {
-			return err
+		if errors.Is(err, driver.ErrNotFound) {
+			return gone
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -228,12 +301,12 @@ func (m *Manager) waitAgent(ctx context.Context, id, cid string) error {
 	}
 }
 
-func (m *Manager) open(ctx context.Context, id, cid string, ping bool) (*link, error) {
+func (m *Manager) open(ctx context.Context, cid string, serve streamServer, ping bool) (*link, error) {
 	ctx, cancel := context.WithTimeout(ctx, attachTimeout)
 	defer cancel()
 	rwc, err := m.d.Attach(ctx, cid)
 	if err != nil {
-		return nil, notFound(err)
+		return nil, err
 	}
 	var tap io.WriteCloser
 	if m.cfg.FrameTapFile != "" {
@@ -243,10 +316,6 @@ func (m *Manager) open(ctx context.Context, id, cid string, ping bool) (*link, e
 			return nil, err
 		}
 		tap = f
-	}
-	var serve func(context.Context, net.Conn)
-	if m.proxy != nil {
-		serve = func(ctx context.Context, c net.Conn) { m.proxy.ServeConn(ctx, id, c) }
 	}
 	l, err := newLink(rwc, tap, serve, wire.NodeConfig(m.cfg.LinkKeepAlive, m.cfg.LinkWriteTimeout))
 	if err != nil {
@@ -281,14 +350,14 @@ func (m *Manager) current(id string) *link {
 	return nil
 }
 
-// install makes l the session's link and closes the one it supersedes; a session removed
-// meanwhile gets no link.
-func (m *Manager) install(id string, s *slot, l *link) error {
+// install makes l the slot's link and closes the one it supersedes; a slot removed meanwhile
+// gets no link, and install reports false.
+func (m *Manager) install(key string, s *slot, l *link) bool {
 	m.mu.Lock()
-	if m.slots[id] != s {
+	if m.slots[key] != s {
 		m.mu.Unlock()
 		l.close()
-		return ErrSessionNotFound
+		return false
 	}
 	old := s.l
 	s.l = l
@@ -296,7 +365,7 @@ func (m *Manager) install(id string, s *slot, l *link) error {
 	if old != nil {
 		old.close()
 	}
-	return nil
+	return true
 }
 
 func (m *Manager) drop(id string, l *link) {
