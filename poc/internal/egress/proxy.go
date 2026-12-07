@@ -406,7 +406,7 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusSwitchingProtocols {
 		if upgrade {
-			return x.relayUpgrade(resp)
+			return x.relayUpgrade(ctx, resp)
 		}
 		x.writeStatus(http.StatusBadGateway)
 		return false
@@ -414,12 +414,14 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 	return x.writeResponse(req, resp, req.Close || !body.eof.Load())
 }
 
-func (x *exchange) relayUpgrade(resp *http.Response) bool {
+func (x *exchange) relayUpgrade(ctx context.Context, resp *http.Response) bool {
 	up, ok := resp.Body.(io.ReadWriteCloser)
 	if !ok || !upgradeRequested(resp.Header) {
 		x.writeStatus(http.StatusBadGateway)
 		return false
 	}
+	stop := context.AfterFunc(ctx, func() { up.Close() })
+	defer stop()
 	removeHopByHop(resp.Header)
 	resp.Header.Set("Connection", "Upgrade")
 	resp.Header.Set("Upgrade", "websocket")

@@ -1185,3 +1185,54 @@ func TestWebSocketFrameSentWithHandshake(t *testing.T) {
 		t.Fatalf("echo = %q %v, want the frame sent with the handshake echoed", echo, err)
 	}
 }
+
+func TestWebSocketRelayEndsWithSession(t *testing.T) {
+	e := newEnv(t)
+	release := make(chan struct{})
+	up := e.upstream(false, func(w http.ResponseWriter, r *http.Request) {
+		conn, brw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		brw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+		brw.Flush()
+		<-release
+	})
+	t.Cleanup(func() { close(release) })
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, b := net.Pipe()
+	defer a.Close()
+	served := make(chan struct{})
+	go func() {
+		e.proxy.ServeConn(ctx, "s", b)
+		close(served)
+	}()
+	go a.Write([]byte("GET " + up.URL + "/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"))
+	a.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if resp, err := http.ReadResponse(bufio.NewReader(a), nil); err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("handshake = %v %v, want 101", resp, err)
+	}
+	chunk := make([]byte, 64<<10)
+	for sent := 0; ; sent += len(chunk) {
+		if sent > 64<<20 {
+			t.Fatal("the upstream never pushed back")
+		}
+		a.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+		if _, err := a.Write(chunk); err != nil {
+			if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+				t.Fatal(err)
+			}
+			t.Logf("relay blocked after about %d KiB", sent>>10)
+			break
+		}
+	}
+	cancel()
+	select {
+	case <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the relay outlived its session")
+	}
+}
