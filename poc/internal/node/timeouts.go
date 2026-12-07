@@ -20,7 +20,7 @@ func (m *Manager) StartExec(ctx context.Context, id string, args wire.ExecStartA
 		return "", err
 	}
 	if args.TimeoutSeconds > 0 {
-		m.armTimeout(id, started.ExecID, time.Duration(args.TimeoutSeconds)*time.Second)
+		m.armTimeout(id, started.ExecID, wire.Seconds(args.TimeoutSeconds))
 	}
 	return started.ExecID, nil
 }
@@ -37,7 +37,7 @@ func (m *Manager) armTimeout(id, execID string, d time.Duration) {
 			}
 		}
 		m.mu.Unlock()
-		m.timeoutKill(id, execID)
+		_ = m.timeoutKill(id, execID)
 	})
 	if m.timers[id] == nil {
 		m.timers[id] = map[string]*time.Timer{}
@@ -46,15 +46,16 @@ func (m *Manager) armTimeout(id, execID string, d time.Duration) {
 }
 
 // timeoutKill takes no session lock: a run holding it is waiting on this very command.
-func (m *Manager) timeoutKill(id, execID string) {
+func (m *Manager) timeoutKill(id, execID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutKillWait)
 	defer cancel()
 	err := m.Call(ctx, id, wire.OpExecKill, wire.ExecKillArgs{ExecID: execID, TimedOut: true}, nil)
 	var re *wire.RemoteError
 	if err == nil || errors.Is(err, ErrSessionNotFound) || errors.As(err, &re) && re.Code == wire.CodeUnknownExec {
-		return
+		return nil
 	}
 	log.Printf("node: timeout kill of %s in %s: %v", execID, id, err)
+	return err
 }
 
 func (m *Manager) dropTimers(id string) {

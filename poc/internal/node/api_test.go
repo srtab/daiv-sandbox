@@ -753,5 +753,17 @@ func TestTimeoutTimersDroppedWithSession(t *testing.T) {
 	if timers(id) != 0 {
 		t.Fatalf("timers after force delete = %d", timers(id))
 	}
-	a.m.timeoutKill(id, "gone")
+	if err := a.m.timeoutKill(id, "gone"); err != nil {
+		t.Fatalf("timeoutKill on a removed session: %v", err)
+	}
+}
+
+func TestHugeTimeoutDoesNotFireAtOnce(t *testing.T) {
+	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
+	execID := timeoutExec(t, a, id, "sleep 1; true", 10000000000)
+	st := decode[api.ExecStatus](t, a.expect(200, "GET", "/session/"+id+"/exec/"+execID+"?wait=10", nil))
+	if st.State != "exited" || st.TimedOut || *st.ExitCode != 0 {
+		t.Fatalf("exec %+v", st)
+	}
 }

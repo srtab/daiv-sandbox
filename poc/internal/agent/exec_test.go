@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
 
 func newExecs(t *testing.T) *Execs {
@@ -326,5 +328,13 @@ func TestPlainKillIsNotTimedOut(t *testing.T) {
 	}
 	st := waitExited(t, e, id)
 	eq(t, *st.ExitCode, 143)
+	eq(t, st.TimedOut, false)
+}
+
+func TestHugeTimeoutDoesNotFireAtOnce(t *testing.T) {
+	e := newExecs(t)
+	id := startExec(t, e, "true", "", wire.Seconds(math.MaxInt), nil)
+	st := waitExited(t, e, id)
+	eq(t, *st.ExitCode, 0)
 	eq(t, st.TimedOut, false)
 }

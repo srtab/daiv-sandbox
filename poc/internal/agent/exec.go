@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -131,7 +132,7 @@ func (e *Execs) Start(cmd, workdir string, timeout time.Duration, env map[string
 		go e.waitOne(x)
 	}
 	if timeout > 0 {
-		x.timer = time.AfterFunc(timeout+backstopSlack, func() { e.expire(x) })
+		x.timer = time.AfterFunc(addSaturating(timeout, backstopSlack), func() { _ = e.expire(x) })
 	}
 	go e.collect(x)
 	return id, nil
@@ -172,21 +173,27 @@ func (e *Execs) Kill(id string, timedOut bool) error {
 		return ErrUnknownExec
 	}
 	if timedOut {
-		e.expire(x)
-		return nil
+		return e.expire(x)
 	}
 	return e.killTree(x)
 }
 
-func (e *Execs) expire(x *execution) {
+func (e *Execs) expire(x *execution) error {
 	e.mu.Lock()
 	if x.exited {
 		e.mu.Unlock()
-		return
+		return nil
 	}
 	x.timedOut = true
 	e.mu.Unlock()
-	_ = e.killTree(x)
+	return e.killTree(x)
+}
+
+func addSaturating(a, b time.Duration) time.Duration {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 func (e *Execs) collect(x *execution) {

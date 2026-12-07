@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"time"
 
@@ -405,4 +406,15 @@ func writeReply(w io.Writer, resp any) error {
 		return fmt.Errorf("wire: replied with an internal error: %w", encErr)
 	}
 	return nil
+}
+
+// Seconds converts a request's seconds to a Duration, saturating instead of overflowing.
+func Seconds(n int) time.Duration {
+	if n <= 0 {
+		return 0
+	}
+	if int64(n) > math.MaxInt64/int64(time.Second) {
+		return math.MaxInt64
+	}
+	return time.Duration(n) * time.Second
 }

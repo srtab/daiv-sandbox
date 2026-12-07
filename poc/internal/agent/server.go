@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -296,7 +295,7 @@ func (a *Agent) execStart(raw json.RawMessage, _ io.Reader) (any, io.Reader, err
 	if err != nil {
 		return nil, nil, err
 	}
-	id, err := a.execs.Start(args.Command, args.Workdir, seconds(args.TimeoutSeconds), args.Env)
+	id, err := a.execs.Start(args.Command, args.Workdir, wire.Seconds(args.TimeoutSeconds), args.Env)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -308,7 +307,7 @@ func (a *Agent) execGet(raw json.RawMessage, _ io.Reader) (any, io.Reader, error
 	if err != nil {
 		return nil, nil, err
 	}
-	st, err := a.execs.Get(args.ExecID, seconds(args.WaitSeconds))
+	st, err := a.execs.Get(args.ExecID, wire.Seconds(args.WaitSeconds))
 	if err != nil {
 		return nil, nil, execErr(err)
 	}
@@ -333,16 +332,6 @@ func execErr(err error) error {
 		return &wire.RemoteError{Code: wire.CodeUnknownExec, Message: err.Error()}
 	}
 	return err
-}
-
-func seconds(n int) time.Duration {
-	if n <= 0 {
-		return 0
-	}
-	if int64(n) > math.MaxInt64/int64(time.Second) {
-		return math.MaxInt64
-	}
-	return time.Duration(n) * time.Second
 }
 
 var errAlreadySeeded = &wire.RemoteError{Code: wire.CodeAlreadySeeded, Message: "Session already seeded"}
