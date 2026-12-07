@@ -422,3 +422,126 @@ func TestNodeConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOpenReturnsStreamAfterOK(t *testing.T) {
+	cli, srv := sessionPair(t)
+	serve(srv, func(st net.Conn, req Request) {
+		if req.Op != OpDial || string(req.Args) != `{"port":8080}` {
+			t.Errorf("request = %+v", req)
+		}
+		_ = Reply(st, nil, nil)
+		_, _ = io.Copy(st, st)
+	})
+
+	st, err := Open(context.Background(), cli, OpDial, DialArgs{Port: 8080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 5)
+	if _, err := io.ReadFull(st, got); err != nil || string(got) != "hello" {
+		t.Fatalf("echo = %q, %v", got, err)
+	}
+}
+
+func TestOpenClearsDeadline(t *testing.T) {
+	cli, srv := sessionPair(t)
+	serve(srv, func(st net.Conn, req Request) {
+		_ = Reply(st, nil, nil)
+		time.Sleep(150 * time.Millisecond)
+		_, _ = st.Write([]byte("late"))
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	st, err := Open(ctx, cli, OpDial, DialArgs{Port: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	got := make([]byte, 4)
+	if _, err := io.ReadFull(st, got); err != nil || string(got) != "late" {
+		t.Fatalf("read after the open deadline = %q, %v", got, err)
+	}
+}
+
+func TestOpenRemoteError(t *testing.T) {
+	cli, srv := sessionPair(t)
+	serve(srv, func(st net.Conn, req Request) {
+		_ = Reply(st, nil, &RemoteError{Code: CodeRefused, Message: "nothing listens"})
+	})
+
+	st, err := Open(context.Background(), cli, OpDial, DialArgs{Port: 9})
+	var re *RemoteError
+	if !errors.As(err, &re) || re.Code != CodeRefused {
+		t.Fatalf("Open = %v, want RemoteError refused", err)
+	}
+	if st != nil {
+		t.Fatal("a stream was returned with the error")
+	}
+}
+
+func tcpPair(t *testing.T) (a, b *net.TCPConn) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	acc := make(chan net.Conn, 1)
+	go func() {
+		c, _ := ln.Accept()
+		acc <- c
+	}()
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := <-acc
+	t.Cleanup(func() { c.Close(); s.Close() })
+	return c.(*net.TCPConn), s.(*net.TCPConn)
+}
+
+func TestSpliceHalfClose(t *testing.T) {
+	left, leftInner := tcpPair(t)
+	right, rightInner := tcpPair(t)
+	done := make(chan struct{})
+	go func() {
+		Splice(leftInner, rightInner)
+		close(done)
+	}()
+
+	if _, err := left.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 4)
+	if _, err := io.ReadFull(right, got); err != nil || string(got) != "ping" {
+		t.Fatalf("forward = %q, %v", got, err)
+	}
+	if err := left.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	_ = right.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if n, err := right.Read(got); n != 0 || err != io.EOF {
+		t.Fatalf("after CloseWrite read = %d, %v, want EOF", n, err)
+	}
+	if _, err := right.Write([]byte("pong")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(left, got); err != nil || string(got) != "pong" {
+		t.Fatalf("reverse after half-close = %q, %v", got, err)
+	}
+	select {
+	case <-done:
+		t.Fatal("Splice returned with one direction still open")
+	case <-time.After(50 * time.Millisecond):
+	}
+	_ = right.CloseWrite()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Splice did not return after both directions ended")
+	}
+}

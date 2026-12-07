@@ -52,8 +52,11 @@ type Agent struct {
 
 type handler func(args json.RawMessage, in io.Reader) (result any, out io.Reader, err error)
 
+type streamHandler func(args json.RawMessage, st net.Conn)
+
 type op struct {
 	fn        handler
+	stream    streamHandler
 	readsBody bool
 }
 
@@ -72,6 +75,7 @@ func New(cfg Config) *Agent {
 	}
 	a.ops = map[string]op{
 		wire.OpPing:      {fn: pingOp},
+		wire.OpDial:      {stream: dialOp},
 		wire.OpFsLs:      {fn: plain(a.ws.Ls)},
 		wire.OpFsRead:    {fn: a.fsRead},
 		wire.OpFsGrep:    {fn: plain(a.ws.Grep)},
@@ -240,6 +244,11 @@ func (a *Agent) serveStream(st net.Conn) {
 	if !ok {
 		replied = true
 		_ = wire.Reply(st, nil, &wire.RemoteError{Code: wire.CodeUnknownOp, Message: fmt.Sprintf("unknown op %q", req.Op)})
+		return
+	}
+	if o.stream != nil {
+		replied = true
+		o.stream(req.Args, st)
 		return
 	}
 	var in io.Reader

@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -34,6 +35,8 @@ const (
 	OpSeed      = "seed"
 	OpSeedDone  = "seed.done"
 	OpEgress    = "egress"
+	OpDial      = "dial"
+	OpLoopback  = "loopback"
 )
 
 const (
@@ -44,6 +47,7 @@ const (
 	CodeAlreadySeeded  = "already_seeded"
 	CodeInvalidArchive = "invalid_archive"
 	CodeInvalidKind    = "invalid_kind"
+	CodeRefused        = "refused"
 )
 
 var (
@@ -76,6 +80,10 @@ type ExecGetArgs struct {
 type ExecKillArgs struct {
 	ExecID   string `json:"exec_id"`
 	TimedOut bool   `json:"timed_out,omitempty"`
+}
+
+type DialArgs struct {
+	Port int `json:"port"`
 }
 
 type SeedArgs struct {
@@ -209,6 +217,93 @@ func CallReadBody(ctx context.Context, s *yamux.Session, op string, args, out an
 		return nil, err
 	}
 	return body, nil
+}
+
+// Open sends a request and, on an OK reply, returns the stream for raw bytes in both directions.
+func Open(ctx context.Context, s *yamux.Session, op string, args any) (*yamux.Stream, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	req := Request{Op: op}
+	if args != nil {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			return nil, err
+		}
+		req.Args = raw
+	}
+	st, err := s.OpenStream()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStreamOpen, err)
+	}
+
+	stop := make(chan struct{})
+	watcherDone := make(chan struct{})
+	go func() {
+		defer close(watcherDone)
+		select {
+		case <-ctx.Done():
+			_ = st.SetDeadline(time.Now())
+		case <-stop:
+		}
+	}()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = st.SetDeadline(dl)
+	}
+
+	err = WriteMsg(st, &req)
+	var resp Response
+	if err == nil {
+		err = ReadMsg(st, &resp)
+	}
+	close(stop)
+	<-watcherDone
+
+	if err == nil && !resp.OK {
+		err = &RemoteError{Code: resp.Code, Message: resp.Error}
+	}
+	if err != nil {
+		_ = st.Close()
+		var re *RemoteError
+		if cerr := ctx.Err(); cerr != nil && !errors.As(err, &re) {
+			return nil, cerr
+		}
+		if errors.Is(err, yamux.ErrTimeout) {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, err
+	}
+	_ = st.SetDeadline(time.Time{})
+	return st, nil
+}
+
+// Splice copies a to b and b to a. EOF on one side half-closes the other, a copy error closes both,
+// and both are closed once both directions end.
+func Splice(a, b io.ReadWriteCloser) {
+	var wg sync.WaitGroup
+	pump := func(dst, src io.ReadWriteCloser) {
+		defer wg.Done()
+		if _, err := io.Copy(dst, src); err != nil {
+			_ = dst.Close()
+			_ = src.Close()
+			return
+		}
+		halfClose(dst)
+	}
+	wg.Add(2)
+	go pump(a, b)
+	go pump(b, a)
+	wg.Wait()
+	_ = a.Close()
+	_ = b.Close()
+}
+
+func halfClose(c io.Closer) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+		return
+	}
+	_ = c.Close()
 }
 
 func roundTrip(ctx context.Context, s *yamux.Session, op string, args any, fn func(*yamux.Stream, *Request) error) error {
