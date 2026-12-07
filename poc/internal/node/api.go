@@ -164,12 +164,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // decodeBody reads a JSON object into v, which already holds the field defaults.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any, required ...string) error {
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	data, err := readJSONBody(w, r)
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return detailError(http.StatusRequestEntityTooLarge, "Request body too large")
-		}
 		return err
 	}
 	var fields map[string]json.RawMessage
@@ -182,16 +178,32 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any, required ...strin
 		}
 	}
 	if err := json.Unmarshal(data, v); err != nil {
-		loc := []any{"body"}
-		var te *json.UnmarshalTypeError
-		if errors.As(err, &te) && te.Field != "" {
-			for _, f := range strings.Split(te.Field, ".") {
-				loc = append(loc, f)
-			}
-		}
-		return invalid("value_error", err.Error(), loc...)
+		return typeError(err)
 	}
 	return nil
+}
+
+func readJSONBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return nil, detailError(http.StatusRequestEntityTooLarge, "Request body too large")
+		}
+		return nil, err
+	}
+	return data, nil
+}
+
+func typeError(err error) error {
+	loc := []any{"body"}
+	var te *json.UnmarshalTypeError
+	if errors.As(err, &te) && te.Field != "" {
+		for _, f := range strings.Split(te.Field, ".") {
+			loc = append(loc, f)
+		}
+	}
+	return invalid("value_error", err.Error(), loc...)
 }
 
 // pydanticBool parses a query flag the way FastAPI does.

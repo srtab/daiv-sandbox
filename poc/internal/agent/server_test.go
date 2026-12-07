@@ -152,14 +152,15 @@ func TestAttachDispatch(t *testing.T) {
 		t.Fatalf("fs.write: err %v, fs error %+v", err, wr.Error)
 	}
 	var rd api.FsReadResponse
-	if err := call(t, s, wire.OpFsRead, api.FsReadRequest{Path: "/workspace/repo/a.txt"}, &rd); err != nil || rd.Content == nil {
+	body, err := wire.CallReadBody(ctx10s(t), s, wire.OpFsRead, api.FsReadRequest{Path: "/workspace/repo/a.txt"}, &rd, ReadMaxBytes)
+	if err != nil || rd.Encoding == nil || rd.Content != nil {
 		t.Fatalf("fs.read: err %v, resp %+v", err, rd)
 	}
-	if *rd.Content != "hi" {
-		t.Fatalf("fs.read content %q", *rd.Content)
+	if string(body) != "hi" {
+		t.Fatalf("fs.read body %q", body)
 	}
 	big := bytes.Repeat([]byte("x"), 3<<20)
-	err := wire.CallWithBody(ctx10s(t), s, wire.OpFsWrite, args, bytes.NewReader(big), &wr)
+	err = wire.CallWithBody(ctx10s(t), s, wire.OpFsWrite, args, bytes.NewReader(big), &wr)
 	if err != nil || wr.Error == nil || wr.Error.Code != api.FsAlreadyExists {
 		t.Fatalf("fs.write over existing file with unread body: err %v, resp %+v", err, wr.Error)
 	}

@@ -3,6 +3,8 @@ package node
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
@@ -19,8 +21,7 @@ func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"ls": fsHandler(h, wire.OpFsLs, api.FsLsRequest{}, []string{"path"}, nil,
 			func(r *api.FsLsResponse) { r.Entries = nonNil(r.Entries) }),
-		"read": fsHandler[api.FsReadRequest, api.FsReadResponse](h, wire.OpFsRead, api.FsReadRequest{Limit: readLimit},
-			[]string{"path"}, checkRead, nil),
+		"read": h.fsRead,
 		"grep": fsHandler(h, wire.OpFsGrep, api.FsGrepRequest{}, []string{"pattern", "path"}, nil,
 			func(r *api.FsGrepResponse) { r.Matches = nonNil(r.Matches) }),
 		"glob": fsHandler(h, wire.OpFsGlob, api.FsGlobRequest{}, []string{"pattern", "path"}, nil,
@@ -69,14 +70,67 @@ func checkRead(r api.FsReadRequest) error {
 	return nil
 }
 
+func (h *handler) fsRead(w http.ResponseWriter, r *http.Request) {
+	req := api.FsReadRequest{Limit: readLimit}
+	err := decodeBody(w, r, &req, "path")
+	if err == nil {
+		err = checkRead(req)
+	}
+	if err != nil {
+		h.fail(w, r, "", "", err)
+		return
+	}
+	h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
+		resp, err := h.m.ReadFile(ctx, id, req)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, resp)
+		return nil
+	})
+}
+
+type fsWriteBody struct {
+	Path    *string `json:"path"`
+	Content *[]byte `json:"content"`
+	Mode    *int    `json:"mode"`
+}
+
+func decodeFsWrite(w http.ResponseWriter, r *http.Request) (fsWriteBody, error) {
+	var b fsWriteBody
+	data, err := readJSONBody(w, r)
+	if err != nil {
+		return b, err
+	}
+	err = json.Unmarshal(data, &b)
+	var syntax *json.SyntaxError
+	var te *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntax), errors.As(err, &te) && te.Field == "":
+		return b, invalid("json_invalid", "JSON decode error", "body")
+	case b.Path == nil:
+		return b, invalid("missing", "Field required", "body", "path")
+	case errors.As(err, &te):
+		return b, typeError(err)
+	case err != nil:
+		return b, invalid("value_error", err.Error(), "body", "content")
+	case b.Content == nil:
+		return b, invalid("missing", "Field required", "body", "content")
+	}
+	return b, nil
+}
+
 func (h *handler) fsWrite(w http.ResponseWriter, r *http.Request) {
-	req := api.FsWriteRequest{Mode: defaultMode}
-	err := decodeBody(w, r, &req, "path", "content")
+	body, err := decodeFsWrite(w, r)
+	mode := defaultMode
+	if err == nil && body.Mode != nil {
+		mode = *body.Mode
+	}
 	switch {
 	case err != nil:
-	case req.Mode < 0:
+	case mode < 0:
 		err = atLeast("mode", 0)
-	case req.Mode > maxMode:
+	case mode > maxMode:
 		err = invalid("less_than_equal", "Input should be less than or equal to 4095", "body", "mode")
 	}
 	if err != nil {
@@ -85,8 +139,8 @@ func (h *handler) fsWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
 		var resp api.FsWriteResponse
-		args := wire.FsWriteArgs{Path: req.Path, Mode: req.Mode}
-		if err := h.m.CallWithBody(ctx, id, wire.OpFsWrite, args, bytes.NewReader(req.Content), &resp); err != nil {
+		args := wire.FsWriteArgs{Path: *body.Path, Mode: mode}
+		if err := h.m.CallWithBody(ctx, id, wire.OpFsWrite, args, bytes.NewReader(*body.Content), &resp); err != nil {
 			return err
 		}
 		writeJSON(w, http.StatusOK, resp)

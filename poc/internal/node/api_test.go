@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/srtab/daiv-sandbox/poc/internal/agent"
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
 	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
@@ -770,5 +771,93 @@ func TestHugeTimeoutDoesNotFireAtOnce(t *testing.T) {
 	st := decode[api.ExecStatus](t, a.expect(200, "GET", "/session/"+id+"/exec/"+execID+"?wait=10", nil))
 	if st.State != "exited" || st.TimedOut || *st.ExitCode != 0 {
 		t.Fatalf("exec %+v", st)
+	}
+}
+
+func TestFsReadBodies(t *testing.T) {
+	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
+	write := func(path string, content []byte) {
+		t.Helper()
+		a.expect(200, "POST", "/session/"+id+"/fs/write", api.FsWriteRequest{Path: path, Content: content})
+	}
+	read := func(path string, offset int) api.FsReadResponse {
+		t.Helper()
+		return decode[api.FsReadResponse](t, a.expect(200, "POST", "/session/"+id+"/fs/read", api.FsReadRequest{Path: path, Offset: offset, Limit: readLimit}))
+	}
+	text := "say \"hi\" \\ there\nl2 l3 \x00 end\n"
+	write("/workspace/repo/text.txt", []byte(text))
+	bin := bytes.Repeat([]byte{0xff, 0x00}, agent.ReadMaxBytes/2)
+	write("/workspace/repo/bin.dat", bin)
+	write("/workspace/repo/empty.txt", []byte{})
+
+	rd := read("/workspace/repo/text.txt", 0)
+	if rd.Content == nil || *rd.Content != "say \"hi\" \\ there\nl2\nl3 \x00 end" || *rd.Encoding != "utf-8" || *rd.TotalLines != 3 || *rd.EndLine != 3 || rd.Truncated || rd.Error != nil {
+		t.Fatalf("text read = %+v", rd)
+	}
+	rd = read("/workspace/repo/bin.dat", 0)
+	got, err := base64.StdEncoding.DecodeString(*rd.Content)
+	if err != nil || !bytes.Equal(got, bin) || *rd.Encoding != "base64" || rd.TotalLines != nil || rd.EndLine != nil || rd.Truncated || rd.Error != nil {
+		t.Fatalf("binary read = %+v, decode err %v", rd.Encoding, err)
+	}
+	rd = read("/workspace/repo/empty.txt", 0)
+	if rd.Content == nil || !strings.HasPrefix(*rd.Content, "System reminder") || *rd.Encoding != "utf-8" || rd.TotalLines != nil || rd.Error != nil {
+		t.Fatalf("empty read = %+v", rd)
+	}
+	for path, want := range map[string]api.FsErrorCode{
+		"/workspace/repo/missing": api.FsNotFound,
+		"/workspace/repo":         api.FsIsADirectory,
+	} {
+		rd = read(path, 0)
+		if rd.Content != nil || rd.Encoding != nil || rd.TotalLines != nil || rd.Error == nil || rd.Error.Code != want {
+			t.Fatalf("read %s = %+v", path, rd)
+		}
+	}
+	rd = read("/workspace/repo/text.txt", 50)
+	if rd.Content != nil || rd.Encoding != nil || rd.Error == nil || rd.Error.Code != api.FsInvalidOffset {
+		t.Fatalf("offset past the end = %+v", rd)
+	}
+	raw := a.expect(200, "POST", "/session/"+id+"/fs/read", map[string]string{"path": "/workspace/repo/missing"})
+	if !strings.Contains(string(raw), `"content":null`) || !strings.Contains(string(raw), `"truncated":false`) {
+		t.Fatalf("error body shape %s", raw)
+	}
+}
+
+func TestFsWriteDecodedOnce(t *testing.T) {
+	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
+	url := "/session/" + id + "/fs/write"
+	okContent := base64.StdEncoding.EncodeToString([]byte("x"))
+	item := func(body string) (typ string, loc []any) {
+		t.Helper()
+		items, _ := detailOf(t, a.expect(422, "POST", url, body)).([]any)
+		if len(items) == 0 {
+			t.Fatalf("body %s: no validation items", body)
+		}
+		first := items[0].(map[string]any)
+		loc, _ = first["loc"].([]any)
+		return first["type"].(string), loc
+	}
+	for _, tc := range []struct {
+		body, typ string
+		loc       []any
+	}{
+		{`{"content": "` + okContent + `"}`, "missing", []any{"body", "path"}},
+		{`{"path": "/workspace/repo/m.txt"}`, "missing", []any{"body", "content"}},
+		{`{"path": "/workspace/repo/m.txt", "content": null}`, "missing", []any{"body", "content"}},
+		{`{"path": "/workspace/repo/m.txt", "content": "!!"}`, "value_error", []any{"body", "content"}},
+		{`{"path": "/workspace/repo/m.txt", "content": "` + okContent + `", "mode": "x"}`, "value_error", []any{"body", "mode"}},
+		{`[]`, "json_invalid", []any{"body"}},
+		{`{`, "json_invalid", []any{"body"}},
+		{`{"path": "/workspace/repo/m.txt", "content": "` + okContent + `", "mode": -1}`, "greater_than_equal", []any{"body", "mode"}},
+		{`{"path": "/workspace/repo/m.txt", "content": "` + okContent + `", "mode": 4096}`, "less_than_equal", []any{"body", "mode"}},
+	} {
+		if typ, loc := item(tc.body); typ != tc.typ || !slices.Equal(loc, tc.loc) {
+			t.Errorf("body %s: type %s loc %v, want %s %v", tc.body, typ, loc, tc.typ, tc.loc)
+		}
+	}
+	raw := a.expect(200, "POST", url, `{"path": "/workspace/repo/ok.txt", "content": "`+okContent+`", "mode": null}`)
+	if strings.TrimSpace(string(raw)) != `{"error":null,"ok":true}` {
+		t.Fatalf("valid write = %s", raw)
 	}
 }

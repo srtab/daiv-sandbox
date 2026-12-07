@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,7 +73,7 @@ func New(cfg Config) *Agent {
 	a.ops = map[string]op{
 		wire.OpPing:      {fn: pingOp},
 		wire.OpFsLs:      {fn: plain(a.ws.Ls)},
-		wire.OpFsRead:    {fn: plain(a.ws.Read)},
+		wire.OpFsRead:    {fn: a.fsRead},
 		wire.OpFsGrep:    {fn: plain(a.ws.Grep)},
 		wire.OpFsGlob:    {fn: plain(a.ws.Glob)},
 		wire.OpFsEdit:    {fn: plain(a.ws.Edit)},
@@ -276,6 +277,15 @@ func plain[Req, Resp any](f func(Req) Resp) handler {
 		}
 		return f(req), nil, nil
 	}
+}
+
+func (a *Agent) fsRead(raw json.RawMessage, _ io.Reader) (any, io.Reader, error) {
+	req, err := decode[api.FsReadRequest](raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, body := a.ws.ReadRaw(req)
+	return resp, bytes.NewReader(body), nil
 }
 
 func pingOp(json.RawMessage, io.Reader) (any, io.Reader, error) {

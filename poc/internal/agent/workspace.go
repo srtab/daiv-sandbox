@@ -15,7 +15,7 @@ import (
 
 const (
 	LogicalRoot      = "/workspace"
-	readMaxBytes     = 512_000
+	ReadMaxBytes     = 512_000
 	readDefaultLimit = 2000
 	grepMatchCap     = 200
 )

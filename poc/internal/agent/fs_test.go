@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -825,5 +826,46 @@ func TestWriteAndEditLandWithCurrentMtime(t *testing.T) {
 	info, _ := os.Stat(filepath.Join(w.Root, "tmp/n.txt"))
 	if info.ModTime().Before(start) {
 		t.Fatal("write mtime not current")
+	}
+}
+
+func TestReadRawMatchesRead(t *testing.T) {
+	w := newWS(t)
+	put(t, w, "repo/text.txt", "a\"b\\c\nl2 l3\n\x00z\n")
+	put(t, w, "repo/empty.txt", "")
+	put(t, w, "repo/bin.dat", "\x00\xff\xfe")
+	put(t, w, "repo/short.txt", "one\ntwo\n")
+	put(t, w, "repo/big.txt", strings.Repeat("0123456789abcdef\n", 40000))
+	reqs := []api.FsReadRequest{
+		{Path: "/workspace/repo/text.txt"},
+		{Path: "/workspace/repo/empty.txt"},
+		{Path: "/workspace/repo/bin.dat"},
+		{Path: "/workspace/repo/short.txt", Offset: 9},
+		{Path: "/workspace/repo"},
+		{Path: "/workspace/repo/missing"},
+		{Path: "/workspace/repo/big.txt", Limit: 100000},
+	}
+	for _, req := range reqs {
+		got, body := w.ReadRaw(req)
+		if got.Content != nil {
+			t.Fatalf("%s: ReadRaw set Content", req.Path)
+		}
+		if (got.Encoding == nil) != (body == nil) {
+			t.Fatalf("%s: encoding %v with body %v", req.Path, got.Encoding, body == nil)
+		}
+		want := got
+		if got.Encoding != nil {
+			c := string(body)
+			if *got.Encoding == "base64" {
+				c = base64.StdEncoding.EncodeToString(body)
+			}
+			want.Content = &c
+		}
+		if full := w.Read(req); !reflect.DeepEqual(full, want) {
+			t.Fatalf("%s: Read = %+v, ReadRaw = %+v", req.Path, full, want)
+		}
+	}
+	if r, body := w.ReadRaw(reqs[6]); !r.Truncated || !strings.HasSuffix(string(body), readTruncMarker) || len(body) != ReadMaxBytes {
+		t.Fatalf("truncated read = %+v, %d bytes", r, len(body))
 	}
 }

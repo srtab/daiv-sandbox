@@ -72,11 +72,24 @@ func splitLines(s string) []string {
 }
 
 func (w *Workspace) Read(req api.FsReadRequest) api.FsReadResponse {
+	resp, body := w.ReadRaw(req)
+	if resp.Encoding == nil {
+		return resp
+	}
+	content := string(body)
+	if *resp.Encoding == "base64" {
+		content = base64.StdEncoding.EncodeToString(body)
+	}
+	resp.Content = &content
+	return resp
+}
+
+func (w *Workspace) ReadRaw(req api.FsReadRequest) (api.FsReadResponse, []byte) {
 	var resp api.FsReadResponse
 	_, real, ferr := w.resolve(req.Path, false)
 	if ferr != nil {
 		resp.Error = ferr
-		return resp
+		return resp, nil
 	}
 	raw, ferr := w.readRegular(real, req.Path, "No such file: "+req.Path)
 	if ferr != nil {
@@ -84,23 +97,21 @@ func (w *Workspace) Read(req api.FsReadRequest) api.FsReadResponse {
 			ferr.Message += " (use fs/ls to list it)"
 		}
 		resp.Error = ferr
-		return resp
+		return resp, nil
 	}
 	if !utf8.Valid(raw) {
-		if len(raw) > readMaxBytes {
-			resp.Error = fsErr(api.FsTooLarge, "Binary file exceeds maximum preview size of %d bytes", readMaxBytes)
-			return resp
+		if len(raw) > ReadMaxBytes {
+			resp.Error = fsErr(api.FsTooLarge, "Binary file exceeds maximum preview size of %d bytes", ReadMaxBytes)
+			return resp, nil
 		}
-		content, enc := base64.StdEncoding.EncodeToString(raw), "base64"
-		resp.Content, resp.Encoding = &content, &enc
-		return resp
+		enc := "base64"
+		resp.Encoding = &enc
+		return resp, raw
 	}
 	enc := "utf-8"
 	resp.Encoding = &enc
 	if len(raw) == 0 {
-		content := emptyFileSentinel
-		resp.Content = &content
-		return resp
+		return resp, []byte(emptyFileSentinel)
 	}
 	offset, limit := max(req.Offset, 0), req.Limit
 	if limit <= 0 {
@@ -118,12 +129,12 @@ func (w *Workspace) Read(req api.FsReadRequest) api.FsReadResponse {
 	if offset > 0 && len(page) == 0 {
 		resp.Encoding = nil
 		resp.Error = fsErr(api.FsInvalidOffset, "Line offset %d exceeds file length (%d lines)", offset, len(lines))
-		return resp
+		return resp, nil
 	}
 	content := strings.Join(page, "\n")
 	endLine := offset + len(page)
-	if len(content) > readMaxBytes {
-		cut := []byte(content)[:readMaxBytes-len(readTruncMarker)]
+	if len(content) > ReadMaxBytes {
+		cut := []byte(content)[:ReadMaxBytes-len(readTruncMarker)]
 		for len(cut) > 0 && !utf8.Valid(cut) {
 			cut = cut[:len(cut)-1]
 		}
@@ -132,6 +143,6 @@ func (w *Workspace) Read(req api.FsReadRequest) api.FsReadResponse {
 		resp.Truncated = true
 	}
 	total := len(lines)
-	resp.Content, resp.TotalLines, resp.EndLine = &content, &total, &endLine
-	return resp
+	resp.TotalLines, resp.EndLine = &total, &endLine
+	return resp, []byte(content)
 }
