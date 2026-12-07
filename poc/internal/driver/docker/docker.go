@@ -407,15 +407,24 @@ func (d *Driver) ExecRoot(ctx context.Context, id string, argv []string, stdin i
 	if err != nil {
 		return -1, nil, err
 	}
-	ex, err := d.c.ContainerExecCreate(ctx, c.ID, container.ExecOptions{
-		User: "0", Cmd: argv, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
+	out := &cappedBuffer{limit: execOutputCap}
+	code, err := d.exec(ctx, c.ID, "0", argv, stdin, out, out)
+	if err != nil {
+		return -1, nil, err
+	}
+	return code, out.Bytes(), nil
+}
+
+func (d *Driver) exec(ctx context.Context, cid, user string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	ex, err := d.c.ContainerExecCreate(ctx, cid, container.ExecOptions{
+		User: user, Cmd: argv, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
-		return -1, nil, wrap(err)
+		return -1, wrap(err)
 	}
 	resp, err := d.c.ContainerExecAttach(ctx, ex.ID, container.ExecAttachOptions{})
 	if err != nil {
-		return -1, nil, wrap(err)
+		return -1, wrap(err)
 	}
 	defer resp.Close()
 	defer context.AfterFunc(ctx, resp.Close)()
@@ -425,23 +434,22 @@ func (d *Driver) ExecRoot(ctx context.Context, id string, argv []string, stdin i
 			_ = resp.CloseWrite()
 		}()
 	}
-	out := &cappedBuffer{limit: execOutputCap}
-	if _, err := stdcopy.StdCopy(out, out, resp.Reader); err != nil {
+	if _, err := stdcopy.StdCopy(stdout, stderr, resp.Reader); err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		return -1, nil, unavailable(err)
+		return -1, unavailable(err)
 	}
 	for {
 		st, err := d.c.ContainerExecInspect(ctx, ex.ID)
 		if err != nil {
-			return -1, nil, wrap(err)
+			return -1, wrap(err)
 		}
 		if !st.Running {
-			return st.ExitCode, out.Bytes(), nil
+			return st.ExitCode, nil
 		}
 		if err := sleep(ctx, pollInterval); err != nil {
-			return -1, nil, unavailable(err)
+			return -1, unavailable(err)
 		}
 	}
 }
@@ -581,7 +589,7 @@ func (d *Driver) container(ctx context.Context, id, kind string) (container.Insp
 	if c.Config != nil {
 		got = c.Config.Labels[labelKind]
 	}
-	if got != kind && (kind != "" || got != kindSandbox && got != kindBrowser) {
+	if ok := (kind != "" && got == kind) || (kind == "" && (got == kindSandbox || got == kindBrowser)); !ok {
 		return container.InspectResponse{}, fmt.Errorf("%w: container %s is not a %s", driver.ErrNotFound, id, kindName(kind))
 	}
 	return c, nil
@@ -839,37 +847,12 @@ func (d *Driver) ExecAs(ctx context.Context, id, user string, argv []string) (in
 	if err != nil {
 		return -1, nil, nil, err
 	}
-	ex, err := d.c.ContainerExecCreate(ctx, c.ID, container.ExecOptions{
-		User: user, Cmd: argv, AttachStdout: true, AttachStderr: true,
-	})
-	if err != nil {
-		return -1, nil, nil, wrap(err)
-	}
-	resp, err := d.c.ContainerExecAttach(ctx, ex.ID, container.ExecAttachOptions{})
-	if err != nil {
-		return -1, nil, nil, wrap(err)
-	}
-	defer resp.Close()
-	defer context.AfterFunc(ctx, resp.Close)()
 	stdout, stderr := &cappedBuffer{limit: execOutputCap}, &cappedBuffer{limit: execOutputCap}
-	if _, err := stdcopy.StdCopy(stdout, stderr, resp.Reader); err != nil {
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		return -1, nil, nil, unavailable(err)
+	code, err := d.exec(ctx, c.ID, user, argv, nil, stdout, stderr)
+	if err != nil {
+		return -1, nil, nil, err
 	}
-	for {
-		st, err := d.c.ContainerExecInspect(ctx, ex.ID)
-		if err != nil {
-			return -1, nil, nil, wrap(err)
-		}
-		if !st.Running {
-			return st.ExitCode, stdout.Bytes(), stderr.Bytes(), nil
-		}
-		if err := sleep(ctx, pollInterval); err != nil {
-			return -1, nil, nil, unavailable(err)
-		}
-	}
+	return code, stdout.Bytes(), stderr.Bytes(), nil
 }
 
 func (d *Driver) CopyFiles(ctx context.Context, id string, files []driver.InitFile) error {

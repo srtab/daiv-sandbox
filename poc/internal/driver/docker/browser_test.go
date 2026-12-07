@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
@@ -310,5 +311,27 @@ func TestCreateBrowserMissingImageIsImageUnavailable(t *testing.T) {
 	_, err := testDriver.CreateBrowser(testCtx(t), s)
 	if !errors.Is(err, driver.ErrImageUnavailable) {
 		t.Errorf("err %v", err)
+	}
+}
+
+func TestKindCheckRefusesForeignContainer(t *testing.T) {
+	ctx := testCtx(t)
+	if err := testDriver.ensureImage(ctx, "alpine:latest"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := testDriver.c.ContainerCreate(ctx, &container.Config{Image: "alpine:latest"}, nil, nil, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { testDriver.forceRemove(testCtx(t), resp.ID) })
+
+	if _, err := testDriver.Attach(ctx, resp.ID); !errors.Is(err, driver.ErrNotFound) {
+		t.Errorf("Attach: %v", err)
+	}
+	if err := testDriver.CopyFiles(ctx, resp.ID, []driver.InitFile{{Path: "/x", Mode: 0o644}}); !errors.Is(err, driver.ErrNotFound) {
+		t.Errorf("CopyFiles: %v", err)
+	}
+	if ok, err := testDriver.PathExists(ctx, resp.ID, "/"); !errors.Is(err, driver.ErrNotFound) || ok {
+		t.Errorf("PathExists: %v %v", ok, err)
 	}
 }
