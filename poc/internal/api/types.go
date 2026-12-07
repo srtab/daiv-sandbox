@@ -197,3 +197,41 @@ type NodeStatus struct {
 type Capabilities struct {
 	Browser bool `json:"browser"`
 }
+
+type BrowserStartRequest struct {
+	MemoryBytes     int64   `json:"memory_bytes"`
+	Cpus            float64 `json:"cpus"`
+	ExtensionSHA256 string  `json:"extension_sha256"`
+}
+
+type BrowserStartResponse struct {
+	Started       bool     `json:"started"`
+	Profile       string   `json:"profile"`
+	RestoredURLs  []string `json:"restored_urls"`
+	DevtoolsPort  int      `json:"devtools_port"`
+	BrowserWSPath string   `json:"browser_ws_path"`
+}
+
+func (r BrowserStartResponse) MarshalJSON() ([]byte, error) {
+	type plain BrowserStartResponse
+	r.RestoredURLs = nonNil(r.RestoredURLs)
+	return json.Marshal(plain(r))
+}
+
+type BrowserStopResponse struct {
+	SavedURLs []string `json:"saved_urls"`
+	OOMKilled bool     `json:"oom_killed"`
+}
+
+func (r BrowserStopResponse) MarshalJSON() ([]byte, error) {
+	type plain BrowserStopResponse
+	r.SavedURLs = nonNil(r.SavedURLs)
+	return json.Marshal(plain(r))
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}

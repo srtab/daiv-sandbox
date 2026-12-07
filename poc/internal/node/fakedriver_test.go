@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +44,12 @@ type fakeDriver struct {
 	pullErr error
 	pulls   []string
 
+	// Browser scripts: launch.py exits launchExit after launchDelay; ops journals ExecAs argv and stops/removes.
+	launchExit     int
+	launchDelay    time.Duration
+	unreadableTabs bool
+	ops            []string
+
 	// The agent's yamux send loop takes dropMu; stopLocked holds mu while that loop drains.
 	dropMu    sync.Mutex
 	dropReply string
@@ -64,6 +71,12 @@ type fakeContainer struct {
 	agent   *agent.Agent
 	stop    func()
 	conns   []net.Conn
+	copyErr error
+
+	launched  bool // a browser's Chromium
+	extension string
+	tabs      []string
+	oomKilled bool
 }
 
 var _ driver.Driver = (*fakeDriver)(nil)
@@ -208,12 +221,13 @@ func (f *fakeDriver) stopLocked(c *fakeContainer) {
 		conn.Close()
 	}
 	c.conns = nil
-	c.running, c.paused = false, false
+	c.running, c.paused, c.launched = false, false, false
 }
 
 func (f *fakeDriver) Stop(_ context.Context, id string, _ time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ops = append(f.ops, "Stop")
 	c, err := f.lookup(id)
 	if err != nil {
 		return err
@@ -225,6 +239,7 @@ func (f *fakeDriver) Stop(_ context.Context, id string, _ time.Duration) error {
 func (f *fakeDriver) Remove(_ context.Context, id string, _ bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ops = append(f.ops, "Remove")
 	c, err := f.lookup(id)
 	if err != nil {
 		return err
@@ -421,7 +436,7 @@ func (f *fakeDriver) FindBrowser(_ context.Context, node, sessionID string) (dri
 	defer f.mu.Unlock()
 	for _, c := range f.containers {
 		if b := c.browser; b != nil && b.Node == node && b.SessionID == sessionID {
-			return driver.BrowserState{ID: c.id, Running: c.running, MemoryBytes: c.memory, NanoCPUs: c.cpus}, nil
+			return driver.BrowserState{ID: c.id, Running: c.running, OOMKilled: c.oomKilled, MemoryBytes: c.memory, NanoCPUs: c.cpus}, nil
 		}
 	}
 	return driver.BrowserState{}, fmt.Errorf("%w: no browser for session %s", driver.ErrNotFound, sessionID)
@@ -445,6 +460,7 @@ func (f *fakeDriver) StartBrowser(_ context.Context, id string) error {
 func (f *fakeDriver) StopBrowser(_ context.Context, id string, _ time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ops = append(f.ops, "StopBrowser")
 	c, err := f.lookupBrowser(id)
 	if err != nil {
 		return err
@@ -456,6 +472,7 @@ func (f *fakeDriver) StopBrowser(_ context.Context, id string, _ time.Duration) 
 func (f *fakeDriver) RemoveBrowser(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ops = append(f.ops, "RemoveBrowser")
 	c, err := f.lookupBrowser(id)
 	if err != nil {
 		return err
@@ -476,13 +493,93 @@ func (f *fakeDriver) UpdateBrowser(_ context.Context, id string, memoryBytes, na
 	return nil
 }
 
-func (f *fakeDriver) ExecAs(_ context.Context, id, _ string, _ []string) (int, []byte, []byte, error) {
+const fakeWSPath = "/devtools/browser/fake"
+
+// ExecAs plays launch.py and save_tabs.py on the browser's open tabs, which stand for its profile.
+func (f *fakeDriver) ExecAs(ctx context.Context, id, _ string, argv []string) (int, []byte, []byte, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if _, err := f.lookupBrowser(id); err != nil {
+	f.ops = append(f.ops, "ExecAs "+strings.Join(argv, " "))
+	c, err := f.lookupBrowser(id)
+	if err == nil && !c.running {
+		err = fmt.Errorf("%w: browser %s is not running", driver.ErrUnavailable, id)
+	}
+	delay := f.launchDelay
+	f.mu.Unlock()
+	if err != nil {
 		return -1, nil, nil, err
 	}
-	return -1, nil, nil, errors.New("fakeDriver: ExecAs not scripted")
+	if len(argv) < 3 || argv[0] != "python3" || argv[1] != "-I" {
+		return -1, nil, nil, fmt.Errorf("fakeDriver: ExecAs not scripted: %q", argv)
+	}
+	script, args := argv[2], argv[3:]
+	switch {
+	case script == "/opt/daiv/save_tabs.py" && slices.Equal(args, []string{"--close"}):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		c.launched = false
+		return 0, fakeJSON(map[string]any{"saved_urls": orEmpty(c.tabs)}), nil, nil
+	case script == "/opt/daiv/launch.py" && slices.Equal(args, []string{"--probe"}):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if !c.launched {
+			return 3, nil, nil, nil
+		}
+		return 0, launchReport(nil, "running", c.extension), nil, nil
+	case script == "/opt/daiv/launch.py":
+		if delay > 0 {
+			t := time.NewTimer(delay)
+			defer t.Stop()
+			select {
+			case <-ctx.Done():
+				return -1, nil, nil, fmt.Errorf("%w: %w", driver.ErrUnavailable, ctx.Err())
+			case <-t.C:
+			}
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.launchExit != 0 {
+			return f.launchExit, nil, []byte("fake launch failed\n"), nil
+		}
+		if c.launched {
+			return 0, launchReport(nil, "running", c.extension), nil, nil
+		}
+		c.launched, c.extension = true, flagValue(args, "--extension")
+		tabs, urls := "empty", c.tabs
+		if len(urls) > 0 {
+			tabs = "restored"
+		}
+		if f.unreadableTabs {
+			tabs, urls = "unreadable", nil
+		}
+		return 0, launchReport(urls, tabs, c.extension), nil, nil
+	}
+	return -1, nil, nil, fmt.Errorf("fakeDriver: ExecAs not scripted: %q", argv)
+}
+
+func launchReport(urls []string, tabs, extension string) []byte {
+	return fakeJSON(map[string]any{"browser_ws_path": fakeWSPath, "restored_urls": orEmpty(urls), "tabs": tabs, "extension": extension})
+}
+
+func fakeJSON(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return append(b, '\n')
+}
+
+func orEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func flagValue(args []string, name string) string {
+	if i := slices.Index(args, name); i >= 0 && i+1 < len(args) {
+		return args[i+1]
+	}
+	return ""
 }
 
 func (f *fakeDriver) CopyFiles(_ context.Context, id string, files []driver.InitFile) error {
@@ -491,6 +588,9 @@ func (f *fakeDriver) CopyFiles(_ context.Context, id string, files []driver.Init
 	c, err := f.lookupAny(id)
 	if err != nil {
 		return err
+	}
+	if c.copyErr != nil {
+		return c.copyErr
 	}
 	c.copied = append(c.copied, files...)
 	for _, file := range files {
@@ -529,4 +629,32 @@ func (f *fakeDriver) pullLocked(ref string) error {
 	}
 	f.images[ref] = true
 	return nil
+}
+
+func (f *fakeDriver) browserOf(sessionID string) *fakeContainer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		if c.browser != nil && c.browser.SessionID == sessionID {
+			return c
+		}
+	}
+	return nil
+}
+
+func (f *fakeDriver) fileOf(id, p string) (driver.InitFile, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.containers[id]
+	if c == nil {
+		return driver.InitFile{}, false
+	}
+	file, ok := c.files[p]
+	return file, ok
+}
+
+func (f *fakeDriver) journal() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.ops)
 }

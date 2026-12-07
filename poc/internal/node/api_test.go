@@ -861,3 +861,96 @@ func TestFsWriteDecodedOnce(t *testing.T) {
 		t.Fatalf("valid write = %s", raw)
 	}
 }
+
+func TestBrowserEndpointStatuses(t *testing.T) {
+	cfg := withBrowser(testConfig())
+	cfg.LockWait = 100 * time.Millisecond
+	a := newAPI(t, cfg)
+	id := a.createSession(api.StartSessionRequest{})
+	unknown := sessionid.Format("node-a", randomContainerID())
+	ext := newExtension(t, "a")
+	good := requestJSON(t, ext.req(minBrowserMemory, 0.25))
+	post := func(path, request string, archive []byte) (int, []byte) {
+		return a.send("POST", path, browserStartForm(t, request, archive))
+	}
+	want := func(t *testing.T, gotStatus int, raw []byte, status int, detail string) {
+		t.Helper()
+		if gotStatus != status {
+			t.Fatalf("status %d %s, want %d", gotStatus, raw, status)
+		}
+		if d := detailOf(t, raw); d != detail {
+			t.Fatalf("detail %v, want %q", d, detail)
+		}
+	}
+
+	t.Run("invalid request before unavailable", func(t *testing.T) {
+		for name, request := range map[string]string{
+			"bad json":     `{"memory_bytes": `,
+			"not object":   `[]`,
+			"low memory":   requestJSON(t, ext.req(minBrowserMemory-1, 1)),
+			"low cpus":     requestJSON(t, ext.req(minBrowserMemory, 0.1)),
+			"bad digest":   requestJSON(t, api.BrowserStartRequest{MemoryBytes: minBrowserMemory, Cpus: 1, ExtensionSHA256: strings.ToUpper(ext.digest)}),
+			"short digest": requestJSON(t, api.BrowserStartRequest{MemoryBytes: minBrowserMemory, Cpus: 1, ExtensionSHA256: "abc"}),
+			"no cpus":      `{"memory_bytes": 268435456, "extension_sha256": "` + ext.digest + `"}`,
+			"too large":    `{"pad": "` + strings.Repeat("x", 64<<10) + `"}`,
+		} {
+			t.Run(name, func(t *testing.T) {
+				status, raw := post("/session/"+id+"/browser/", request, nil)
+				want(t, status, raw, 422, "request is invalid")
+			})
+		}
+		status, raw := a.send("POST", "/session/"+id+"/browser/", multipartForm(t, part{"extension_archive", ext.archive}))
+		if loc, _ := validationMsg(t, raw); status != 422 || !slices.Equal(loc, []any{"body", "request"}) {
+			t.Fatalf("missing request: %d %s", status, raw)
+		}
+	})
+
+	old := maxExtensionBytes
+	maxExtensionBytes = 1 << 10
+	t.Cleanup(func() { maxExtensionBytes = old })
+	big := bytes.Repeat([]byte("x"), 2<<10)
+
+	t.Run("unavailable before too large", func(t *testing.T) {
+		status, raw := post("/session/"+id+"/browser/", good, big)
+		want(t, status, raw, 503, "browser image unavailable")
+	})
+
+	a.f.set(func(f *fakeDriver) { f.images[testBrowserImage] = true })
+	a.m.ProbeBrowserImage(testCtx(t))
+
+	t.Run("too large", func(t *testing.T) {
+		status, raw := post("/session/"+id+"/browser/", good, big)
+		want(t, status, raw, 422, "extension archive is too large")
+	})
+	t.Run("unknown session", func(t *testing.T) {
+		status, raw := post("/session/"+unknown+"/browser/", good, nil)
+		want(t, status, raw, 404, "Session not found or already closed")
+		for _, path := range []string{"/session/" + unknown + "/browser/", "/session/not-an-id/browser/?force=true"} {
+			if status, raw := a.send("DELETE", path, nil); status != 200 || string(raw) != `{"saved_urls":[],"oom_killed":false}`+"\n" {
+				t.Fatalf("DELETE %s = %d %s", path, status, raw)
+			}
+		}
+	})
+	t.Run("bad force", func(t *testing.T) {
+		if status, raw := a.send("DELETE", "/session/"+id+"/browser/?force=maybe", nil); status != 422 {
+			t.Fatalf("status %d %s", status, raw)
+		}
+	})
+	t.Run("busy", func(t *testing.T) {
+		release, err := a.h.locks.Acquire(testCtx(t), id, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		status, raw := post("/session/"+id+"/browser/", good, nil)
+		want(t, status, raw, 409, "Session is busy")
+		status, raw = a.send("DELETE", "/session/"+id+"/browser/", nil)
+		want(t, status, raw, 409, "Session is busy")
+	})
+	t.Run("bad key", func(t *testing.T) {
+		status, raw := a.send("POST", "/session/"+id+"/browser/", browserStartForm(t, good, nil), withKey("nope"))
+		want(t, status, raw, 403, "Invalid API Key")
+		status, raw = a.send("DELETE", "/session/"+id+"/browser/", nil, withKey("nope"))
+		want(t, status, raw, 403, "Invalid API Key")
+	})
+}

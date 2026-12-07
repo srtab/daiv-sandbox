@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -57,9 +58,12 @@ type Manager struct {
 	store *egress.Store
 	proxy *egress.Proxy
 
-	mu     sync.Mutex
-	slots  map[string]*slot
-	timers map[string]map[string]*time.Timer
+	mu            sync.Mutex
+	slots         map[string]*slot
+	timers        map[string]map[string]*time.Timer
+	browserStarts map[string]api.BrowserStartResponse
+
+	browserAvailable atomic.Bool
 }
 
 func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.Proxy) *Manager {

@@ -73,9 +73,11 @@ func run() error {
 		}
 	}
 
+	m := node.NewManager(cfg, d, store, proxy)
+	go m.ProbeBrowserImage(ctx)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           node.NewHandler(node.NewManager(cfg, d, store, proxy), cfg),
+		Handler:           node.NewHandler(m, cfg),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	served := make(chan error, 1)

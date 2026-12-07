@@ -26,6 +26,10 @@ type Config struct {
 	LinkKeepAlive, LinkWriteTimeout time.Duration
 	DefaultCpus                     float64
 
+	BrowserImage        string
+	BrowserStartTimeout time.Duration
+	BrowserPidsLimit    int64
+
 	// Set by sandboxd after EnsureAgent, never read from the environment.
 	AgentVolume string
 	AgentBinary []byte
@@ -55,6 +59,9 @@ func LoadConfig() (Config, error) {
 		LinkWriteTimeout:    r.positiveSeconds("POC_LINK_WRITE_TIMEOUT_SECONDS", 10),
 		DefaultCpus:         r.nonNegativeFloat("POC_DEFAULT_CPUS", 2),
 		CommandTimeout:      time.Duration(r.int("POC_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
+		BrowserImage:        r.str("POC_BROWSER_IMAGE", "ghcr.io/srtab/daiv-sandbox-browser:0.6.0"),
+		BrowserStartTimeout: r.positiveSeconds("POC_BROWSER_START_TIMEOUT_SECONDS", 20),
+		BrowserPidsLimit:    r.int("POC_BROWSER_PIDS_LIMIT", 1024, 1, math.MaxInt64),
 	}
 	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
 		r.fail("POC_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)

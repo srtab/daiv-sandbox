@@ -55,6 +55,8 @@ func newHandler(m *Manager, cfg Config) *handler {
 		"PUT /session/{id}/egress/{$}":     h.auth(h.updateEgress),
 		"POST /session/{id}/exec/{$}":      h.auth(h.execStart),
 		"GET /session/{id}/exec/{exec_id}": h.auth(h.execGet),
+		"POST /session/{id}/browser/{$}":   h.auth(h.startBrowser),
+		"DELETE /session/{id}/browser/{$}": h.auth(h.stopBrowser),
 		"GET /-/health/{$}":                h.health,
 		"GET /-/version/{$}":               h.version,
 		"GET /-/capabilities/{$}":          h.capabilities,
@@ -274,7 +276,8 @@ func (h *handler) getSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// closeSession never restarts a stopped sandbox and, like today, answers 204 for one that is gone.
+// closeSession stops the browser first, never restarts a stopped sandbox and, like today, answers 204 for
+// one that is gone.
 func (h *handler) closeSession(w http.ResponseWriter, r *http.Request) {
 	force, err := pydanticBool(r, "force")
 	if err != nil {
@@ -282,6 +285,9 @@ func (h *handler) closeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.session(w, r, false, workspaceNotFound, func(ctx context.Context, id string) error {
+		if _, err := h.m.StopBrowser(ctx, id, force); err != nil {
+			log.Printf("node: closing the browser of %s: %v", id, err)
+		}
 		op, action := h.m.Stop, "stopped"
 		if force {
 			op, action = h.m.Remove, "removed"
@@ -416,7 +422,7 @@ func (h *handler) version(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *handler) capabilities(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, api.Capabilities{Browser: false})
+	writeJSON(w, http.StatusOK, api.Capabilities{Browser: h.m.BrowserAvailable()})
 }
 
 func (h *handler) nodeStatus(w http.ResponseWriter, r *http.Request) {

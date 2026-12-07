@@ -1,0 +1,527 @@
+package node
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"mime/multipart"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
+)
+
+const (
+	testBrowserImage = "ghcr.io/srtab/daiv-sandbox-browser:0.6.0"
+	probeArgv        = "ExecAs python3 -I /opt/daiv/launch.py --probe"
+	saveTabsArgv     = "ExecAs python3 -I /opt/daiv/save_tabs.py --close"
+	markerPath       = "/home/daiv-sandbox/.daiv/browser"
+	browserCAFile    = "/home/browser/.daiv/egress-ca.crt"
+)
+
+func withBrowser(cfg Config) Config {
+	cfg.BrowserImage, cfg.BrowserStartTimeout, cfg.BrowserPidsLimit = testBrowserImage, 20*time.Second, 1024
+	return cfg
+}
+
+type testExtension struct {
+	archive []byte
+	digest  string
+}
+
+func newExtension(t *testing.T, tag string) testExtension {
+	t.Helper()
+	archive := zipOf(t, zipMember{name: "manifest.json", content: `{"name":"` + tag + `"}`}, zipMember{name: "bg.js", content: tag})
+	sum := sha256.Sum256(archive)
+	return testExtension{archive: archive, digest: hex.EncodeToString(sum[:])}
+}
+
+func (e testExtension) path() string { return "/opt/daiv/extension/" + e.digest }
+
+func (e testExtension) req(memory int64, cpus float64) api.BrowserStartRequest {
+	return api.BrowserStartRequest{MemoryBytes: memory, Cpus: cpus, ExtensionSHA256: e.digest}
+}
+
+func (e testExtension) launchArgv() string {
+	return "ExecAs python3 -I /opt/daiv/launch.py --extension " + e.path() + " --timeout 20"
+}
+
+func mustStartBrowser(t *testing.T, m *Manager, id string, req api.BrowserStartRequest, archive []byte) api.BrowserStartResponse {
+	t.Helper()
+	resp, err := m.StartBrowser(testCtx(t), id, req, archive)
+	if err != nil {
+		t.Fatalf("StartBrowser: %v", err)
+	}
+	return resp
+}
+
+func wantHTTPError(t *testing.T, err error, status int, detail string) {
+	t.Helper()
+	var he *httpError
+	if !errors.As(err, &he) || he.status != status || he.detail != detail {
+		t.Fatalf("error %v, want %d %q", err, status, detail)
+	}
+}
+
+func startResponse(started bool, profile string, urls ...string) api.BrowserStartResponse {
+	return api.BrowserStartResponse{
+		Started: started, Profile: profile, RestoredURLs: append([]string{}, urls...), DevtoolsPort: 39222, BrowserWSPath: fakeWSPath,
+	}
+}
+
+func wantStart(t *testing.T, got, want api.BrowserStartResponse) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("start response:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// execsSince lists the ExecAs calls journalled after the first n entries.
+func execsSince(f *fakeDriver, n int) []string {
+	var out []string
+	for _, op := range f.journal()[n:] {
+		if strings.HasPrefix(op, "ExecAs ") {
+			out = append(out, op)
+		}
+	}
+	return out
+}
+
+func lastLaunch(t *testing.T, f *fakeDriver) string {
+	t.Helper()
+	ops := f.journal()
+	for i := len(ops) - 1; i >= 0; i-- {
+		if strings.Contains(ops[i], "launch.py --extension") {
+			return ops[i]
+		}
+	}
+	t.Fatal("no launch")
+	return ""
+}
+
+func browserStartForm(t *testing.T, request string, archive []byte) form {
+	t.Helper()
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	if err := w.WriteField("request", request); err != nil {
+		t.Fatal(err)
+	}
+	if archive != nil {
+		fw, err := w.CreateFormFile("extension_archive", "extension.zip")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fw.Write(archive); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return form{ctype: w.FormDataContentType(), data: b.Bytes()}
+}
+
+func requestJSON(t *testing.T, req api.BrowserStartRequest) string {
+	t.Helper()
+	b, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func newBrowserAPI(t *testing.T, cfg Config) *apiRig {
+	t.Helper()
+	a := newAPI(t, cfg)
+	a.f.set(func(f *fakeDriver) { f.images[cfg.BrowserImage] = true })
+	a.m.ProbeBrowserImage(testCtx(t))
+	if !a.m.BrowserAvailable() {
+		t.Fatal("browser not available after a probe that found the image")
+	}
+	return a
+}
+
+func TestStartBrowserFirstThenAgain(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	id, _ := create(t, m, api.StartSessionRequest{})
+	ext := newExtension(t, "a")
+
+	wantStart(t, mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive), startResponse(true, "empty"))
+	c := f.browserOf(id)
+	want := driver.BrowserSpec{
+		Image: testBrowserImage, Node: "node-a", Runtime: "runsc", SessionID: id, MemoryBytes: minBrowserMemory,
+		NanoCPUs: 1_000_000_000, PidsLimit: 1024, AgentVolume: "daiv-poc-agent-test",
+		InitFiles: []driver.InitFile{{Path: "/run/daiv-agent", Dir: true, Mode: 0o700, UID: 1000, GID: 1000}},
+	}
+	if !reflect.DeepEqual(*c.browser, want) {
+		t.Fatalf("browser spec:\n got %+v\nwant %+v", *c.browser, want)
+	}
+	if _, ok := f.fileOf(c.id, ext.path()+"/manifest.json"); !ok || !c.running || c.extension != ext.path() {
+		t.Fatalf("browser after the first start: running %v, extension %q", c.running, c.extension)
+	}
+	if got := lastLaunch(t, f); got != ext.launchArgv() {
+		t.Fatalf("launch %q, want %q", got, ext.launchArgv())
+	}
+
+	n := len(f.journal())
+	wantStart(t, mustStartBrowser(t, m, id, ext.req(512<<20, 1.5), nil), startResponse(false, "empty"))
+	if c.memory != 512<<20 || c.cpus != 1_500_000_000 {
+		t.Fatalf("limits after the second start: %d bytes, %d nano CPUs", c.memory, c.cpus)
+	}
+	if got := execsSince(f, n); !slices.Equal(got, []string{probeArgv}) {
+		t.Fatalf("second start ran %q, want only the probe", got)
+	}
+	if f.browserOf(id) != c || f.read(func(f *fakeDriver) int { return len(f.created) }) != 2 {
+		t.Fatal("the second start created a container")
+	}
+}
+
+func TestStartBrowserOtherExtensionRelaunches(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	id, _ := create(t, m, api.StartSessionRequest{})
+	a, b := newExtension(t, "a"), newExtension(t, "b")
+	mustStartBrowser(t, m, id, a.req(minBrowserMemory, 1), a.archive)
+	c := f.browserOf(id)
+	tabs := []string{"https://one.test/", "https://two.test/"}
+	f.set(func(*fakeDriver) { c.tabs = tabs })
+
+	n := len(f.journal())
+	wantStart(t, mustStartBrowser(t, m, id, b.req(minBrowserMemory, 1), b.archive), startResponse(true, "restored", tabs...))
+	if got, want := execsSince(f, n), []string{probeArgv, saveTabsArgv, b.launchArgv()}; !slices.Equal(got, want) {
+		t.Fatalf("relaunch ran\n %q\nwant\n %q", got, want)
+	}
+	if f.browserOf(id) != c || c.extension != b.path() {
+		t.Fatalf("relaunch: same container %v, extension %q", f.browserOf(id) == c, c.extension)
+	}
+}
+
+func TestStartBrowserMissingArchive412KeepsRunning(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	id, _ := create(t, m, api.StartSessionRequest{})
+	a, b := newExtension(t, "a"), newExtension(t, "b")
+	mustStartBrowser(t, m, id, a.req(minBrowserMemory, 1), a.archive)
+	n := len(f.journal())
+
+	_, err := m.StartBrowser(testCtx(t), id, b.req(minBrowserMemory, 1), nil)
+	wantHTTPError(t, err, http.StatusPreconditionFailed, "extension missing")
+	c := f.browserOf(id)
+	if c == nil || !c.running || !c.launched || c.extension != a.path() {
+		t.Fatal("a 412 disturbed the running browser")
+	}
+	if got := execsSince(f, n); !slices.Equal(got, []string{probeArgv}) {
+		t.Fatalf("a 412 ran %q, want only the probe", got)
+	}
+}
+
+func TestStartBrowserBadDigestOrZip422(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	a, b := newExtension(t, "a"), newExtension(t, "b")
+	notZip := []byte("not a zip")
+	sum := sha256.Sum256(notZip)
+	cases := []struct {
+		name    string
+		req     api.BrowserStartRequest
+		archive []byte
+		detail  string
+	}{
+		{"digest mismatch", b.req(minBrowserMemory, 1), a.archive, "extension archive does not match extension_sha256"},
+		{"not a zip", api.BrowserStartRequest{MemoryBytes: minBrowserMemory, Cpus: 1, ExtensionSHA256: hex.EncodeToString(sum[:])},
+			notZip, "extension archive is not a zip file"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name+" new container", func(t *testing.T) {
+			id, _ := create(t, m, api.StartSessionRequest{})
+			_, err := m.StartBrowser(testCtx(t), id, tc.req, tc.archive)
+			wantHTTPError(t, err, http.StatusUnprocessableEntity, tc.detail)
+			if f.browserOf(id) != nil {
+				t.Fatal("the new browser container was kept")
+			}
+		})
+		t.Run(tc.name+" running browser", func(t *testing.T) {
+			id, _ := create(t, m, api.StartSessionRequest{})
+			mustStartBrowser(t, m, id, a.req(minBrowserMemory, 1), a.archive)
+			_, err := m.StartBrowser(testCtx(t), id, tc.req, tc.archive)
+			wantHTTPError(t, err, http.StatusUnprocessableEntity, tc.detail)
+			if c := f.browserOf(id); c == nil || !c.launched || c.extension != a.path() {
+				t.Fatal("a 422 disturbed the running browser")
+			}
+		})
+	}
+}
+
+func TestStartBrowserNotReady503RemovesNewContainer(t *testing.T) {
+	t.Run("exit 5", func(t *testing.T) {
+		a := newBrowserAPI(t, withBrowser(testConfig()))
+		id := a.createSession(api.StartSessionRequest{})
+		ext := newExtension(t, "a")
+		a.f.set(func(f *fakeDriver) { f.launchExit = 5 })
+		raw := a.expect(503, "POST", "/session/"+id+"/browser/", browserStartForm(t, requestJSON(t, ext.req(minBrowserMemory, 1)), ext.archive))
+		if d := detailOf(t, raw); d != "browser not ready in time" {
+			t.Fatalf("detail %q", d)
+		}
+		if a.f.browserOf(id) != nil {
+			t.Fatal("the new browser container was kept")
+		}
+	})
+	t.Run("launch deadline", func(t *testing.T) {
+		old := launchSlack
+		launchSlack = 50 * time.Millisecond
+		t.Cleanup(func() { launchSlack = old })
+		cfg := withBrowser(testConfig())
+		cfg.BrowserStartTimeout = 50 * time.Millisecond
+		a := newBrowserAPI(t, cfg)
+		id := a.createSession(api.StartSessionRequest{})
+		ext := newExtension(t, "a")
+		a.f.set(func(f *fakeDriver) { f.launchDelay = time.Minute })
+		begin := time.Now()
+		raw := a.expect(503, "POST", "/session/"+id+"/browser/", browserStartForm(t, requestJSON(t, ext.req(minBrowserMemory, 1)), ext.archive))
+		if d := detailOf(t, raw); d != "browser not ready in time" {
+			t.Fatalf("detail %q", d)
+		}
+		if took := time.Since(begin); took > 10*time.Second {
+			t.Fatalf("the start took %v", took)
+		}
+		if got := lastLaunch(t, a.f); !strings.HasSuffix(got, " --timeout 0.05") {
+			t.Fatalf("launch %q", got)
+		}
+		if a.f.browserOf(id) != nil {
+			t.Fatal("the new browser container was kept")
+		}
+	})
+}
+
+func TestStartBrowserLaunchFailure500(t *testing.T) {
+	a := newBrowserAPI(t, withBrowser(testConfig()))
+	id := a.createSession(api.StartSessionRequest{})
+	ext := newExtension(t, "a")
+	a.f.set(func(f *fakeDriver) { f.launchExit = 1 })
+	raw := a.expect(500, "POST", "/session/"+id+"/browser/", browserStartForm(t, requestJSON(t, ext.req(minBrowserMemory, 1)), ext.archive))
+	if d := detailOf(t, raw); d != "browser failed to start" {
+		t.Fatalf("detail %q", d)
+	}
+	if a.f.browserOf(id) != nil {
+		t.Fatal("the new browser container was kept")
+	}
+}
+
+func TestStartBrowserResetWhenMarkerButNoContainer(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	id, _ := create(t, m, api.StartSessionRequest{})
+	ext := newExtension(t, "a")
+	mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive)
+	if err := f.RemoveBrowser(testCtx(t), f.browserOf(id).id); err != nil {
+		t.Fatal(err)
+	}
+	wantStart(t, mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive), startResponse(true, "reset"))
+}
+
+func TestStartBrowserUnreadableTabsReset(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	id, _ := create(t, m, api.StartSessionRequest{})
+	ext := newExtension(t, "a")
+	f.set(func(f *fakeDriver) { f.unreadableTabs = true })
+	wantStart(t, mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive), startResponse(true, "reset"))
+}
+
+func TestStartBrowserCAOnlyWithEgress(t *testing.T) {
+	rig := newEgressRig(t, "127.0.0.1:1")
+	rig.m.cfg = withBrowser(rig.m.cfg)
+	ext := newExtension(t, "a")
+	for name, policy := range map[string]*api.EgressConfigRequest{"egress": allowAll(), "no egress": nil} {
+		t.Run(name, func(t *testing.T) {
+			id, _ := create(t, rig.m, api.StartSessionRequest{Egress: policy})
+			mustStartBrowser(t, rig.m, id, ext.req(minBrowserMemory, 1), ext.archive)
+			bid := rig.f.browserOf(id).id
+			ca, hasCA := rig.f.fileOf(bid, browserCAFile)
+			launch := lastLaunch(t, rig.f)
+			if policy == nil {
+				if hasCA || strings.Contains(launch, "--ca") {
+					t.Fatalf("CA staged without egress: file %v, launch %q", hasCA, launch)
+				}
+				return
+			}
+			dir, hasDir := rig.f.fileOf(bid, "/home/browser/.daiv")
+			if !hasCA || ca.Dir || ca.Mode != 0o644 || ca.UID != 1000 || ca.GID != 1000 || !bytes.Equal(ca.Content, rig.ca) {
+				t.Fatalf("CA file %+v (present %v)", ca, hasCA)
+			}
+			if !hasDir || !dir.Dir || dir.Mode != 0o755 || dir.UID != 1000 || dir.GID != 1000 {
+				t.Fatalf("CA directory %+v (present %v)", dir, hasDir)
+			}
+			if want := ext.launchArgv() + " --ca " + browserCAFile; launch != want {
+				t.Fatalf("launch %q, want %q", launch, want)
+			}
+		})
+	}
+}
+
+func TestStartBrowserWritesMarker(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	ext := newExtension(t, "a")
+	id, cid := create(t, m, api.StartSessionRequest{})
+	mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive)
+	marker, ok := f.fileOf(cid, markerPath)
+	if !ok || marker.Dir || marker.Mode != 0o644 || marker.UID != m.cfg.RunUID || marker.GID != m.cfg.RunGID || len(marker.Content) != 0 {
+		t.Fatalf("marker %+v (present %v)", marker, ok)
+	}
+	dir, ok := f.fileOf(cid, "/home/daiv-sandbox/.daiv")
+	if !ok || !dir.Dir || dir.Mode != 0o755 || dir.UID != m.cfg.RunUID || dir.GID != m.cfg.RunGID {
+		t.Fatalf("marker directory %+v (present %v)", dir, ok)
+	}
+
+	t.Run("failure only logged", func(t *testing.T) {
+		id, cid := create(t, m, api.StartSessionRequest{})
+		f.set(func(f *fakeDriver) { f.containers[cid].copyErr = errors.New("disk full") })
+		wantStart(t, mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive), startResponse(true, "empty"))
+	})
+}
+
+func TestStartBrowserAfterNodeRestart(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	id, _ := create(t, m, api.StartSessionRequest{})
+	ext := newExtension(t, "a")
+	mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive)
+
+	restarted := NewManager(m.cfg, f, openStore(t), nil)
+	wantStart(t, mustStartBrowser(t, restarted, id, ext.req(minBrowserMemory, 1), nil), startResponse(false, "restored"))
+	if restarted.current(browserKey(id)) == nil {
+		t.Fatal("the restarted node did not link to the running browser")
+	}
+}
+
+func TestStopBrowser(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	ctx := testCtx(t)
+	id, _ := create(t, m, api.StartSessionRequest{})
+	ext := newExtension(t, "a")
+	empty := api.BrowserStopResponse{SavedURLs: []string{}}
+
+	mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive)
+	c := f.browserOf(id)
+	tabs := []string{"https://one.test/", "https://two.test/"}
+	f.set(func(*fakeDriver) { c.tabs = tabs })
+	resp, err := m.StopBrowser(ctx, id, false)
+	if err != nil || !reflect.DeepEqual(resp, api.BrowserStopResponse{SavedURLs: tabs}) {
+		t.Fatalf("plain stop = %+v, %v", resp, err)
+	}
+	if f.browserOf(id) != c || c.running || m.current(browserKey(id)) != nil {
+		t.Fatalf("after a plain stop: kept %v, running %v, link %v", f.browserOf(id) == c, c.running, m.current(browserKey(id)) != nil)
+	}
+	wantStart(t, mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), nil), startResponse(true, "restored", tabs...))
+
+	f.set(func(*fakeDriver) { c.oomKilled = true })
+	n := len(f.journal())
+	resp, err = m.StopBrowser(ctx, id, true)
+	if err != nil || !reflect.DeepEqual(resp, api.BrowserStopResponse{SavedURLs: []string{}, OOMKilled: true}) {
+		t.Fatalf("forced stop = %+v, %v", resp, err)
+	}
+	if f.browserOf(id) != nil || m.current(browserKey(id)) != nil {
+		t.Fatal("a forced stop kept the browser or its link")
+	}
+	if got := execsSince(f, n); len(got) != 0 {
+		t.Fatalf("a forced stop ran %q", got)
+	}
+	wantStart(t, mustStartBrowser(t, m, id, ext.req(minBrowserMemory, 1), ext.archive), startResponse(true, "reset"))
+	if _, err := m.StopBrowser(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, sid := range map[string]string{
+		"no browser":      id,
+		"unknown session": sessionid.Format("node-a", randomContainerID()),
+		"another node":    sessionid.Format("node-b", randomContainerID()),
+		"malformed":       "not-an-id",
+	} {
+		resp, err := m.StopBrowser(ctx, sid, false)
+		if err != nil || !reflect.DeepEqual(resp, empty) {
+			t.Errorf("%s: stop = %+v, %v", name, resp, err)
+		}
+	}
+}
+
+func TestCloseSessionStopsBrowserFirst(t *testing.T) {
+	a := newBrowserAPI(t, withBrowser(testConfig()))
+	ext := newExtension(t, "a")
+	start := func() string {
+		id := a.createSession(api.StartSessionRequest{})
+		a.expect(200, "POST", "/session/"+id+"/browser/", browserStartForm(t, requestJSON(t, ext.req(minBrowserMemory, 1)), ext.archive))
+		return id
+	}
+
+	id := start()
+	n := len(a.f.journal())
+	a.expect(204, "DELETE", "/session/"+id+"/", nil)
+	if got, want := a.f.journal()[n:], []string{saveTabsArgv, "StopBrowser", "Stop"}; !slices.Equal(got, want) {
+		t.Fatalf("plain close ran %q, want %q", got, want)
+	}
+	if c := a.f.browserOf(id); c == nil || c.running {
+		t.Fatal("a plain close did not stop and keep the browser")
+	}
+
+	id = start()
+	n = len(a.f.journal())
+	a.expect(204, "DELETE", "/session/"+id+"/?force=true", nil)
+	if got, want := a.f.journal()[n:], []string{"RemoveBrowser", "Remove"}; !slices.Equal(got, want) {
+		t.Fatalf("forced close ran %q, want %q", got, want)
+	}
+	if a.f.browserOf(id) != nil || a.f.container(a.cid(id)) != nil {
+		t.Fatal("a forced close kept the browser or the sandbox")
+	}
+}
+
+func TestBrowserCapabilities(t *testing.T) {
+	ext := newExtension(t, "a")
+	caps := func(a *apiRig) string {
+		return strings.TrimSpace(string(a.expect(200, "GET", "/-/capabilities/", nil, withKey(""))))
+	}
+	start := func(a *apiRig, id string) []byte {
+		return a.expect(503, "POST", "/session/"+id+"/browser/", browserStartForm(a.t, requestJSON(a.t, ext.req(minBrowserMemory, 1)), ext.archive))
+	}
+
+	t.Run("image present", func(t *testing.T) {
+		a := newAPI(t, withBrowser(testConfig()))
+		if got := caps(a); got != `{"browser":false}` {
+			t.Fatalf("capabilities before the probe = %s", got)
+		}
+		a.f.set(func(f *fakeDriver) { f.images[testBrowserImage] = true })
+		a.m.ProbeBrowserImage(testCtx(t))
+		if got := caps(a); got != `{"browser":true}` || len(a.f.pulls) != 0 {
+			t.Fatalf("capabilities = %s after %d pulls", got, len(a.f.pulls))
+		}
+	})
+
+	t.Run("pull fails", func(t *testing.T) {
+		a := newAPI(t, withBrowser(testConfig()))
+		a.f.set(func(f *fakeDriver) { f.pullErr = errors.New("registry down") })
+		a.m.ProbeBrowserImage(testCtx(t))
+		if got := caps(a); got != `{"browser":false}` || !slices.Equal(a.f.pulls, []string{testBrowserImage}) {
+			t.Fatalf("capabilities = %s after pulls %v", got, a.f.pulls)
+		}
+		id := a.createSession(api.StartSessionRequest{})
+		if d := detailOf(t, start(a, id)); d != "browser image unavailable" {
+			t.Fatalf("detail %q", d)
+		}
+	})
+
+	t.Run("image gone at create", func(t *testing.T) {
+		a := newBrowserAPI(t, withBrowser(testConfig()))
+		a.f.set(func(f *fakeDriver) {
+			delete(f.images, testBrowserImage)
+			f.pullErr = errors.New("registry down")
+		})
+		id := a.createSession(api.StartSessionRequest{})
+		if d := detailOf(t, start(a, id)); d != "browser image unavailable" {
+			t.Fatalf("detail %q", d)
+		}
+		if a.f.browserOf(id) != nil {
+			t.Fatal("a browser container exists without its image")
+		}
+	})
+}
