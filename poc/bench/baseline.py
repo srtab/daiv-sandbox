@@ -1,0 +1,165 @@
+"""Today's service as DAIV deploys it: the repo's root Dockerfile as a container on 127.0.0.1:8888.
+
+python poc/bench/baseline.py build | start --runtime runsc|runc --results-dir DIR | stop --results-dir DIR
+
+The reaper is off, so the dev stack's own sessions are never reaped. stop force-deletes, through the API, only
+the sessions in <results>/sessions.jsonl, checks that their sandboxes and egress triads are gone, removes any
+that are not by exact id, and only reports sandboxes it did not create.
+"""
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+
+import httpx
+from common import (
+    BASELINE_CONTAINER,
+    EGRESS_LABEL,
+    REPO_ROOT,
+    SECRETS,
+    TODAY_URL,
+    BenchError,
+    docker,
+    now,
+    read_json,
+    results_dir,
+    secret,
+    wait_http,
+    write_json,
+)
+
+IMAGE = BASELINE_CONTAINER
+LABEL = "daiv.poc.baseline"
+SIDECAR_IMAGE = "poc-sidecar-baseline:latest"
+EGRESS_NETWORK = "poc-egress"
+DOCKER_SOCK = "/var/run/docker.sock"
+CA_DIR = "/run/secrets/poc-egress"
+
+
+def build() -> None:
+    gid = Path(DOCKER_SOCK).stat().st_gid
+    cmd = ["docker", "build", "--network", "host", "--build-arg", f"DOCKER_GID={gid}", "-t", IMAGE, str(REPO_ROOT)]
+    subprocess.run(cmd, check=True)
+
+
+def _ours() -> bool:
+    out = docker("ps", "-aq", "--filter", f"name=^/{BASELINE_CONTAINER}$", "--filter", f"label={LABEL}")
+    return bool(out.strip())
+
+
+def _report(results: Path) -> dict:
+    path = results / "baseline.json"
+    return read_json(path) if path.exists() else {}
+
+
+def start(runtime: str, results: Path) -> dict:
+    if docker("ps", "-aq", "--filter", f"name=^/{BASELINE_CONTAINER}$").strip():
+        raise BenchError(f"{BASELINE_CONTAINER} already exists: run `baseline.py stop` for its results dir first")
+    env = {
+        "DAIV_SANDBOX_RUNTIME": runtime,
+        "DAIV_SANDBOX_REAPER_ENABLED": "false",
+        "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": f"{CA_DIR}/egress-ca.crt",
+        "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": f"{CA_DIR}/egress-ca.key",
+        "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": EGRESS_NETWORK,
+        "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": SIDECAR_IMAGE,
+    }
+    mounts = {
+        DOCKER_SOCK: DOCKER_SOCK,
+        str(SECRETS / "api-key"): "/run/secrets/DAIV_SANDBOX_API_KEY",
+        str(SECRETS / "egress-ca.crt"): f"{CA_DIR}/egress-ca.crt",
+        str(SECRETS / "egress-ca.key"): f"{CA_DIR}/egress-ca.key",
+    }
+    args = ["run", "-d", "--name", BASELINE_CONTAINER, "--label", f"{LABEL}=service", "-p", "127.0.0.1:8888:8000"]
+    for path in (Path(DOCKER_SOCK), SECRETS / "api-key"):
+        args += ["--group-add", str(path.stat().st_gid)]
+    for src, dst in mounts.items():
+        args += ["-v", f"{src}:{dst}" + ("" if src == DOCKER_SOCK else ":ro")]
+    for name, value in env.items():
+        args += ["-e", f"{name}={value}"]
+    cid = docker(*args, IMAGE).strip()
+    wait_http(TODAY_URL, 120)
+    version = httpx.get(f"{TODAY_URL}/-/version/", timeout=10).json()["version"]
+    report = {
+        "started_at": now(),
+        "container": cid,
+        "image": docker("image", "inspect", "--format", "{{.Id}}", IMAGE).strip(),
+        "version": version,
+        "env": env,
+    }
+    write_json(results / "baseline.json", report)
+    return report
+
+
+def _ledger(results: Path) -> list[dict]:
+    path = results / "sessions.jsonl"
+    if not path.exists():
+        return []
+    return [e for e in map(json.loads, path.read_text().splitlines()) if e["target"] == "today"]
+
+
+def _exists(kind: str, *filters: str) -> list[str]:
+    args = [kind, "ls", "-q", "--no-trunc"] if kind == "network" else ["ps", "-aq", "--no-trunc"]
+    for f in filters:
+        args += ["--filter", f]
+    return docker(*args).split()
+
+
+def stop(results: Path) -> dict:
+    report = _report(results)
+    entries = _ledger(results)
+    tracked = {e["session_id"] for e in entries}
+    report["untracked_sandboxes"] = []
+    if _ours():
+        created_since = _exists("container", f"since={BASELINE_CONTAINER}", "label=daiv.sandbox.type")
+        report["untracked_sandboxes"] = sorted(set(created_since) - tracked)
+    deletes = {}
+    with httpx.Client(base_url=TODAY_URL, headers={"X-API-Key": secret("api-key")}, timeout=300) as client:
+        for sid in sorted(tracked):
+            try:
+                deletes[sid] = client.delete(f"/session/{sid}/", params={"force": "true"}).status_code
+            except httpx.HTTPError as exc:
+                deletes[sid] = f"{type(exc).__name__}: {exc}"
+    leftovers = []
+    for entry in entries:
+        leftovers += [("container", c) for c in _exists("container", f"id={entry['session_id']}")]
+        if entry["egress_token"]:
+            token = f"label={EGRESS_LABEL}={entry['egress_token']}"
+            leftovers += [("container", c) for c in _exists("container", token)]
+            leftovers += [("network", n) for n in _exists("network", token)]
+    for kind, rid in leftovers:
+        if kind == "container":
+            docker("rm", "-f", "-v", rid, check=False)
+        else:
+            docker("network", "rm", rid, check=False)
+    report.update({
+        "stopped_at": now(),
+        "tracked_sessions": len(tracked),
+        "delete_status": {sid: code for sid, code in deletes.items() if code != 204},
+        "leftovers_removed": [f"{kind} {rid}" for kind, rid in leftovers],
+    })
+    if _ours():
+        docker("rm", "-f", "-v", BASELINE_CONTAINER)
+    report["container_removed"] = not docker("ps", "-aq", "--filter", f"name=^/{BASELINE_CONTAINER}$").strip()
+    write_json(results / "baseline.json", report)
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=["build", "start", "stop"])
+    parser.add_argument("--runtime", choices=["runsc", "runc"], default="runsc")
+    parser.add_argument("--results-dir", type=lambda p: results_dir(Path(p)))
+    args = parser.parse_args()
+    if args.action == "build":
+        build()
+    elif args.action == "start":
+        print(json.dumps(start(args.runtime, args.results_dir or results_dir()), indent=1))
+    else:
+        if args.results_dir is None:
+            parser.error("stop needs --results-dir")
+        print(json.dumps(stop(args.results_dir), indent=1))
+
+
+if __name__ == "__main__":
+    main()

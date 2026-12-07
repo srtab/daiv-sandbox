@@ -176,3 +176,6 @@ benchmarks/results/
 
 # Go POC: generated CA, keys and API keys (poc/scripts/gen-ca.sh)
 poc/.secrets/
+
+# Go POC benchmark results (python poc/bench/run_all.py)
+poc/bench/results/
