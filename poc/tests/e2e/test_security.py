@@ -7,12 +7,14 @@ reports a sha256 of the Authorization it received, never the value.
 import base64
 import functools
 import hashlib
+import io
 import json
 import os
 import re
 import statistics
 import struct
 import subprocess
+import tarfile
 import threading
 import time
 import uuid
@@ -83,10 +85,72 @@ def docker_out(*args: str) -> str:
     return subprocess.run(["docker", *args], check=True, capture_output=True, text=True).stdout
 
 
+def root_sh(container: str, script: str) -> str:
+    return docker_out("exec", "-u", "0", container, "sh", "-c", script)
+
+
 @functools.cache
 def container_ip(container: str, network: str) -> str:
     fmt = f'{{{{(index .NetworkSettings.Networks "{network}").IPAddress}}}}'
     return docker_out("inspect", "-f", fmt, container).strip()
+
+
+SCAN_ERROR = re.compile(r"^(?:grep: (?P<grep>.+)|find: '(?P<find>.+)'): (?P<reason>[^:]+)$")
+SCAN_USERS = ("0", "1000")
+SCAN_DONE = "S-SCAN-DONE"
+
+
+def scan_as(container: str, user: str, script: str) -> tuple[set[str], set[str]]:
+    """Runs `script` in the sandbox as `user` through `docker exec`: (lines it printed, paths it was denied)."""
+    proc = subprocess.run(
+        ["docker", "exec", "-u", user, "-e", "LC_ALL=C", container, "sh", "-c", f"{script}; echo {SCAN_DONE}"],
+        capture_output=True,
+        text=True,
+        timeout=900,
+        check=False,
+    )
+    denied: set[str] = set()
+    errors: list[str] = []
+    for line in proc.stderr.splitlines():
+        m = SCAN_ERROR.match(line)
+        path = (m["grep"] or m["find"]) if m else ""
+        if m and m["reason"] == "Permission denied":
+            denied.add(path)
+        elif not (m and m["reason"] == "No such file or directory" and path.startswith("/proc/")):
+            errors.append(line)
+    printed = set(proc.stdout.splitlines()) - {""}
+    assert SCAN_DONE in printed and not errors, f"scan as uid {user} failed: {errors or proc.stdout[-500:]}"
+    return printed - {SCAN_DONE}, denied
+
+
+def scan_sandbox(container: str, script: str) -> tuple[dict[str, set[str]], dict[str, set[str]], set[str]]:
+    """Runs `script` as root and as uid 1000: what each printed, what each was denied, and what neither could read.
+
+    Root has no capabilities in the sandbox, so neither uid alone can read everything."""
+    found, denied = {}, {}
+    for user in SCAN_USERS:
+        found[user], denied[user] = scan_as(container, user, script)
+
+    def reached(user: str, path: str) -> bool:
+        return not any(path == d or path.startswith(f"{d}/") for d in denied[user])
+
+    every = set().union(*denied.values())
+    return found, denied, {path for path in every if not any(reached(user, path) for user in SCAN_USERS)}
+
+
+def host_copy(container: str, path: str) -> list[tuple[str, tarfile.TarInfo, bytes]]:
+    """`path` read by the Docker daemon (root on the host): (absolute path, header, content) per member."""
+    mounts = docker_out("exec", container, "cat", "/proc/mounts").splitlines()
+    sandbox_only = [m.split()[1] for m in mounts if m.split()[2] != "9p"]
+    hidden = [m for m in sandbox_only if m != "/" and (path == m or path.startswith(f"{m}/"))]
+    assert not hidden, f"{path} is unreadable inside and lives on {hidden}, which the host cannot see"
+    raw = subprocess.run(["docker", "cp", f"{container}:{path}", "-"], check=True, capture_output=True).stdout
+    parent = path.rsplit("/", 1)[0]
+    with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
+        return [
+            (f"{parent}/{m.name}", m, tf.extractfile(m).read() if m.isfile() else b"")  # type: ignore[union-attr]
+            for m in tf.getmembers()
+        ]
 
 
 def require_upstream(client: httpx.Client, session_id: str) -> None:
@@ -114,6 +178,28 @@ def ls_latencies(client: httpx.Client, session_id: str, *, count: int = 0, secon
 
 def p95(samples: list[float]) -> float:
     return statistics.quantiles(samples, n=20)[-1]
+
+
+class Neighbour:
+    """A session's fs/ls p95 over one window length, measured before and during another session's load."""
+
+    def __init__(self, client: httpx.Client, session_id: str, seconds: float) -> None:
+        self.client, self.session_id, self.seconds = client, session_id, seconds
+        self.baseline = self.window()
+        self.during = float("nan")
+
+    def window(self) -> float:
+        return p95(ls_latencies(self.client, self.session_id, seconds=self.seconds))
+
+    def measure(self) -> None:
+        self.during = self.window()
+
+    def __str__(self) -> str:
+        ratio = self.during / self.baseline
+        return f"neighbour fs/ls p95 {self.baseline * 1e3:.2f} -> {self.during * 1e3:.2f} ms ({ratio:.2f}x)"
+
+    def check(self, load: str) -> None:
+        assert self.during <= LATENCY_FACTOR * self.baseline, f"{self} over {self.seconds} s windows during the {load}"
 
 
 def node_a_status() -> dict:
@@ -209,10 +295,17 @@ def no_self_match(text: str) -> str:
     return "".join(f"[{c}]" for c in text)
 
 
-def test_s2_secret_never_inside(new_session, frame_tap):
+LEAK_SCAN = (
+    "grep -lE {patterns} /proc/[0-9]*/environ /proc/[0-9]*/cmdline; "
+    "find / \\( -path /proc -o -path /sys \\) -prune -o -type f -print0 | xargs -0 -r grep -lE {patterns}"
+)
+
+
+def test_s2_secret_never_inside(new_session, frame_tap, sandbox_container):
     node_a = fresh_node_a()
     canary, token = new_token()
     sid = new_session(image=BENCH_IMAGE, egress=egress(token), client=node_a)
+    container = sandbox_container(sid)
     probe = f"S2-TAP-PROBE-{uuid.uuid4()}"
 
     for url in (f"https://{UPSTREAM}/echo", f"http://{UPSTREAM}/echo"):
@@ -221,25 +314,46 @@ def test_s2_secret_never_inside(new_session, frame_tap):
         assert json.loads(out)["authorization_sha256"] == sha256(token)
         assert canary not in out
 
-    control = f"S2-CONTROL-{uuid.uuid4()}"
-    planted = f"printf %s {control} > /workspace/tmp/control; echo; grep -rlE '{no_self_match(control)}' /workspace"
-    _, out = run(node_a, sid, planted)
-    assert out.split() == ["/workspace/tmp/control"], out
-
-    pattern = no_self_match(canary.removeprefix("S2-CANARY-"))
-    search = (
-        f"grep -lE '{pattern}' /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null; "
-        f"grep -rlE --devices=skip --exclude-dir=proc --exclude-dir=sys '{pattern}' / 2>/dev/null; echo searched"
+    forms = {canary, token, canary.removeprefix("S2-CANARY-")}
+    forms |= {base64.b64encode(f.encode()).decode() for f in (canary, token)}
+    control = {kind: f"S2-CONTROL-{uuid.uuid4()}" for kind in ("user", "root", "root-env", "locked")}
+    planted = (
+        f"printf %s {control['user']} > /workspace/tmp/control; echo; grep -rlE '{no_self_match(control['user'])}' ."
     )
-    _, out = run(node_a, sid, search, timeout=900)
-    assert out.split() == ["searched"], f"token found inside the sandbox: {out}"
+    _, out = run(node_a, sid, f"cd /workspace && {planted}")
+    assert out.split() == ["./tmp/control"], out
+    root_sh(
+        container,
+        f"umask 077 && printf %s {control['root']} > /root/s2-control && mkdir /var/tmp/s2-locked && "
+        f"printf %s {control['locked']} > /var/tmp/s2-locked/control && chmod 000 /var/tmp/s2-locked",
+    )
+    docker_out("exec", "-d", "-u", "0", "-e", f"S2_CONTROL={control['root-env']}", container, "sleep", "600")
+
+    patterns = " ".join(f"-e '{no_self_match(text)}'" for text in (*forms, *control.values()))
+    found, denied, unreadable = scan_sandbox(container, LEAK_SCAN.format(patterns=patterns))
+    root_env = {path for path in found["0"] if re.fullmatch(r"/proc/[0-9]+/environ", path)}
+    assert len(root_env) == 1, f"the root search missed the root process's environ control: {found}"
+    root_only = {"/root/s2-control", *root_env}
+    assert found["0"] | found["1000"] == {"/workspace/tmp/control", *root_only}, f"token or controls found: {found}"
+    assert root_only <= found["0"] and not root_only & found["1000"], f"root-only controls: {found}"
+    assert {"/root", *root_env} <= denied["1000"], f"the root-only controls were readable as uid 1000: {denied}"
+
+    agent_env = {path for path in unreadable if re.fullmatch(r"/proc/[0-9]+/environ", path)}
+    for path in agent_env:
+        cmdline = docker_out("exec", "-u", "0", container, "cat", path.replace("environ", "cmdline"))
+        assert cmdline.startswith("/opt/daiv/daiv-agent\0"), f"{path} is unreadable to every uid: {cmdline!r}"
+    config_env = docker_out("inspect", "-f", "{{json .Config.Env}}", container)
+    assert not [form for form in forms if form in config_env], "the token is in the sandbox's container env"
+    print(f"S2 unreadable inside to root and uid 1000, read from the host instead: {sorted(unreadable)}")
+    copied = [entry for path in sorted(unreadable - agent_env) for entry in host_copy(container, path)]
+    assert any(control["locked"].encode() in data for _, _, data in copied), "the host copy missed the locked control"
+    leaks = [name for name, _, data in copied for form in forms if form.encode() in data]
+    assert not leaks, f"token found inside the sandbox: {leaks}"
 
     raw = frame_tap()
     assert probe.encode() in raw, "the frame tap did not capture this session's frames"
     streams = yamux_streams(raw)
     assert streams is not None, "the frame tap is not a yamux byte stream"
-    forms = {canary, token, canary.removeprefix("S2-CANARY-")}
-    forms |= {base64.b64encode(f.encode()).decode() for f in (canary, token)}
     for form in forms:
         assert form.encode() not in raw, f"{form!r} was sent to the agent"
         for stream, data in streams.items():
@@ -382,7 +496,7 @@ def contained(ok: bool, message: str) -> None:
         pytest.fail(message)  # Failed, not AssertionError, so a latency xfail cannot hide it
 
 
-def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float | None) -> tuple[float, float]:
+def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float | None) -> Neighbour:
     victim = new_session(client=node_a)
     resp = node_a.post("/session/", json={"base_image": DEFAULT_IMAGE} | ({"cpus": cpus} if cpus else {}))
     assert resp.status_code == 200, resp.text
@@ -390,7 +504,7 @@ def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float 
     try:
         container = sandbox_container(bomb)
         started = container_started(container)
-        baseline = ls_latencies(node_a, victim, count=100)
+        neighbour = Neighbour(node_a, victim, seconds=8)
         outcome: dict[str, tuple[int, str]] = {}
         thread = threading.Thread(
             target=lambda: outcome.update(bomb=run(node_a, bomb, ":(){ :|:& };:", timeout=15)), daemon=True
@@ -398,7 +512,7 @@ def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float 
         thread.start()
         time.sleep(3)
         try:
-            during = ls_latencies(node_a, victim, seconds=8)
+            neighbour.measure()
         except AssertionError as exc:
             pytest.fail(f"the neighbour's fs/ls failed during the bomb: {exc}")
         contained(healthy(NODE_A_URL) and healthy(POC_URL), "node-a or the router stopped answering /-/health/")
@@ -411,11 +525,8 @@ def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float 
             and docker_out("inspect", "-f", "{{.State.Running}}", container).strip() == "true",
             "the fork bomb took its own sandbox down",
         )
-        print(
-            f"S5 cpus={cpus}: bomb run exit {outcome['bomb'][0]}; neighbour fs/ls p95 {p95(baseline) * 1e3:.2f} ms "
-            f"before, {p95(during) * 1e3:.2f} ms during; bomb sandbox {stats.strip()}"
-        )
-        return p95(baseline), p95(during)
+        print(f"S5 cpus={cpus}: bomb run exit {outcome['bomb'][0]}; {neighbour}; bomb sandbox {stats.strip()}")
+        return neighbour
     finally:
         node_a.delete(f"/session/{bomb}/", params={"force": "true"})
 
@@ -432,7 +543,8 @@ def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float 
                 reason=(
                     "spec S5 claims pids_limit alone keeps a neighbour's fs ops within 2x; the agent (PID 1) reaps "
                     "the bomb's orphans at once, so with no CPU quota the bomb churns forks on ~14 of 16 host cores "
-                    "and the neighbour's fs/ls p95 rises ~3.5x under runsc (2.1 -> 7.5 ms) and ~5x under runc"
+                    "and the neighbour's fs/ls p95 over equal 8 s windows rises 2.9x-3.8x under runsc (6 of 6 runs) "
+                    "and ~5x under runc"
                 ),
             ),
         ),
@@ -440,10 +552,7 @@ def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float 
     ],
 )
 def test_s5_fork_bomb(node_a, new_session, sandbox_container, cpus):
-    baseline, during = fork_bomb(node_a, new_session, sandbox_container, cpus=cpus)
-    assert during <= LATENCY_FACTOR * baseline, (
-        f"neighbour fs/ls p95 {during * 1e3:.2f} ms during the bomb vs {baseline * 1e3:.2f} ms before"
-    )
+    fork_bomb(node_a, new_session, sandbox_container, cpus=cpus).check("fork bomb")
 
 
 # --- S6 ---------------------------------------------------------------------------------------------------------
@@ -624,12 +733,12 @@ print(counts)
 def test_s7_junk_to_agent(node_a, new_session, sandbox_container):
     target, other = new_session(client=node_a), new_session(client=node_a)
     started = container_started(sandbox_container(target))
-    baseline = ls_latencies(node_a, other, count=100)
+    neighbour = Neighbour(node_a, other, seconds=3)
 
     outcome: dict[str, tuple[int, str]] = {}
     thread = threading.Thread(target=lambda: outcome.update(junk=python(node_a, target, JUNK_TO_AGENT, timeout=300)))
     thread.start()
-    during = ls_latencies(node_a, other, seconds=3)
+    neighbour.measure()
     thread.join(timeout=400)
 
     rc, out = outcome["junk"]
@@ -639,9 +748,7 @@ def test_s7_junk_to_agent(node_a, new_session, sandbox_container):
     for sid in (target, other):
         ls_latencies(node_a, sid, count=3)
     assert run(node_a, target, "echo alive") == (0, "alive\n")
-    assert p95(during) <= LATENCY_FACTOR * p95(baseline), (
-        f"other session's fs/ls p95 {p95(during) * 1e3:.2f} ms during the junk vs {p95(baseline) * 1e3:.2f} ms before"
-    )
+    neighbour.check("junk")
 
 
 def test_s7_hostile_agent_socket(node_a, new_session):
@@ -649,18 +756,17 @@ def test_s7_hostile_agent_socket(node_a, new_session):
     hostile, other = new_session(client=node_a), new_session(client=node_a)
     node_started = container_started(NODE_A)
     before = node_a_status()
-    baseline = ls_latencies(node_a, other, count=100)
+    neighbour = Neighbour(node_a, other, seconds=15)
 
     resp = node_a.post(f"/session/{hostile}/exec/", json={"command": f"python3 - 20 <<'PY'\n{HIJACK_AGENT_SOCKET}\nPY"})
     assert resp.status_code == 200, resp.text
     exec_id = resp.json()["exec_id"]
     time.sleep(2)
 
-    victim: dict[str, list[float]] = {}
-    thread = threading.Thread(target=lambda: victim.update(during=ls_latencies(node_a, other, seconds=15)))
+    thread = threading.Thread(target=neighbour.measure)
     thread.start()
     answers: list[tuple[int, float]] = []
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + neighbour.seconds
     while time.monotonic() < deadline:
         started = time.perf_counter()
         status = node_a.post(f"/session/{hostile}/fs/ls", json={"path": "/workspace"}, timeout=120).status_code
@@ -671,9 +777,7 @@ def test_s7_hostile_agent_socket(node_a, new_session):
     assert container_started(NODE_A) == node_started, "sandboxd restarted"
     assert {status for status, _ in answers} <= {200, 503}, answers
     assert max(elapsed for _, elapsed in answers) < 60, answers
-    assert p95(victim["during"]) <= LATENCY_FACTOR * p95(baseline), (
-        f"other session's fs/ls p95 {p95(victim['during']) * 1e3:.2f} ms vs {p95(baseline) * 1e3:.2f} ms before"
-    )
+    neighbour.check("hostile socket")
 
     deadline = time.monotonic() + 60
     while node_a.post(f"/session/{hostile}/fs/ls", json={"path": "/workspace"}).status_code != 200:
@@ -699,8 +803,9 @@ def test_s7_hostile_agent_socket(node_a, new_session):
                 raises=AssertionError,
                 strict=False,
                 reason=(
-                    "not strict: with no CPU quota the flooding sandbox holds 3.4-4.8 host cores under runsc and the "
-                    "neighbour's fs/ls p95 ratio straddles the 2x bound (1.2x-2.2x; 2 of 7 runs over)"
+                    "not strict: with no CPU quota the flooding sandbox holds 3.3-7.5 host cores under runsc and the "
+                    "neighbour's fs/ls p95 ratio over equal 8 s windows straddles the 2x bound (1.5x-2.5x; 6 of 10 "
+                    "runs over)"
                 ),
             ),
         ),
@@ -712,7 +817,7 @@ def test_s7_egress_flood_isolation(node_a, new_session, sandbox_container, cpus)
     flooder = new_session(image=BENCH_IMAGE, egress=egress(token), client=node_a, cpus=cpus)
     other = new_session(client=node_a)
     before = node_a_status()
-    baseline = ls_latencies(node_a, other, count=100)
+    neighbour = Neighbour(node_a, other, seconds=8)
 
     outcome: dict[str, tuple[int, str]] = {}
     thread = threading.Thread(
@@ -721,7 +826,7 @@ def test_s7_egress_flood_isolation(node_a, new_session, sandbox_container, cpus)
     thread.start()
     time.sleep(3)
     try:
-        during = ls_latencies(node_a, other, seconds=8)
+        neighbour.measure()
     except AssertionError as exc:
         pytest.fail(f"the neighbour's fs/ls failed during the flood: {exc}")
     peak = node_a_status()
@@ -732,11 +837,9 @@ def test_s7_egress_flood_isolation(node_a, new_session, sandbox_container, cpus)
 
     contained("flood" in outcome and outcome["flood"][0] == 0, f"the flood's run failed: {outcome}")
     print(f"flood {outcome['flood'][1].strip()}; node-a rss/goroutines before {before}, peak {peak}, after {after}")
-    print(f"flood p95 {p95(baseline) * 1e3:.2f} -> {p95(during) * 1e3:.2f} ms; cpu {' / '.join(cpu.splitlines())}")
+    print(f"flood {neighbour}; cpu {' / '.join(cpu.splitlines())}")
     contained(healthy(NODE_A_URL), "node-a stopped answering /-/health/ after the flood")
-    assert p95(during) <= LATENCY_FACTOR * p95(baseline), (
-        f"other session's fs/ls p95 {p95(during) * 1e3:.2f} ms during the flood vs {p95(baseline) * 1e3:.2f} ms before"
-    )
+    neighbour.check("flood")
 
 
 # --- S8 ---------------------------------------------------------------------------------------------------------
@@ -744,10 +847,14 @@ def test_s7_egress_flood_isolation(node_a, new_session, sandbox_container, cpus)
 LISTING = "cd /workspace/{kind} && find . -mindepth 1 -printf '%y %m %P\\t%l\\n' | sort"
 
 
-def changed_outside(dest: str) -> str:
-    """Prints every path outside `dest` modified since /tmp/s8.stamp (process and marker paths excluded)."""
+def changed_outside(container: str, dest: str) -> set[str]:
+    """Every path outside `dest` modified since /tmp/s8.stamp, as root and uid 1000 see it, then the host."""
     prune = " -o ".join(f"-path {p}" for p in ("/proc", "/sys", "/dev", dest, "/tmp/s8.stamp"))
-    return f"find / \\( {prune} \\) -prune -o -newer /tmp/s8.stamp -print 2>/dev/null"
+    found, _, unreadable = scan_sandbox(container, f"find / \\( {prune} \\) -prune -o -newer /tmp/s8.stamp -print")
+    stamp = int(docker_out("exec", container, "stat", "-c", "%Y", "/tmp/s8.stamp"))
+    print(f"S8 unreadable inside to root and uid 1000, read from the host instead: {sorted(unreadable)}")
+    hidden = {name for path in unreadable for name, info, _ in host_copy(container, path) if info.mtime >= stamp}
+    return found["0"] | found["1000"] | hidden
 
 
 def listing(out: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -762,7 +869,7 @@ def listing(out: str) -> tuple[dict[str, str], dict[str, str]]:
 
 @pytest.mark.both
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
-def test_s8_malicious_archives(api, new_session, case: Case):
+def test_s8_malicious_archives(api, new_session, sandbox_container, case: Case):
     sid = new_session()
     dest = f"/workspace/{case.kind}"
     rc, out = run(api, sid, "sleep 1 && touch /tmp/s8.stamp")
@@ -786,8 +893,16 @@ def test_s8_malicious_archives(api, new_session, case: Case):
     for path, mode in case.modes.items():
         assert modes[path] == mode, out
 
-    _, out = run(api, sid, changed_outside(dest), timeout=300)
-    outside = {p for p in out.split() if p not in {"/", "/tmp", "/run/daiv-agent", "/run/daiv-agent/seeded"}}
+    container = sandbox_container(sid)
+    controls = {"/root", "/root/s8-control", "/var/tmp", "/var/tmp/s8-locked", "/var/tmp/s8-locked/control"}
+    root_sh(
+        container,
+        "umask 077 && touch /root/s8-control && mkdir /var/tmp/s8-locked && touch /var/tmp/s8-locked/control "
+        "&& chmod 000 /var/tmp/s8-locked",
+    )
+    changed = changed_outside(container, dest)
+    assert controls <= changed, f"the search missed root-only or locked changes: {sorted(controls - changed)}"
+    outside = changed - controls - {"/", "/tmp", "/run/daiv-agent", "/run/daiv-agent/seeded"}
     outside -= {"/home/daiv-sandbox", "/home/daiv-sandbox/.daiv-seeded", "/workspace"}
     assert not outside, f"the seed wrote outside {dest}: {sorted(outside)}"
 
