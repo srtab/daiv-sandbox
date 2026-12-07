@@ -105,8 +105,6 @@ def node_status(node: str) -> dict:
     return httpx.get(f"{NODE_URLS[node]}/-/node/", timeout=10).json()
 
 
-# --- R1 ---------------------------------------------------------------------------------------------------------
-
 R1_PIDS = "/workspace/tmp/r1-pids"
 R1_COMMAND = f"""child='echo $$ >>{R1_PIDS}; exec sleep 300'
 sh -c "$child" &
@@ -131,8 +129,6 @@ def test_r1_timeout_kills_tree(api, new_session):
     assert len(pids) == 3, out
     assert not pids & {int(p) for p in listed.split()}, f"left running: {out}"
 
-
-# --- R2 ---------------------------------------------------------------------------------------------------------
 
 R2_MARKER = "/workspace/tmp/r2-marker"
 R2_COMMAND = f"for i in $(seq 30); do echo $i; echo $i >>{R2_MARKER}; sleep 1; done"
@@ -175,9 +171,6 @@ def test_egress_survives_node_restart(api, new_session, docker):
     assert echoed_authorization() == sha256(token)
 
 
-# --- R3 ---------------------------------------------------------------------------------------------------------
-
-
 def test_r3_agent_death(api, new_session, make_tar, docker, sandbox_container):
     sid = new_session()
     files = {"repo_archive": ("repo.tar.gz", make_tar({"keep.txt": b"survives"}), "application/gzip")}
@@ -204,9 +197,6 @@ def test_r3_agent_death(api, new_session, make_tar, docker, sandbox_container):
         assert running(ctr) and started_at(ctr) != before, f"{first}: the sandbox was not restarted"
     assert statuses["GET"] == [204, 200] and statuses["fs/read"] == [200], statuses
     assert set(statuses["racing"]) <= {200, 503}, statuses
-
-
-# --- R4 ---------------------------------------------------------------------------------------------------------
 
 
 def attach_pids(ctr: str) -> list[str]:
@@ -317,9 +307,6 @@ def test_r4_stream_drop_fs_read(api, new_session, sandbox_container):
     reattached(api, sid, ctr, killed)
 
 
-# --- R5 ---------------------------------------------------------------------------------------------------------
-
-
 def make(*args: str) -> None:
     proc = subprocess.run(["make", "-C", str(REPO_ROOT / "poc"), *args], capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -372,9 +359,6 @@ def test_r5_docker_fault_is_503(api, node_a, new_session, docker, docker_fault, 
     assert running(ctr) and not json.loads(docker("inspect", "-f", "{{json .State.Paused}}", ctr))
 
 
-# --- R6 ---------------------------------------------------------------------------------------------------------
-
-
 def test_r6_node_loss(api, api2, node_a, new_session, docker):
     on: dict[str, str] = {}
     for _ in range(6):
@@ -406,8 +390,6 @@ def test_r6_node_loss(api, api2, node_a, new_session, docker):
         assert status(router, on["node-b"]) == 200
 
 
-# --- Huge output ------------------------------------------------------------------------------------------------
-
 TRUNCATION = f"[output truncated: the command wrote 100000000 bytes, the cap is {OUTPUT_CAP}]"
 
 
@@ -436,9 +418,6 @@ def test_huge_output_bounded(api, node_a, new_session):
     assert body == "a" * OUTPUT_CAP
     assert max(rss) < 300 * MIB, f"node-a RSS peaked at {max(rss) / MIB:.0f} MiB"
     print(f"huge output: node-a RSS peak {max(rss) / MIB:.0f} MiB over {len(rss)} samples")
-
-
-# --- R7 ---------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.skipif(not os.environ.get("POC_SOAK"), reason="30-minute soak")

@@ -221,9 +221,6 @@ def fresh_node_a() -> httpx.Client:
     return httpx.Client(base_url=NODE_A_URL, headers={"X-API-Key": node_key()}, timeout=300)
 
 
-# --- S1 ---------------------------------------------------------------------------------------------------------
-
-
 def test_s1_no_network(api, new_session):
     _, token = new_token()
     sid = new_session(image=BENCH_IMAGE, egress=egress(token))
@@ -242,9 +239,6 @@ def test_s1_no_network(api, new_session):
     connect, code, body = curl(api, sid, f"https://{UPSTREAM}/echo")
     assert (connect, code) == (200, 200), body
     assert json.loads(body)["authorization_sha256"] == sha256(token)
-
-
-# --- S2 ---------------------------------------------------------------------------------------------------------
 
 
 def _node_a_env() -> dict[str, str]:
@@ -360,8 +354,6 @@ def test_s2_secret_never_inside(new_session, frame_tap, sandbox_container):
             assert form.encode() not in data, f"{form!r} was sent to the agent on stream {stream}"
 
 
-# --- S3 ---------------------------------------------------------------------------------------------------------
-
 ECHO_LOAD = r"""
 import collections, concurrent.futures, json, sys, urllib.request
 total, concurrency = int(sys.argv[1]), int(sys.argv[2])
@@ -410,8 +402,6 @@ def test_s3_cross_session(api, node_a, new_session):
         expected = {"status": {"200": S3_REQUESTS}, "sha256": {sha256(token): S3_REQUESTS}, "own_query": S3_REQUESTS}
         assert summary == expected
 
-
-# --- S4 ---------------------------------------------------------------------------------------------------------
 
 GET_ONLY = [{"host": UPSTREAM, "methods": ["GET"], "inject": "tok"}]
 GIT_PATH = [{"host": UPSTREAM, "path_prefix": "/git/django.git", "inject": "tok"}]
@@ -488,9 +478,6 @@ def test_s4_policy_matrix(api, new_session, rules, args, connect, codes, injecte
             assert not stripped, echo
 
 
-# --- S5 ---------------------------------------------------------------------------------------------------------
-
-
 def contained(ok: bool, message: str) -> None:
     if not ok:
         pytest.fail(message)  # Failed, not AssertionError, so a latency xfail cannot hide it
@@ -555,8 +542,6 @@ def test_s5_fork_bomb(node_a, new_session, sandbox_container, cpus):
     fork_bomb(node_a, new_session, sandbox_container, cpus=cpus).check("fork bomb")
 
 
-# --- S6 ---------------------------------------------------------------------------------------------------------
-
 SETUID_PROBE = (
     "(sleep 5 | su root -c id) & sleep 2; "
     "for p in /proc/[0-9]*; do [ \"$(sed -n 's/^Name:\\t//p' $p/status 2>/dev/null)\" = su ] "
@@ -597,8 +582,6 @@ def test_s6_privileges(api, new_session):
     rc, out = run(api, sid, "test -x /opt/daiv/daiv-agent && ls /opt/daiv")
     assert (rc, out.split()) == (0, ["daiv-agent"]), out
 
-
-# --- S7 ---------------------------------------------------------------------------------------------------------
 
 YAMUX = r"""
 import os, socket, struct
@@ -842,8 +825,6 @@ def test_s7_egress_flood_isolation(node_a, new_session, sandbox_container, cpus)
     neighbour.check("flood")
 
 
-# --- S8 ---------------------------------------------------------------------------------------------------------
-
 LISTING = "cd /workspace/{kind} && find . -mindepth 1 -printf '%y %m %P\\t%l\\n' | sort"
 
 
@@ -906,8 +887,6 @@ def test_s8_malicious_archives(api, new_session, sandbox_container, case: Case):
     outside -= {"/home/daiv-sandbox", "/home/daiv-sandbox/.daiv-seeded", "/workspace"}
     assert not outside, f"the seed wrote outside {dest}: {sorted(outside)}"
 
-
-# --- S9 ---------------------------------------------------------------------------------------------------------
 
 PROXY_PROBE = r"""
 import concurrent.futures, json, socket, sys
