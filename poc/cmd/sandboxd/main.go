@@ -30,6 +30,7 @@ const (
 	shutdownTimeout   = 30 * time.Second
 	healthTimeout     = 3 * time.Second
 	drainTimeout      = 5 * time.Second
+	statusTimeout     = 5 * time.Second
 )
 
 func subcommand(args []string) int {
@@ -40,6 +41,8 @@ func subcommand(args []string) int {
 	switch {
 	case len(args) == 1 && args[0] == "healthcheck":
 		return obs.HealthcheckHTTP(obs.LocalURL(listen, "/-/health/"), healthTimeout)
+	case len(args) == 1 && args[0] == "status":
+		return obs.NodeStatus(obs.LocalURL(listen, ""), os.Stdout, statusTimeout)
 	case len(args) == 2 && args[0] == "drain" && (args[1] == "on" || args[1] == "off"):
 		key, err := obs.SecretFromEnv("POC_API_KEY")
 		if err != nil || key == "" {
@@ -48,7 +51,7 @@ func subcommand(args []string) int {
 		}
 		return obs.SetDrain(obs.LocalURL(listen, ""), key, args[1] == "on", drainTimeout)
 	}
-	fmt.Fprintln(os.Stderr, "usage: sandboxd [healthcheck | drain on|off]")
+	fmt.Fprintln(os.Stderr, "usage: sandboxd [healthcheck | status | drain on|off]")
 	return 2
 }
 

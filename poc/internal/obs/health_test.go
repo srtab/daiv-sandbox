@@ -1,6 +1,7 @@
 package obs_test
 
 import (
+	"bytes"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -82,5 +83,38 @@ func TestSetDrain(t *testing.T) {
 	srv.Close()
 	if got := obs.SetDrain(srv.URL, "secret", true, time.Second); got != 1 {
 		t.Fatalf("refused: got %d, want 1", got)
+	}
+}
+
+func TestNodeStatus(t *testing.T) {
+	var path, key string
+	status, body := http.StatusOK, `{"node":"n","sessions":3,"goroutines":9,"draining":true}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, key = r.URL.Path, r.Header.Get("X-API-Key")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	var out bytes.Buffer
+	if got := obs.NodeStatus(srv.URL, &out, time.Second); got != 0 || out.String() != "draining=true sessions=3\n" {
+		t.Fatalf("got %d %q", got, out.String())
+	}
+	if path != "/-/node/" || key != "" {
+		t.Fatalf("sent %s key=%q", path, key)
+	}
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{{http.StatusServiceUnavailable, `{"detail":"Docker client is not responding"}`}, {http.StatusOK, "nope"}, {http.StatusOK, `{"node":"n"}`}} {
+		status, body = tc.status, tc.body
+		out.Reset()
+		if got := obs.NodeStatus(srv.URL, &out, time.Second); got != 1 || out.Len() != 0 {
+			t.Fatalf("%d %s: got %d %q, want 1 and no output", tc.status, tc.body, got, out.String())
+		}
+	}
+	srv.Close()
+	if got := obs.NodeStatus(srv.URL, &out, time.Second); got != 1 || out.Len() != 0 {
+		t.Fatalf("refused: got %d %q", got, out.String())
 	}
 }
