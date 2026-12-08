@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,31 +30,20 @@ const (
 type fakeNode struct {
 	*httptest.Server
 	name     string
-	sessions atomic.Int64
+	sessions int
 	creates  atomic.Int64
-	polls    atomic.Int64
-	status   atomic.Int64
 	mu       sync.Mutex
 	keys     []string
 }
 
 func newFakeNode(t *testing.T, name string, sessions int) *fakeNode {
 	t.Helper()
-	n := &fakeNode{name: name}
-	n.sessions.Store(int64(sessions))
-	n.status.Store(http.StatusOK)
+	n := &fakeNode{name: name, sessions: sessions}
 	n.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n.mu.Lock()
 		n.keys = append(n.keys, r.Header.Get("X-API-Key"))
 		n.mu.Unlock()
 		switch {
-		case r.URL.Path == "/-/node/":
-			n.polls.Add(1)
-			if code := int(n.status.Load()); code != http.StatusOK {
-				w.WriteHeader(code)
-				return
-			}
-			fmt.Fprintf(w, `{"node":%q,"sessions":%d}`, name, n.sessions.Load())
 		case r.Method == http.MethodPost && r.URL.Path == "/session/":
 			n.creates.Add(1)
 			fmt.Fprintf(w, `{"session_id":"%s.%s"}`, name, hexID)
@@ -72,21 +60,71 @@ func newFakeNode(t *testing.T, name string, sessions int) *fakeNode {
 	return n
 }
 
-func newRouter(t *testing.T, nodes ...*fakeNode) *httptest.Server {
-	t.Helper()
-	return newRouterTTL(t, time.Millisecond, nodes...)
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
 }
 
-func newRouterTTL(t *testing.T, ttl time.Duration, nodes ...*fakeNode) *httptest.Server {
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+type testRouter struct {
+	*httptest.Server
+	clock *fakeClock
+}
+
+func newBareRouter(t *testing.T) *testRouter {
 	t.Helper()
-	cfg := Config{Nodes: map[string]*url.URL{}, ClientKey: clientKey, NodeKey: nodeKey, StatusTTL: ttl}
-	for _, n := range nodes {
-		u, _ := url.Parse(n.URL)
-		cfg.Nodes[n.name] = u
-	}
-	srv := httptest.NewServer(NewHandler(cfg))
+	clock := &fakeClock{t: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
+	cfg := Config{ClientKey: clientKey, NodeKey: nodeKey, AnnounceInterval: 5 * time.Second, ForgetAfter: time.Hour}
+	srv := httptest.NewServer(NewHandlerWithClock(cfg, clock.Now))
 	t.Cleanup(srv.Close)
-	return srv
+	return &testRouter{Server: srv, clock: clock}
+}
+
+// newRouter returns a router past its warm-up whose nodes have just announced.
+func newRouter(t *testing.T, nodes ...*fakeNode) *testRouter {
+	t.Helper()
+	r := newBareRouter(t)
+	r.clock.Advance(16 * time.Second)
+	for _, n := range nodes {
+		r.announce(t, n)
+	}
+	return r
+}
+
+func (r *testRouter) announce(t *testing.T, n *fakeNode) {
+	t.Helper()
+	if code, body := r.announceRaw(announcement(n.name, n.URL, n.sessions), nodeKey); code != http.StatusNoContent {
+		t.Fatalf("announce %s: got %d %s", n.name, code, body)
+	}
+}
+
+func (r *testRouter) announceRaw(body, key string) (int, string) {
+	req, _ := http.NewRequest("POST", r.URL+"/-/nodes/announce", strings.NewReader(body))
+	if key != "" {
+		req.Header.Set("X-API-Key", key)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func announcement(name, u string, sessions int) string {
+	return fmt.Sprintf(`{"name":%q,"url":%q,"sessions":%d,"version":"poc-test","draining":false}`, name, u, sessions)
 }
 
 func do(t *testing.T, method, u string, body io.Reader, key string) (int, string) {
@@ -104,10 +142,78 @@ func do(t *testing.T, method, u string, body io.Reader, key string) (int, string
 	return resp.StatusCode, string(b)
 }
 
+func create(t *testing.T, r *testRouter) (int, string) {
+	t.Helper()
+	return do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+}
+
+func nodeListing(t *testing.T, r *testRouter) []map[string]any {
+	t.Helper()
+	code, body := do(t, "GET", r.URL+"/-/nodes/", nil, clientKey)
+	if code != 200 {
+		t.Fatalf("listing: got %d %s", code, body)
+	}
+	var out []map[string]any
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestAnnounceAddsLiveNode(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newBareRouter(t)
+	r.announce(t, a)
+	code, body := create(t, r)
+	if code != 200 || !strings.Contains(body, "node-a."+hexID) || a.creates.Load() != 1 {
+		t.Fatalf("got %d %s (creates %d)", code, body, a.creates.Load())
+	}
+}
+
+func TestAnnounceRejects(t *testing.T) {
+	r := newBareRouter(t)
+	for _, tc := range []struct {
+		name, body, key string
+		want            int
+	}{
+		{"missing key", announcement("node-a", "http://a:8000", 0), "", 403},
+		{"wrong key", announcement("node-a", "http://a:8000", 0), "wrong", 403},
+		{"client key", announcement("node-a", "http://a:8000", 0), clientKey, 403},
+		{"dotted name", announcement("a.b", "http://a:8000", 0), nodeKey, 422},
+		{"empty name", announcement("", "http://a:8000", 0), nodeKey, 422},
+		{"no scheme", announcement("node-a", "node-a:8000", 0), nodeKey, 422},
+		{"ftp", announcement("node-a", "ftp://x", 0), nodeKey, 422},
+		{"no host", announcement("node-a", "http://", 0), nodeKey, 422},
+		{"negative sessions", announcement("node-a", "http://a:8000", -1), nodeKey, 422},
+		{"invalid json", "{", nodeKey, 422},
+	} {
+		if code, body := r.announceRaw(tc.body, tc.key); code != tc.want {
+			t.Errorf("%s: got %d %s, want %d", tc.name, code, body, tc.want)
+		}
+	}
+	if got := nodeListing(t, r); len(got) != 0 {
+		t.Fatalf("rejected announcements entered the table: %v", got)
+	}
+}
+
+func TestAnnounceReplacesURL(t *testing.T) {
+	old, moved := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-a", 0)
+	r := newRouter(t, old)
+	if code, _ := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey); code != 200 {
+		t.Fatalf("got %d", code)
+	}
+	r.announce(t, moved)
+	before := len(old.keys)
+	do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey)
+	if len(old.keys) != before || len(moved.keys) != 1 {
+		t.Fatalf("old saw %d (was %d), new saw %d", len(old.keys), before, len(moved.keys))
+	}
+}
+
 func TestPlacementFewestSessions(t *testing.T) {
 	a, b := newFakeNode(t, "node-a", 3), newFakeNode(t, "node-b", 1)
 	r := newRouter(t, a, b)
-	code, body := do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+	code, body := create(t, r)
 	if code != 200 || !strings.Contains(body, "node-b."+hexID) {
 		t.Fatalf("got %d %s", code, body)
 	}
@@ -119,9 +225,159 @@ func TestPlacementFewestSessions(t *testing.T) {
 func TestPlacementTieBreaksByName(t *testing.T) {
 	a, b := newFakeNode(t, "node-a", 2), newFakeNode(t, "node-b", 2)
 	r := newRouter(t, b, a)
-	do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
-	if a.creates.Load() != 1 {
+	create(t, r)
+	if a.creates.Load() != 1 || b.creates.Load() != 0 {
 		t.Fatalf("a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+}
+
+func TestPlacementReservesBetweenAnnouncements(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 0)
+	r := newRouter(t, a, b)
+	create(t, r)
+	create(t, r)
+	if a.creates.Load() != 1 || b.creates.Load() != 1 {
+		t.Fatalf("creates a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+	r.announce(t, a)
+	r.announce(t, b)
+	create(t, r)
+	if a.creates.Load() != 2 {
+		t.Fatalf("reservations survived an announcement: a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+}
+
+func TestStaleNodeGetsNoNewSessions(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 9)
+	r := newRouter(t, a, b)
+	r.clock.Advance(10 * time.Second)
+	r.announce(t, b)
+	r.clock.Advance(6 * time.Second)
+	create(t, r)
+	if a.creates.Load() != 0 || b.creates.Load() != 1 {
+		t.Fatalf("creates a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+	code, body := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey)
+	if code != 200 || !strings.Contains(body, `"node-a"`) {
+		t.Fatalf("stale node's session: got %d %s", code, body)
+	}
+}
+
+func TestDrainingNodeGetsNoNewSessions(t *testing.T) {
+	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 9)
+	r := newRouter(t, b)
+	body := fmt.Sprintf(`{"name":"node-a","url":%q,"sessions":0,"version":"v","draining":true}`, a.URL)
+	if code, resp := r.announceRaw(body, nodeKey); code != http.StatusNoContent {
+		t.Fatalf("announce: %d %s", code, resp)
+	}
+	create(t, r)
+	if a.creates.Load() != 0 || b.creates.Load() != 1 {
+		t.Fatalf("creates a=%d b=%d", a.creates.Load(), b.creates.Load())
+	}
+	if code, _ := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey); code != 200 {
+		t.Fatalf("draining node's session: got %d", code)
+	}
+	var state string
+	for _, n := range nodeListing(t, r) {
+		if n["name"] == "node-a" {
+			state, _ = n["state"].(string)
+		}
+	}
+	if state != "draining" {
+		t.Fatalf("state %q", state)
+	}
+}
+
+func TestNoLiveNodeAnswers503(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	r.clock.Advance(16 * time.Second)
+	for _, p := range []string{"/-/version/", "/-/capabilities/"} {
+		code, body := do(t, "GET", r.URL+p, nil, "")
+		if code != 503 || !strings.Contains(body, "No sandbox node is available") {
+			t.Fatalf("%s: got %d %s", p, code, body)
+		}
+	}
+	code, body := create(t, r)
+	if code != 503 || !strings.Contains(body, "No sandbox node is available") {
+		t.Fatalf("create got %d %s", code, body)
+	}
+}
+
+func TestVersionGoesToALiveNode(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	code, body := do(t, "GET", r.URL+"/-/version/", nil, "")
+	if code != 200 || !strings.Contains(body, `"/-/version/"`) {
+		t.Fatalf("got %d %s", code, body)
+	}
+}
+
+func TestWarmupAnswers503ForUnknownNode(t *testing.T) {
+	r := newBareRouter(t)
+	r.clock.Advance(10 * time.Second)
+	id := "node-z." + hexID
+	code, body := do(t, "GET", r.URL+"/session/"+id+"/", nil, clientKey)
+	if code != 503 || !strings.Contains(body, "Session '"+id+"' could not be reached") {
+		t.Fatalf("got %d %s", code, body)
+	}
+}
+
+func TestUnknownNodeAfterWarmupAnswersAsToday(t *testing.T) {
+	r := newBareRouter(t)
+	r.clock.Advance(16 * time.Second)
+	id := "node-z." + hexID
+	if code, body := do(t, "GET", r.URL+"/session/"+id+"/", nil, clientKey); code != 404 || !strings.Contains(body, "Session not found or already closed") {
+		t.Fatalf("GET got %d %s", code, body)
+	}
+	if code, body := do(t, "DELETE", r.URL+"/session/"+id+"/browser/", nil, clientKey); code != 200 || body != `{"saved_urls":[],"oom_killed":false}`+"\n" {
+		t.Fatalf("DELETE browser got %d %q", code, body)
+	}
+	if code, _ := do(t, "DELETE", r.URL+"/session/"+id+"/", nil, clientKey); code != 204 {
+		t.Fatalf("DELETE got %d", code)
+	}
+}
+
+func TestForgottenNodeBecomesUnknown(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	r.clock.Advance(30 * time.Minute)
+	if code, _ := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey); code != 200 {
+		t.Fatalf("remembered node: got %d", code)
+	}
+	r.clock.Advance(2 * time.Hour)
+	if code, _ := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey); code != 404 {
+		t.Fatalf("forgotten node: got %d", code)
+	}
+	if got := nodeListing(t, r); len(got) != 0 {
+		t.Fatalf("forgotten node still listed: %v", got)
+	}
+}
+
+func TestRouterHealthIndependentOfNodes(t *testing.T) {
+	r := newBareRouter(t)
+	if code, body := do(t, "GET", r.URL+"/-/health/", nil, ""); code != 200 || !strings.Contains(body, `"ok"`) {
+		t.Fatalf("got %d %s", code, body)
+	}
+}
+
+func TestNodesListing(t *testing.T) {
+	a := newFakeNode(t, "node-a", 2)
+	r := newRouter(t, a)
+	got := nodeListing(t, r)
+	if len(got) != 1 || got[0]["name"] != "node-a" || got[0]["state"] != "live" || got[0]["url"] != a.URL ||
+		got[0]["sessions"] != float64(2) || got[0]["version"] != "poc-test" || got[0]["draining"] != false ||
+		got[0]["last_seen"] == nil {
+		t.Fatalf("got %v", got)
+	}
+	r.clock.Advance(16 * time.Second)
+	if got := nodeListing(t, r); got[0]["state"] != "stale" {
+		t.Fatalf("got %v", got)
+	}
+	for _, key := range []string{"", "wrong", nodeKey} {
+		if code, _ := do(t, "GET", r.URL+"/-/nodes/", nil, key); code != 403 {
+			t.Fatalf("key %q: got %d", key, code)
+		}
 	}
 }
 
@@ -152,26 +408,6 @@ func TestNodeDown503(t *testing.T) {
 	if code != 503 || !strings.Contains(body, "could not be reached") {
 		t.Fatalf("got %d %s", code, body)
 	}
-	code, body = do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
-	if code != 200 || !strings.Contains(body, "node-a.") {
-		t.Fatalf("create got %d %s", code, body)
-	}
-}
-
-func TestNoHealthyNode503(t *testing.T) {
-	a := newFakeNode(t, "node-a", 0)
-	r := newRouter(t, a)
-	a.Close()
-	for _, p := range []string{"/-/health/", "/-/version/", "/-/capabilities/"} {
-		code, body := do(t, "GET", r.URL+p, nil, "")
-		if code != 503 || !strings.Contains(body, "No sandbox node is available") {
-			t.Fatalf("%s: got %d %s", p, code, body)
-		}
-	}
-	code, _ := do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
-	if code != 503 {
-		t.Fatalf("create got %d", code)
-	}
 }
 
 func TestKeySwap(t *testing.T) {
@@ -187,9 +423,6 @@ func TestKeySwap(t *testing.T) {
 	}
 	if code, _ := do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey); code != 200 {
 		t.Fatalf("got %d", code)
-	}
-	if code, _ := do(t, "GET", r.URL+"/-/health/", nil, ""); code != 200 {
-		t.Fatalf("health got %d", code)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -221,7 +454,6 @@ func TestStreamsUpload(t *testing.T) {
 	const size = 100 << 20
 	a := newFakeNode(t, "node-a", 0)
 	r := newRouter(t, a)
-	do(t, "GET", r.URL+"/-/health/", nil, "")
 
 	runtime.GC()
 	var base runtime.MemStats
@@ -255,52 +487,15 @@ func TestStreamsUpload(t *testing.T) {
 	}
 }
 
-func TestStatusPolledOncePerTTL(t *testing.T) {
-	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 0)
-	r := newRouterTTL(t, time.Minute, a, b)
-	var wg sync.WaitGroup
-	for range 20 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			do(t, "GET", r.URL+"/-/health/", nil, "")
-		}()
-	}
-	wg.Wait()
-	for range 5 {
-		do(t, "GET", r.URL+"/-/health/", nil, "")
-	}
-	if a.polls.Load() != 1 || b.polls.Load() != 1 {
-		t.Fatalf("polls a=%d b=%d, want 1 each", a.polls.Load(), b.polls.Load())
-	}
-}
-
-func TestFailedPollKeepsNodeUnhealthyForTTL(t *testing.T) {
-	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 9)
-	a.status.Store(http.StatusForbidden)
-	r := newRouterTTL(t, time.Minute, a, b)
-	for range 3 {
-		do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
-	}
-	a.status.Store(http.StatusOK)
-	do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
-	if a.creates.Load() != 0 || b.creates.Load() != 4 {
-		t.Fatalf("creates a=%d b=%d", a.creates.Load(), b.creates.Load())
-	}
-	if a.polls.Load() != 1 {
-		t.Fatalf("a polled %d times within TTL", a.polls.Load())
-	}
-}
-
 func TestConcurrentCreatesSpread(t *testing.T) {
 	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 0)
-	r := newRouterTTL(t, time.Minute, a, b)
+	r := newRouter(t, a, b)
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+			create(t, r)
 		}()
 	}
 	wg.Wait()
@@ -411,11 +606,11 @@ func setRouterEnv(t *testing.T, kv map[string]string) {
 	for _, k := range []string{
 		"POC_API_KEY", "POC_API_KEY_FILE", "POC_NODE_API_KEY", "POC_NODE_API_KEY_FILE", "POC_SENTRY_DSN",
 		"POC_SENTRY_DSN_FILE", "POC_LOG_LEVEL", "POC_ENVIRONMENT", "POC_SENTRY_TRACES_SAMPLE_RATE",
-		"POC_SENTRY_SEND_DEFAULT_PII", "POC_LISTEN", "POC_ROUTER_NODES",
+		"POC_SENTRY_SEND_DEFAULT_PII", "POC_LISTEN", "POC_ROUTER_NODES", "POC_ANNOUNCE_INTERVAL_SECONDS",
+		"POC_NODE_FORGET_SECONDS",
 	} {
 		t.Setenv(k, "")
 	}
-	t.Setenv("POC_ROUTER_NODES", "a=http://a:8000")
 	for k, v := range kv {
 		t.Setenv(k, v)
 	}
@@ -491,6 +686,35 @@ func TestLoadConfigSentrySettings(t *testing.T) {
 		{"POC_SENTRY_SEND_DEFAULT_PII": "maybe"},
 	} {
 		setRouterEnv(t, with(bad))
+		if _, err := LoadConfig(); err == nil {
+			t.Errorf("LoadConfig with %v: want error", bad)
+		}
+	}
+}
+
+func TestLoadConfigDropsRouterNodes(t *testing.T) {
+	setRouterEnv(t, map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n"})
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("POC_ROUTER_NODES must not be required: %v", err)
+	}
+	if cfg.AnnounceInterval != 5*time.Second || cfg.ForgetAfter != 86400*time.Second {
+		t.Fatalf("defaults: %v, %v", cfg.AnnounceInterval, cfg.ForgetAfter)
+	}
+
+	setRouterEnv(t, map[string]string{
+		"POC_API_KEY": "c", "POC_NODE_API_KEY": "n", "POC_ROUTER_NODES": "garbage",
+		"POC_ANNOUNCE_INTERVAL_SECONDS": "2", "POC_NODE_FORGET_SECONDS": "60",
+	})
+	cfg, err = LoadConfig()
+	if err != nil || cfg.AnnounceInterval != 2*time.Second || cfg.ForgetAfter != time.Minute {
+		t.Fatalf("overrides: %+v, %v", cfg, err)
+	}
+	for _, bad := range []map[string]string{
+		{"POC_ANNOUNCE_INTERVAL_SECONDS": "0"}, {"POC_NODE_FORGET_SECONDS": "-1"}, {"POC_ANNOUNCE_INTERVAL_SECONDS": "x"},
+	} {
+		bad["POC_API_KEY"], bad["POC_NODE_API_KEY"] = "c", "n"
+		setRouterEnv(t, bad)
 		if _, err := LoadConfig(); err == nil {
 			t.Errorf("LoadConfig with %v: want error", bad)
 		}

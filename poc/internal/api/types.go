@@ -235,3 +235,13 @@ func nonNil(s []string) []string {
 	}
 	return s
 }
+
+// NodeAnnouncement is what a node POSTs to every router's /-/nodes/announce.
+type NodeAnnouncement struct {
+	Name         string `json:"name"`
+	URL          string `json:"url"`
+	Sessions     int    `json:"sessions"`
+	Version      string `json:"version"`
+	Draining     bool   `json:"draining"`
+	ClockWarning string `json:"clock_warning,omitempty"`
+}

@@ -4,45 +4,43 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
-	"sort"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
-	"github.com/srtab/daiv-sandbox/poc/internal/obs"
+	"github.com/srtab/daiv-sandbox/poc/internal/envcfg"
 	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
 )
 
 const (
-	defaultStatusTTL  = 2 * time.Second
-	statusTimeout     = time.Second
-	defaultListen     = ":9000"
-	noNode            = "No sandbox node is available"
-	sessionNotFound   = "Session not found or already closed"
-	apiKeyHeader      = "X-API-Key"
-	sessionPathPrefix = "/session/"
+	defaultListen          = ":9000"
+	defaultAnnounceSeconds = 5
+	defaultForgetSeconds   = 86400
+	envLocal               = "local"
+	envProduction          = "production"
+	AnnouncePath           = "/-/nodes/announce"
+	nodesPath              = "/-/nodes/"
+	maxAnnounceBody        = 1 << 20
+	noNode                 = "No sandbox node is available"
+	sessionNotFound        = "Session not found or already closed"
+	apiKeyHeader           = "X-API-Key"
+	sessionPathPrefix      = "/session/"
 
 	wsCloseNotFound websocket.StatusCode = 4404
 )
 
 type Config struct {
-	Nodes     map[string]*url.URL
-	ClientKey string
-	NodeKey   string
-	StatusTTL time.Duration
-	Listen    string
+	ClientKey, NodeKey, Listen string
+	AnnounceInterval           time.Duration
+	ForgetAfter                time.Duration
 
 	LogLevel               slog.Level
 	SentryDSN, Environment string
@@ -51,95 +49,41 @@ type Config struct {
 }
 
 func LoadConfig() (Config, error) {
+	var r envcfg.Reader
 	cfg := Config{
-		Nodes:       map[string]*url.URL{},
-		StatusTTL:   defaultStatusTTL,
-		Listen:      os.Getenv("POC_LISTEN"),
-		Environment: os.Getenv("POC_ENVIRONMENT"),
+		Listen:                 r.Str("POC_LISTEN", defaultListen),
+		ClientKey:              r.Secret("POC_API_KEY"),
+		NodeKey:                r.Secret("POC_NODE_API_KEY"),
+		AnnounceInterval:       r.PositiveSeconds("POC_ANNOUNCE_INTERVAL_SECONDS", defaultAnnounceSeconds),
+		ForgetAfter:            r.PositiveSeconds("POC_NODE_FORGET_SECONDS", defaultForgetSeconds),
+		LogLevel:               r.Level("POC_LOG_LEVEL"),
+		SentryDSN:              r.Secret("POC_SENTRY_DSN"),
+		Environment:            r.Str("POC_ENVIRONMENT", envProduction),
+		SentryTracesSampleRate: r.Rate("POC_SENTRY_TRACES_SAMPLE_RATE"),
+		SentrySendDefaultPII:   r.Boolean("POC_SENTRY_SEND_DEFAULT_PII", false),
 	}
-	var err error
-	if cfg.ClientKey, err = obs.SecretFromEnv("POC_API_KEY"); err != nil {
-		return Config{}, err
-	}
-	if cfg.NodeKey, err = obs.SecretFromEnv("POC_NODE_API_KEY"); err != nil {
-		return Config{}, err
-	}
-	if cfg.SentryDSN, err = obs.SecretFromEnv("POC_SENTRY_DSN"); err != nil {
-		return Config{}, err
-	}
-	if cfg.LogLevel, err = obs.ParseLevel(os.Getenv("POC_LOG_LEVEL")); err != nil {
-		return Config{}, fmt.Errorf("POC_LOG_LEVEL: %w", err)
-	}
-	if cfg.Environment == "" {
-		cfg.Environment = "production"
-	}
-	if cfg.Environment != "production" && cfg.Environment != "local" {
-		return Config{}, fmt.Errorf("POC_ENVIRONMENT must be \"local\" or \"production\", got %q", cfg.Environment)
-	}
-	if v := os.Getenv("POC_SENTRY_TRACES_SAMPLE_RATE"); v != "" {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil || !(f >= 0 && f <= 1) {
-			return Config{}, fmt.Errorf("POC_SENTRY_TRACES_SAMPLE_RATE must be a number in [0, 1], got %q", v)
-		}
-		cfg.SentryTracesSampleRate = f
-	}
-	if v := os.Getenv("POC_SENTRY_SEND_DEFAULT_PII"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("POC_SENTRY_SEND_DEFAULT_PII must be true or false, got %q", v)
-		}
-		cfg.SentrySendDefaultPII = b
-	}
-	if cfg.Listen == "" {
-		cfg.Listen = defaultListen
+	if cfg.Environment != envProduction && cfg.Environment != envLocal {
+		r.Fail("POC_ENVIRONMENT must be %q or %q, got %q", envLocal, envProduction, cfg.Environment)
 	}
 	if cfg.ClientKey == "" || cfg.NodeKey == "" {
-		return Config{}, errors.New("POC_API_KEY and POC_NODE_API_KEY are required")
+		r.Fail("POC_API_KEY and POC_NODE_API_KEY are required")
 	}
-	for _, entry := range strings.Split(os.Getenv("POC_ROUTER_NODES"), ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		name, raw, ok := strings.Cut(entry, "=")
-		u, err := url.Parse(raw)
-		if !ok || name == "" || err != nil || u.Scheme == "" || u.Host == "" {
-			return Config{}, fmt.Errorf("invalid POC_ROUTER_NODES entry %q", entry)
-		}
-		if _, dup := cfg.Nodes[name]; dup {
-			return Config{}, fmt.Errorf("duplicate node %q", name)
-		}
-		cfg.Nodes[name] = u
-	}
-	if len(cfg.Nodes) == 0 {
-		return Config{}, errors.New("POC_ROUTER_NODES is required")
-	}
-	return cfg, nil
-}
-
-type nodeState struct {
-	name   string
-	target *url.URL
-	proxy  *httputil.ReverseProxy
-
-	mu       sync.Mutex
-	fetched  time.Time
-	healthy  bool
-	sessions int
+	return cfg, r.Err()
 }
 
 type router struct {
-	cfg    Config
-	nodes  []*nodeState
-	byName map[string]*nodeState
-	client *http.Client
-
-	pickMu sync.Mutex
+	cfg   Config
+	nodes *table
 }
 
-func NewHandler(cfg Config) http.Handler {
-	if cfg.StatusTTL <= 0 {
-		cfg.StatusTTL = defaultStatusTTL
+func NewHandler(cfg Config) http.Handler { return NewHandlerWithClock(cfg, time.Now) }
+
+func NewHandlerWithClock(cfg Config, now func() time.Time) http.Handler {
+	if cfg.AnnounceInterval <= 0 {
+		cfg.AnnounceInterval = defaultAnnounceSeconds * time.Second
+	}
+	if cfg.ForgetAfter <= 0 {
+		cfg.ForgetAfter = defaultForgetSeconds * time.Second
 	}
 	transport := &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -148,10 +92,9 @@ func NewHandler(cfg Config) http.Handler {
 		IdleConnTimeout:     90 * time.Second,
 		DisableCompression:  true,
 	}
-	rt := &router{cfg: cfg, byName: map[string]*nodeState{}, client: &http.Client{Transport: transport}}
-	for name, target := range cfg.Nodes {
-		n := &nodeState{name: name, target: target}
-		n.proxy = &httputil.ReverseProxy{
+	rt := &router{cfg: cfg}
+	newProxy := func(target *url.URL) *httputil.ReverseProxy {
+		return &httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
 				pr.SetURL(target)
 				pr.Out.Header.Del(apiKeyHeader)
@@ -161,18 +104,24 @@ func NewHandler(cfg Config) http.Handler {
 			FlushInterval: -1,
 			ErrorHandler:  rt.proxyError,
 		}
-		rt.nodes = append(rt.nodes, n)
-		rt.byName[name] = n
 	}
-	sort.Slice(rt.nodes, func(i, j int) bool { return rt.nodes[i].name < rt.nodes[j].name })
+	rt.nodes = newTable(now, cfg.AnnounceInterval, cfg.ForgetAfter, newProxy)
 	return rt
 }
 
 func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	switch {
-	case r.Method == http.MethodGet && (path == "/-/health/" || path == "/-/version/" || path == "/-/capabilities/"):
+	case r.Method == http.MethodGet && path == "/-/health/":
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	case r.Method == http.MethodGet && (path == "/-/version/" || path == "/-/capabilities/"):
 		rt.anyNode(w, r)
+	case r.Method == http.MethodPost && path == AnnouncePath:
+		rt.announce(w, r)
+	case r.Method == http.MethodGet && path == nodesPath:
+		if rt.authorized(w, r) {
+			writeJSON(w, http.StatusOK, rt.nodes.list())
+		}
 	case strings.HasPrefix(path, sessionPathPrefix):
 		if !rt.authorized(w, r) {
 			return
@@ -187,12 +136,46 @@ func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (rt *router) announce(w http.ResponseWriter, r *http.Request) {
+	if !checkKey(w, r, rt.cfg.NodeKey) {
+		return
+	}
+	var a api.NodeAnnouncement
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAnnounceBody)).Decode(&a); err != nil {
+		writeDetail(w, http.StatusUnprocessableEntity, "Invalid announcement")
+		return
+	}
+	u, err := url.Parse(a.URL)
+	switch {
+	case !validNodeName(a.Name):
+		writeDetail(w, http.StatusUnprocessableEntity, "Invalid node name")
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "":
+		writeDetail(w, http.StatusUnprocessableEntity, "Invalid node url")
+	case a.Sessions < 0:
+		writeDetail(w, http.StatusUnprocessableEntity, "Invalid session count")
+	default:
+		if rt.nodes.announce(a, u) {
+			slog.Info("node announced", "node", a.Name, "host", u.Host, "version", a.Version)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func validNodeName(name string) bool {
+	_, _, err := sessionid.Parse(sessionid.Format(name, strings.Repeat("0", 64)))
+	return err == nil
+}
+
 func (rt *router) authorized(w http.ResponseWriter, r *http.Request) bool {
+	return checkKey(w, r, rt.cfg.ClientKey)
+}
+
+func checkKey(w http.ResponseWriter, r *http.Request, want string) bool {
 	key := r.Header.Get(apiKeyHeader)
 	switch {
 	case key == "":
 		writeDetail(w, http.StatusForbidden, "API Key header is missing")
-	case subtle.ConstantTimeCompare([]byte(key), []byte(rt.cfg.ClientKey)) != 1:
+	case subtle.ConstantTimeCompare([]byte(key), []byte(want)) != 1:
 		writeDetail(w, http.StatusForbidden, "Invalid API Key")
 	default:
 		return true
@@ -201,35 +184,40 @@ func (rt *router) authorized(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (rt *router) anyNode(w http.ResponseWriter, r *http.Request) {
-	n := rt.pick(r.Context(), false)
-	if n == nil {
-		writeDetail(w, http.StatusServiceUnavailable, noNode)
-		return
-	}
-	n.proxy.ServeHTTP(w, r)
+	rt.proxyToLive(w, r, false)
 }
 
 func (rt *router) create(w http.ResponseWriter, r *http.Request) {
-	n := rt.pick(r.Context(), true)
-	if n == nil {
+	rt.proxyToLive(w, r, true)
+}
+
+func (rt *router) proxyToLive(w http.ResponseWriter, r *http.Request, reserve bool) {
+	p := rt.nodes.pick(reserve)
+	if p == nil {
 		writeDetail(w, http.StatusServiceUnavailable, noNode)
 		return
 	}
-	n.proxy.ServeHTTP(w, r)
+	p.ServeHTTP(w, r)
 }
 
 func (rt *router) session(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, sessionPathPrefix)
 	id, _, _ := strings.Cut(rest, "/")
-	var n *nodeState
-	if name, _, err := sessionid.Parse(id); err == nil {
-		n = rt.byName[name]
+	var p *httputil.ReverseProxy
+	name, _, err := sessionid.Parse(id)
+	if err == nil {
+		p = rt.nodes.proxyFor(name)
 	}
-	if n == nil {
+	switch {
+	case p != nil:
+	case err == nil && rt.nodes.warmingUp():
+		writeDetail(w, http.StatusServiceUnavailable, fmt.Sprintf("Session '%s' could not be reached", id))
+		return
+	default:
 		unknownSession(w, r, strings.TrimPrefix(rest, id))
 		return
 	}
-	n.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, id)))
+	p.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, id)))
 }
 
 // unknownSession answers for an id that names no node as a node answers for a session it does not have.
@@ -270,76 +258,6 @@ func (rt *router) proxyError(w http.ResponseWriter, r *http.Request, err error) 
 		return
 	}
 	writeDetail(w, http.StatusServiceUnavailable, "Sandbox node could not be reached")
-}
-
-// pick returns the healthy node with the fewest sessions, ties by name. With reserve it counts
-// the placement locally so a burst of creates inside one TTL spreads out.
-func (rt *router) pick(ctx context.Context, reserve bool) *nodeState {
-	var wg sync.WaitGroup
-	for _, n := range rt.nodes {
-		wg.Add(1)
-		obs.Go("refresh node status", func() {
-			defer wg.Done()
-			rt.refresh(ctx, n)
-		})
-	}
-	wg.Wait()
-
-	rt.pickMu.Lock()
-	defer rt.pickMu.Unlock()
-	var best *nodeState
-	bestSessions := 0
-	for _, n := range rt.nodes {
-		n.mu.Lock()
-		healthy, sessions := n.healthy, n.sessions
-		n.mu.Unlock()
-		if healthy && (best == nil || sessions < bestSessions) {
-			best, bestSessions = n, sessions
-		}
-	}
-	if best != nil && reserve {
-		best.mu.Lock()
-		best.sessions++
-		best.mu.Unlock()
-	}
-	return best
-}
-
-func (rt *router) refresh(ctx context.Context, n *nodeState) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if !n.fetched.IsZero() && time.Since(n.fetched) < rt.cfg.StatusTTL {
-		return
-	}
-	st, err := rt.fetchStatus(ctx, n)
-	if ctx.Err() != nil {
-		return
-	}
-	n.fetched, n.healthy = time.Now(), err == nil
-	if err == nil {
-		n.sessions = st.Sessions
-	}
-}
-
-func (rt *router) fetchStatus(ctx context.Context, n *nodeState) (api.NodeStatus, error) {
-	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, n.target.JoinPath("/-/node/").String(), nil)
-	if err != nil {
-		return api.NodeStatus{}, err
-	}
-	req.Header.Set(apiKeyHeader, rt.cfg.NodeKey)
-	resp, err := rt.client.Do(req)
-	if err != nil {
-		return api.NodeStatus{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return api.NodeStatus{}, fmt.Errorf("node status: http %d", resp.StatusCode)
-	}
-	var st api.NodeStatus
-	err = json.NewDecoder(resp.Body).Decode(&st)
-	return st, err
 }
 
 func writeDetail(w http.ResponseWriter, status int, detail string) {

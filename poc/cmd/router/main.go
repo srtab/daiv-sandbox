@@ -47,7 +47,7 @@ func run(cfg router.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: obs.AccessLog(obs.Recover(router.NewHandler(cfg))), ReadHeaderTimeout: readHeaderTimeout}
+	srv := &http.Server{Addr: cfg.Listen, Handler: obs.AccessLogQuiet(obs.Recover(router.NewHandler(cfg)), router.AnnouncePath), ReadHeaderTimeout: readHeaderTimeout}
 	errc := make(chan error, 1)
 	obs.Go("serve http", func() { errc <- obs.Safe("serve http", srv.ListenAndServe) })
 	slog.Info("listening", "version", obs.Version, "addr", cfg.Listen)
