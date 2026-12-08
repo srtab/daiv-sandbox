@@ -11,6 +11,7 @@ import io
 import os
 import subprocess
 import tarfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -95,6 +96,32 @@ def api2() -> Iterator[httpx.Client]:
 def node_a() -> Iterator[httpx.Client]:
     with _client(NODE_A_URL, node_key()) as client:
         yield client
+
+
+def wait_nodes(*routers: httpx.Client, timeout: float = 30, **states: set[str]) -> None:
+    """Polls GET /-/nodes/ on each router until every named node is in its state, e.g. live={"node-a", "node-b"}."""
+    want = {name: state for state, names in states.items() for name in names}
+    deadline = time.monotonic() + timeout
+    for router in routers:
+        while True:
+            try:
+                resp = router.get("/-/nodes/", timeout=5)
+                last = resp.text
+                got = {n["name"]: n["state"] for n in resp.json()} if resp.status_code == 200 else {}
+            except (httpx.TransportError, ValueError) as exc:
+                last, got = repr(exc), {}
+            if all(got.get(name) == state for name, state in want.items()):
+                break
+            if time.monotonic() >= deadline:
+                pytest.fail(f"{router.base_url} did not list {want} within {timeout} s; last listing: {last}")
+            time.sleep(0.2)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def routers_know_nodes(api: httpx.Client, api2: httpx.Client) -> None:
+    """`up --wait` only waits for health, which no longer needs the nodes: wait for their announcements too."""
+    if TARGET == "poc":
+        wait_nodes(api, api2, live={"node-a", "node-b"})
 
 
 @pytest.fixture

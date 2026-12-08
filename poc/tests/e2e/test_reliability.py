@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from .conftest import BENCH_IMAGE, NODE_A_URL, POC_URL, REPO_ROOT, ROUTER_2_URL, api_key
+from .conftest import BENCH_IMAGE, NODE_A_URL, POC_URL, REPO_ROOT, ROUTER_2_URL, api_key, wait_nodes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -375,9 +375,7 @@ def test_r6_node_loss(api, api2, node_a, new_session, docker):
         return client.post(f"/session/{sid}/fs/ls", json={"path": "/workspace/repo"}).status_code
 
     with node_down(docker, "node-b", "stop"):
-        # node-b holds fewer sessions, so a router still counting it sends /-/health/ there and gets no answer
-        for router in (api, api2):
-            until(lambda r=router: r.get("/-/health/").status_code == 200, 30, "the router to drop node-b")
+        wait_nodes(api, api2, draining={"node-b"})
         for router in (api, api2):
             resp = router.post(f"/session/{on['node-b']}/fs/ls", json={"path": "/workspace/repo"})
             assert resp.status_code == 503, resp.text
@@ -390,10 +388,6 @@ def test_r6_node_loss(api, api2, node_a, new_session, docker):
         assert status(router, on["node-b"]) == 200
 
 
-def router_nodes(client: httpx.Client) -> dict[str, dict]:
-    return {n["name"]: n for n in client.get("/-/nodes/").json()}
-
-
 def test_router_restart_routes_after_announce(api, new_session, docker):
     sid = new_session()
     docker("restart", container("router-1"))
@@ -401,23 +395,30 @@ def test_router_restart_routes_after_announce(api, new_session, docker):
 
     with httpx.Client(base_url=POC_URL, headers={"X-API-Key": api_key()}, timeout=30) as fresh:
         assert fresh.get(f"/session/{sid}/").status_code in (503, 204)
-    until(lambda: api.get(f"/session/{sid}/").status_code == 204, 10, "the session to route after an announcement")
+
+    def routes() -> bool:
+        try:
+            return api.get(f"/session/{sid}/").status_code == 204
+        except httpx.TransportError:
+            return False
+
+    until(routes, 10, "the session to route after an announcement")
+    wait_nodes(api, live={"node-a", "node-b"})
 
 
-def test_draining_node_gets_no_new_sessions(api, node_a, new_session):
+def test_draining_node_gets_no_new_sessions(api, api2, node_a, new_session):
+    wait_nodes(api, live={"node-a", "node-b"})
     existing = new_session(client=node_a)
     assert node_a.post("/-/node/drain").status_code == 204
     try:
-        until(
-            lambda: router_nodes(api).get("node-a", {}).get("state") == "draining",
-            15,
-            "the router to see node-a draining",
-        )
+        wait_nodes(api, draining={"node-a"}, timeout=15)
         placed = [new_session().partition(".")[0] for _ in range(4)]
         assert placed == ["node-b"] * 4
         assert api.get(f"/session/{existing}/").status_code == 204
     finally:
-        assert node_a.delete("/-/node/drain").status_code == 204
+        undrained = node_a.delete("/-/node/drain").status_code
+    assert undrained == 204
+    wait_nodes(api, api2, live={"node-a"})
 
 
 TRUNCATION = f"[output truncated: the command wrote 100000000 bytes, the cap is {OUTPUT_CAP}]"
