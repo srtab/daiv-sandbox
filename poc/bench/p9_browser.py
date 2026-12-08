@@ -234,12 +234,17 @@ def metric_samples(runs: list[dict]) -> dict[str, list[float]]:
 
 
 def summarize(rounds: list[dict]) -> dict:
-    """Per target: percentiles, load counts and failed attempts; then each metric compared by P1's rule, ungated."""
+    """Per target: percentiles, load counts and failed attempts; then each metric compared by P1's rule, ungated.
+
+    The `*_all_attempts` metrics add the phases a failed attempt completed before it failed to the final attempts'.
+    """
     summary: dict = {}
     metrics: dict = {}
     for target in ("today", "poc"):
         runs = [r[target] for r in rounds]
         metrics[target] = metric_samples(runs)
+        attempts = metric_samples([a for run in runs for a in (*run["failed_attempts"], run)])
+        metrics[target] |= {f"{name}_all_attempts": attempts[name] for name in (*TIMED, "cdp_rtt_ms")}
         row: dict = {
             "rounds_with_error": [r["round"] for r in rounds if "error" in r[target]],
             "failed_attempts": [

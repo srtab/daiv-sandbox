@@ -20,6 +20,6 @@ Chromium did not open its DevTools port in time
 launch.py exit=5
 Multiple targets are not supported in headless mode.
 chromium with launch.py argv, exit 13
-## launch.py in the image against browser/launch.py in this repository (sha256sum)
+## launch.py in the image against browser/launch.py in this repository (sha256sum; added by hand after b3-run.sh, which does not produce this section)
 4d156f441cfb4b7c8ac266eea1d5306ab80cc3a79718da8cd30505c4b2b86ff3  /opt/daiv/launch.py (docker run --rm --network none --entrypoint sha256sum IMAGE /opt/daiv/launch.py)
 4d156f441cfb4b7c8ac266eea1d5306ab80cc3a79718da8cd30505c4b2b86ff3  browser/launch.py
