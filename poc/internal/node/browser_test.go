@@ -34,7 +34,7 @@ const (
 )
 
 func withBrowser(cfg Config) Config {
-	cfg.BrowserImage, cfg.BrowserStartTimeout, cfg.BrowserPidsLimit = testBrowserImage, 20*time.Second, 1024
+	cfg.BrowserImage, cfg.BrowserStartTimeout, cfg.BrowserPidsLimit = testBrowserImage, 20*time.Second, 576
 	return cfg
 }
 
@@ -164,7 +164,7 @@ func TestStartBrowserFirstThenAgain(t *testing.T) {
 	c := f.browserOf(id)
 	want := driver.BrowserSpec{
 		Image: testBrowserImage, Node: "node-a", Runtime: "runsc", SessionID: id, MemoryBytes: minBrowserMemory,
-		NanoCPUs: 1_000_000_000, PidsLimit: 1024, AgentVolume: "daiv-poc-agent-test",
+		NanoCPUs: 1_000_000_000, PidsLimit: 576, AgentVolume: "daiv-poc-agent-test",
 		InitFiles: []driver.InitFile{{Path: "/run/daiv-agent", Dir: true, Mode: 0o700, UID: 1000, GID: 1000}},
 	}
 	if !reflect.DeepEqual(*c.browser, want) {

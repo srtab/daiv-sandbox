@@ -1,0 +1,150 @@
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k ""
+/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30
+configfile: pyproject.toml
+plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 85 items
+
+poc/tests/e2e/test_browser.py::test_b1_start PASSED                      [  1%]
+poc/tests/e2e/test_browser.py::test_b2_extension PASSED                  [  2%]
+poc/tests/e2e/test_browser.py::test_b3_profile FAILED                    [  3%]
+poc/tests/e2e/test_browser.py::test_b4_localhost[no-egress] PASSED       [  4%]
+poc/tests/e2e/test_browser.py::test_b4_localhost[egress] PASSED          [  5%]
+poc/tests/e2e/test_browser.py::test_b5_egress_credential PASSED          [  7%]
+poc/tests/e2e/test_browser.py::test_b6_other_origin PASSED               [  8%]
+poc/tests/e2e/test_browser.py::test_b7_no_egress PASSED                  [  9%]
+poc/tests/e2e/test_browser.py::test_b8_no_network PASSED                 [ 10%]
+poc/tests/e2e/test_browser.py::test_b9_cdp PASSED                        [ 11%]
+poc/tests/e2e/test_browser.py::test_b10_stop PASSED                      [ 12%]
+poc/tests/e2e/test_browser.py::test_b11_node_restart PASSED              [ 14%]
+poc/tests/e2e/test_browser.py::test_b12_memory PASSED                    [ 15%]
+poc/tests/e2e/test_browser.py::test_b13_websockets PASSED                [ 16%]
+poc/tests/e2e/test_reliability.py::test_r1_timeout_kills_tree PASSED     [ 17%]
+poc/tests/e2e/test_reliability.py::test_r2_node_restart_mid_command PASSED [ 18%]
+poc/tests/e2e/test_reliability.py::test_egress_survives_node_restart PASSED [ 20%]
+poc/tests/e2e/test_reliability.py::test_r3_agent_death PASSED            [ 21%]
+poc/tests/e2e/test_reliability.py::test_r4_stream_drop_egress_download PASSED [ 22%]
+poc/tests/e2e/test_reliability.py::test_r4_stream_drop_fs_read PASSED    [ 23%]
+poc/tests/e2e/test_reliability.py::test_r5_docker_fault_is_503 PASSED    [ 24%]
+poc/tests/e2e/test_reliability.py::test_r6_node_loss PASSED              [ 25%]
+poc/tests/e2e/test_reliability.py::test_huge_output_bounded PASSED       [ 27%]
+poc/tests/e2e/test_reliability.py::test_r7_soak SKIPPED (30-minute soak) [ 28%]
+poc/tests/e2e/test_security.py::test_s1_no_network PASSED                [ 29%]
+poc/tests/e2e/test_security.py::test_s2_secret_never_inside PASSED       [ 30%]
+poc/tests/e2e/test_security.py::test_s3_cross_session PASSED             [ 31%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[unlisted-host] PASSED [ 32%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[unlisted-host-plain-http] PASSED [ 34%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[method-allowed] PASSED [ 35%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[method-denied] PASSED [ 36%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[method-denied-plain-http] PASSED [ 37%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[lowercase-connect-in-tunnel] PASSED [ 38%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[lowercase-connect-plain-http] PASSED [ 40%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-allowed] PASSED [ 41%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-other-repo] PASSED [ 42%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-sibling] PASSED [ 43%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-dot-segments] PASSED [ 44%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[host-header-mismatch] PASSED [ 45%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[plain-http-injected] PASSED [ 47%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[ip-literal-denied] PASSED [ 48%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[ip-literal-denied-plain-http] PASSED [ 49%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[host-case-insensitive] PASSED [ 50%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[port-8443-listed-host] PASSED [ 51%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[port-8443-unlisted-host] PASSED [ 52%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[hop-by-hop-stripped] PASSED [ 54%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[hop-by-hop-stripped-plain-http] PASSED [ 55%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[unverifiable-upstream-certificate] PASSED [ 56%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-allowed-injected] PASSED [ 57%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-denied-host] PASSED [ 58%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-denied-path] PASSED [ 60%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-other-origin] PASSED [ 61%]
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[default-quota] PASSED  [ 62%]
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[cpu-quota] PASSED      [ 63%]
+poc/tests/e2e/test_security.py::test_s6_privileges PASSED                [ 64%]
+poc/tests/e2e/test_security.py::test_s7_junk_to_agent PASSED             [ 65%]
+poc/tests/e2e/test_security.py::test_s7_hostile_agent_socket PASSED      [ 67%]
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[default-quota] PASSED [ 68%]
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[cpu-quota] PASSED [ 69%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[empty-stream] PASSED [ 70%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[garbage-bytes] PASSED [ 71%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[absolute-path] PASSED [ 72%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[parent-traversal] PASSED [ 74%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[nested-traversal] PASSED [ 75%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[pax-path-traversal] PASSED [ 76%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[gnu-longname-traversal] PASSED [ 77%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[xz-traversal] PASSED [ 78%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[bzip2-traversal] PASSED [ 80%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[repos-kind-traversal] PASSED [ 81%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[escaping-symlinks] PASSED [ 82%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[chained-symlink-escape] PASSED [ 83%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[members-under-symlinked-dirs] PASSED [ 84%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[symlink-colliding-with-earlier-dir] PASSED [ 85%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[file-colliding-with-earlier-symlink] PASSED [ 87%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[hardlinks] PASSED [ 88%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[device-nodes-and-fifo] PASSED [ 89%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[write-through-absolute-symlink] PASSED [ 90%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[setuid-bits-cleared] PASSED [ 91%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[skills-kind-escaping-symlink] PASSED [ 92%]
+poc/tests/e2e/test_security.py::test_s9_node_internals_unreachable[all] PASSED [ 94%]
+poc/tests/e2e/test_security.py::test_s9_node_internals_unreachable[credentialed] PASSED [ 95%]
+poc/tests/e2e/test_smoke.py::test_create_seed_fs_run_delete PASSED       [ 96%]
+poc/tests/e2e/test_smoke.py::test_placement_spreads PASSED               [ 97%]
+poc/tests/e2e/test_smoke.py::test_scratch_image PASSED                   [ 98%]
+poc/tests/e2e/test_smoke.py::test_today_compatible_harness PASSED        [100%]
+
+=================================== FAILURES ===================================
+_______________________________ test_b3_profile ________________________________
+
+api = <httpx.Client object at 0x7dd328655e80>
+new_session = <function new_session.<locals>.create at 0x7dd32846f8a0>
+
+    @despite_browser_crashes
+    def test_b3_profile(api, new_session):
+        sid = new_session()
+        serve(api, sid)
+        started(api, sid)
+        container = browser_container(sid)
+        urls = [LOCAL, f"{LOCAL}?second"]
+        with cdp(sid) as c:
+            for url in urls:
+                target = c.new_page()
+                despite_network_crashes(container, functools.partial(load, c, target, url))
+    
+        assert sorted(stopped(api, sid)["saved_urls"]) == urls
+>       restored = started(api, sid, archive=None)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+poc/tests/e2e/test_browser.py:326: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <httpx.Client object at 0x7dd328655e80>
+sid = 'node-b.78208aba1657002081d00eb4d0c5ab4d6724b7bf5a1c5f206701e7e292a17dcb'
+kwargs = {'archive': None}
+
+    def started(client: httpx.Client, sid: str, **kwargs) -> dict:
+        resp = start_browser(client, sid, **{"archive": EXTENSION, "digest": DIGEST, **kwargs})
+>       assert resp.status_code == 200, resp.text
+E       AssertionError: {"detail":"browser not ready in time"}
+E         
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+poc/tests/e2e/test_browser.py:79: AssertionError
+=============================== warnings summary ===============================
+poc/tests/e2e/test_browser.py::test_b13_websockets
+  /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/tests/e2e/test_browser.py:548: UserWarning: Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake
+    warnings.warn("Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake", stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED poc/tests/e2e/test_browser.py::test_b3_profile - AssertionError: {"det...
+======== 1 failed, 83 passed, 1 skipped, 1 warning in 515.25s (0:08:35) ========
+make: *** [Makefile:79: e2e] Error 1
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'

@@ -35,7 +35,7 @@ func TestLoadConfig(t *testing.T) {
 		AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
 		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
 		BrowserImage: "ghcr.io/srtab/daiv-sandbox-browser:0.6.0", BrowserStartTimeout: 20 * time.Second,
-		BrowserPidsLimit: 1024,
+		BrowserPidsLimit: 576,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)

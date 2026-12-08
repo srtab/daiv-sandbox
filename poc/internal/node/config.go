@@ -61,7 +61,8 @@ func LoadConfig() (Config, error) {
 		CommandTimeout:      time.Duration(r.int("POC_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
 		BrowserImage:        r.str("POC_BROWSER_IMAGE", "ghcr.io/srtab/daiv-sandbox-browser:0.6.0"),
 		BrowserStartTimeout: r.positiveSeconds("POC_BROWSER_START_TIMEOUT_SECONDS", 20),
-		BrowserPidsLimit:    r.int("POC_BROWSER_PIDS_LIMIT", 1024, 1, math.MaxInt64),
+		// Twice Chromium's measured peak (poc/evidence/round2/browser-pids.json), rounded up to a multiple of 64.
+		BrowserPidsLimit: r.int("POC_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),
 	}
 	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
 		r.fail("POC_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)

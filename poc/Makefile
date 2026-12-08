@@ -19,7 +19,9 @@ COMPOSE = DOCKER_GID=$(shell stat -c %g $(DOCKER_SOCK)) POC_SECRETS_GID=$(shell 
 CTX = testinfra/context
 DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 K ?=
-export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS
+BROWSER_IMAGE = $(or $(POC_BROWSER_IMAGE),ghcr.io/srtab/daiv-sandbox-browser:0.6.0)
+export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS \
+	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT
 
 .PHONY: build test lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
 
@@ -52,6 +54,7 @@ images: ca
 	set -e; for t in upstream bench-sandbox sidecar-baseline; do \
 		$(BUILD) -f testinfra/Dockerfile --target $$t -t poc-$$t .; done
 	$(BUILD) -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
+	docker image inspect $(BROWSER_IMAGE) >/dev/null 2>&1 || docker pull $(BROWSER_IMAGE)
 
 up:
 	$(COMPOSE) up -d --wait
@@ -73,7 +76,7 @@ down:
 	vols=$$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$$vols" ] || docker volume rm $$vols
 
 e2e:
-	cd .. && E2E=1 uv run --all-extras pytest poc/tests/e2e --no-cov -v -k "$(K)"
+	cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "$(K)"
 
 # Runs in the user's DAIV checkout, which must stay unchanged: no venv sync, bytecode, pytest cache or coverage file.
 contract:
