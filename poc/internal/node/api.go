@@ -19,11 +19,9 @@ import (
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
-
-// Version is set at build time with -ldflags -X.
-var Version = "poc-dev"
 
 const (
 	maxJSONBody       = 64 << 20
@@ -419,7 +417,7 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) version(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"version": Version})
+	writeJSON(w, http.StatusOK, map[string]string{"version": obs.Version})
 }
 
 func (h *handler) capabilities(w http.ResponseWriter, _ *http.Request) {

@@ -9,7 +9,7 @@ GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat 
 FUZZ ?= FuzzReadMsg
 FUZZTIME ?= 10m
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/poc/internal/node.Version=poc-$(GIT_SHA)
+LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-$(GIT_SHA)
 
 DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid ./internal/router ./cmd/router
 
@@ -23,7 +23,11 @@ BROWSER_IMAGE = $(or $(POC_BROWSER_IMAGE),ghcr.io/srtab/daiv-sandbox-browser:0.6
 export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS \
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT
 
-.PHONY: build test lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
+.PHONY: get build test lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
+
+get:
+	@test -n "$(PKG)" || { echo "PKG is required: make -C poc get PKG=<module>@<version>" >&2; exit 2; }
+	$(GO_RUN) --network host $(GO_IMAGE) sh -c 'go get $(PKG) && go mod tidy'
 
 build:
 	$(GO_RUN) -e CGO_ENABLED=0 $(GO_IMAGE) go build -trimpath -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
@@ -33,6 +37,8 @@ test:
 
 lint:
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
+	$(GO) sh -c 'if go list -deps ./cmd/daiv-agent | grep -E "getsentry|/internal/obs"; then \
+		echo "cmd/daiv-agent must not depend on sentry or internal/obs" >&2; exit 1; fi'
 
 fuzz:
 	$(GO) go test ./internal/wire -run=^$$ -fuzz='^$(FUZZ)$$' -fuzztime=$(FUZZTIME)

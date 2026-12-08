@@ -8,7 +8,7 @@ COPY internal ./internal
 ARG VERSION=poc-dev
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath \
-    -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/node.Version=${VERSION}" -o /out/ ./cmd/...
+    -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=${VERSION}" -o /out/ ./cmd/...
 
 # sandboxd and its dialer share uid 10001 and the /run/poc-dialer volume (the socket is 0660);
 # a named volume takes the owner of the image directory it is first mounted over.

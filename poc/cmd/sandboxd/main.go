@@ -19,6 +19,7 @@ import (
 	"github.com/srtab/daiv-sandbox/poc/internal/driver/docker"
 	"github.com/srtab/daiv-sandbox/poc/internal/egress"
 	"github.com/srtab/daiv-sandbox/poc/internal/node"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 )
 
 const (
@@ -82,7 +83,7 @@ func run() error {
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()
-	log.Printf("node %s (%s) listening on %s", cfg.Node, node.Version, cfg.Listen)
+	log.Printf("node %s (%s) listening on %s", cfg.Node, obs.Version, cfg.Listen)
 
 	select {
 	case err := <-served:
