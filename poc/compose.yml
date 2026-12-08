@@ -21,6 +21,7 @@ x-node-env: &node-env
   POC_CA_KEY_FILE: /run/secrets/poc/egress-ca.key
   POC_UPSTREAM_EXTRA_CA_FILE: /run/secrets/poc/upstream-ca.crt
   POC_DIALER_SOCKET: /run/poc-dialer/dialer.sock
+  POC_ROUTERS: router-1:9000,router-2:9000
 
 x-node: &node
   image: poc-sandboxd
@@ -55,7 +56,6 @@ x-router: &router
     - POC_API_KEY=$$(cat /run/secrets/poc/api-key) POC_NODE_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec router
   environment:
     POC_LOG_LEVEL: ${POC_LOG_LEVEL:-info}
-    POC_ROUTER_NODES: node-a=http://node-a:8000,node-b=http://node-b:8000
   group_add: ["${POC_SECRETS_GID:-1000}"]
   secrets:
     - { source: api-key, target: /run/secrets/poc/api-key }
@@ -93,6 +93,7 @@ services:
     environment:
       <<: *node-env
       POC_NODE: node-a
+      POC_ADVERTISE_URL: http://node-a:8000
       DOCKER_HOST: ${POC_NODE_A_DOCKER_HOST:-unix:///var/run/docker.sock}
     ports: ["127.0.0.1:9101:8000"]
     volumes:
@@ -107,6 +108,7 @@ services:
     environment:
       <<: *node-env
       POC_NODE: node-b
+      POC_ADVERTISE_URL: http://node-b:8000
     ports: ["127.0.0.1:9102:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
