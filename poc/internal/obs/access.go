@@ -67,11 +67,12 @@ func AccessLog(next http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
 		defer func() {
-			if r.URL.Path == healthPath {
+			aborted := recover()
+			if r.URL.Path == healthPath && aborted == nil {
 				return
 			}
 			status := sw.status
-			if status == 0 {
+			if status == 0 && aborted == nil {
 				status = http.StatusOK
 			}
 			attrs := []any{
@@ -83,6 +84,10 @@ func AccessLog(next http.Handler) http.Handler {
 			}
 			if q := queryKeys(r); q != "" {
 				attrs = append(attrs, "query", q)
+			}
+			if aborted != nil {
+				slog.Warn("request", append(attrs, "aborted", true)...)
+				panic(aborted)
 			}
 			if status >= http.StatusInternalServerError {
 				slog.Warn("request", attrs...)

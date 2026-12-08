@@ -2,10 +2,12 @@ package obs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ var Version = "poc-dev"
 
 const (
 	SessionKey       = "session"
+	traceKey         = "trace"
 	localEnvironment = "local"
 	flushTimeout     = 2 * time.Second
 )
@@ -107,6 +110,8 @@ func (h *sentryHandler) Handle(ctx context.Context, r slog.Record) error {
 func (h *sentryHandler) capture(r slog.Record) {
 	fields := map[string]interface{}{}
 	var session string
+	var stack *sentry.Stacktrace
+	var rootErr string
 	var collect func(prefix string, a slog.Attr)
 	collect = func(prefix string, a slog.Attr) {
 		v := a.Value.Resolve()
@@ -116,6 +121,13 @@ func (h *sentryHandler) capture(r slog.Record) {
 				collect(key+".", g)
 			}
 			return
+		}
+		if sv, ok := v.Any().(stackValue); ok {
+			stack = sv.st
+			return
+		}
+		if err, ok := v.Any().(error); ok && rootErr == "" {
+			rootErr = rootType(err)
 		}
 		fields[key] = plainValue(v)
 		if key == SessionKey {
@@ -137,11 +149,61 @@ func (h *sentryHandler) capture(r slog.Record) {
 			scope.SetTag(SessionKey, session)
 		}
 		scope.SetContext("log", fields)
-		hub.CaptureEvent(&sentry.Event{Level: sentry.LevelError, Message: r.Message})
+		event := &sentry.Event{Level: sentry.LevelError, Message: r.Message}
+		if stack != nil {
+			event.Exception = []sentry.Exception{{
+				Type: fmt.Sprint(fields["name"]), Value: fmt.Sprint(fields["panic"]), Stacktrace: stack,
+			}}
+		} else {
+			event.Fingerprint = []string{"{{ default }}", callerOf(r.PC)}
+			if rootErr != "" {
+				event.Fingerprint = append(event.Fingerprint, rootErr)
+			}
+		}
+		hub.CaptureEvent(event)
 	})
 }
 
-func plainValue(v slog.Value) any {
+// stackValue carries a panic's stacktrace to the Sentry handler; its text form is the innermost frame.
+type stackValue struct{ st *sentry.Stacktrace }
+
+func (s stackValue) String() string {
+	if s.st == nil || len(s.st.Frames) == 0 {
+		return ""
+	}
+	f := s.st.Frames[len(s.st.Frames)-1]
+	return fmt.Sprintf("%s %s:%d", f.Function, f.Filename, f.Lineno)
+}
+
+func callerOf(pc uintptr) string {
+	if pc == 0 {
+		return "unknown"
+	}
+	f, _ := runtime.CallersFrames([]uintptr{pc}).Next()
+	return f.Function
+}
+
+func rootType(err error) (name string) {
+	defer func() {
+		if recover() != nil {
+			name = fmt.Sprintf("%T", err)
+		}
+	}()
+	for {
+		next := errors.Unwrap(err)
+		if next == nil {
+			return fmt.Sprintf("%T", err)
+		}
+		err = next
+	}
+}
+
+func plainValue(v slog.Value) (out any) {
+	defer func() {
+		if recover() != nil {
+			out = fmt.Sprintf("%v", v.Any())
+		}
+	}()
 	switch x := v.Any().(type) {
 	case error:
 		return x.Error()

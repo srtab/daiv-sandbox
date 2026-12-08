@@ -5,11 +5,16 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+
+	"github.com/getsentry/sentry-go"
 )
 
-func logPanic(name string, v any, extra ...any) {
-	args := append([]any{"name", name, "panic", fmt.Sprint(v), "stack", string(debug.Stack())}, extra...)
-	slog.Error("goroutine panicked", args...)
+func logPanic(msg, name string, v any, extra ...any) {
+	args := append([]any{
+		"name", name, "panic", fmt.Sprint(v), "stack", string(debug.Stack()),
+		traceKey, stackValue{sentry.NewStacktrace()},
+	}, extra...)
+	slog.Error(msg, args...)
 }
 
 // Go runs fn in a goroutine that survives a panic in fn.
@@ -17,7 +22,7 @@ func Go(name string, fn func()) {
 	go func() {
 		defer func() {
 			if v := recover(); v != nil {
-				logPanic(name, v)
+				logPanic("goroutine panicked", name, v)
 			}
 		}()
 		fn()
@@ -27,7 +32,7 @@ func Go(name string, fn func()) {
 func Safe(name string, fn func() error) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			logPanic(name, v)
+			logPanic("goroutine panicked", name, v)
 			err = fmt.Errorf("panic in %s: %v", name, v)
 		}
 	}()
@@ -45,10 +50,15 @@ func Recover(next http.Handler) http.Handler {
 			if v == http.ErrAbortHandler {
 				panic(v)
 			}
-			logPanic("http", v, "method", r.Method, "path", r.URL.Path)
-			if !sw.wrote {
-				http.Error(sw, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			extra := []any{"method", r.Method, "path", r.URL.Path}
+			if s := sessionOf(r.URL.Path); s != "" {
+				extra = append(extra, SessionKey, s)
 			}
+			logPanic("handler panicked", "http", v, extra...)
+			if sw.wrote {
+				panic(http.ErrAbortHandler)
+			}
+			http.Error(sw, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		}()
 		next.ServeHTTP(sw, r)
 	})

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
@@ -443,6 +444,116 @@ func TestConcurrentErrorsKeepTheirOwnSession(t *testing.T) {
 		id := strings.TrimPrefix(e.Message, "m-")
 		if e.Tags["session"] != id || e.Contexts["log"]["session"] != id {
 			t.Errorf("event %q carries tag %q / context %v", e.Message, e.Tags["session"], e.Contexts["log"]["session"])
+		}
+	}
+}
+
+func TestPanicsGroupByNameAndValueWithStacktrace(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	_ = obs.Safe("alpha", func() error { panic("one") })
+	_ = obs.Safe("beta", func() error { panic(errors.New("two")) })
+	evs := tr.captured()
+	if len(evs) != 2 {
+		t.Fatalf("got %d events", len(evs))
+	}
+	want := [][2]string{{"alpha", "one"}, {"beta", "two"}}
+	for i, e := range evs {
+		if len(e.Exception) != 1 || e.Exception[0].Type != want[i][0] || e.Exception[0].Value != want[i][1] {
+			t.Fatalf("event %d exception = %+v, want %v", i, e.Exception, want[i])
+		}
+		if st := e.Exception[0].Stacktrace; st == nil || len(st.Frames) == 0 {
+			t.Errorf("event %d has no stacktrace", i)
+		}
+		if _, ok := e.Contexts["log"]["trace"]; ok {
+			t.Errorf("event %d: stacktrace leaked into the log context: %v", i, e.Contexts["log"])
+		}
+	}
+}
+
+func logFromA() { slog.Error("request failed", "error", errors.New("x")) }
+func logFromB() { slog.Error("request failed", "error", fmt.Errorf("w: %w", os.ErrNotExist)) }
+
+func TestErrorRecordsFingerprintByCallerAndErrorType(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	logFromA()
+	logFromB()
+	evs := tr.captured()
+	if len(evs) != 2 {
+		t.Fatalf("got %d events", len(evs))
+	}
+	fa, fb := evs[0].Fingerprint, evs[1].Fingerprint
+	if len(fa) < 3 || len(fb) < 3 || fa[0] != "{{ default }}" || strings.Join(fa, "|") == strings.Join(fb, "|") {
+		t.Fatalf("fingerprints do not separate call sites: %v vs %v", fa, fb)
+	}
+	if !strings.Contains(fa[1], "logFromA") || !strings.Contains(fb[1], "logFromB") {
+		t.Errorf("caller missing from fingerprints: %v vs %v", fa, fb)
+	}
+}
+
+type nilErr struct{ msg string }
+
+func (e *nilErr) Error() string { return e.msg }
+
+func TestTypedNilErrorAttributeDoesNotPanic(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	var e *nilErr
+	slog.Error("failed", "err", e)
+	if n := len(tr.captured()); n != 1 {
+		t.Fatalf("got %d events", n)
+	}
+}
+
+func TestRecoverPanicEventCarriesSession(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	h := obs.Recover(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("bad") }))
+	serve(h, "GET", "/session/node-a.abc/exec/")
+	evs := tr.captured()
+	if len(evs) != 1 || evs[0].Tags["session"] != "node-a.abc" {
+		t.Fatalf("session tag missing: %+v", evs)
+	}
+}
+
+func TestRecoverAbortsAfterHeadersAreWritten(t *testing.T) {
+	setup(t, obs.Options{})
+	srv := httptest.NewServer(obs.Recover(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		panic("late")
+	})))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Error("truncated response looked complete")
+	}
+}
+
+func TestAccessLogMarksAbortedRequests(t *testing.T) {
+	buf, _ := setup(t, obs.Options{})
+	h := obs.AccessLog(obs.Recover(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		panic("late")
+	})))
+	func() {
+		defer func() {
+			if v := recover(); v != http.ErrAbortHandler {
+				t.Errorf("recovered %v", v)
+			}
+		}()
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/session/x/", nil))
+	}()
+	var line string
+	for _, l := range strings.Split(buf.String(), "\n") {
+		if strings.Contains(l, "msg=request") {
+			line = l
+		}
+	}
+	for _, want := range []string{"level=WARN", "aborted=true", "status=200"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %q", want, line)
 		}
 	}
 }

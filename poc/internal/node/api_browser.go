@@ -176,7 +176,7 @@ func browserFault(r *http.Request, err error, failed string) error {
 		slog.Warn("browser unavailable", "method", r.Method, "path", r.URL.Path, "error", err)
 		return detailError(http.StatusServiceUnavailable, "browser unavailable")
 	}
-	slog.Error("browser request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+	slog.Error("browser request failed", "method", r.Method, "path", r.URL.Path, obs.SessionKey, r.PathValue("id"), "error", err)
 	return detailError(http.StatusInternalServerError, failed)
 }
 
