@@ -1,0 +1,157 @@
+name: POC
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, claude/elastic-dijkstra-cace30]
+    paths: ["poc/**", ".github/workflows/poc.yml"]
+  pull_request:
+    paths: ["poc/**", ".github/workflows/poc.yml"]
+
+env:
+  DJANGO_ARCHIVE: benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install libomp-dev
+        run: sudo apt-get install -y libomp-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: "Set up Python"
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: ".python-version"
+
+      - name: Run the POC checks
+        run: make -C poc lint unit test docker-free
+
+      - name: Lint the POC Python
+        run: |
+          uv run --only-group=dev ruff check poc
+          uv run --only-group=dev ruff format --check poc
+
+  e2e-smoke:
+    name: e2e-smoke
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install libomp-dev
+        run: sudo apt-get install -y libomp-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: "Set up Python"
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: ".python-version"
+
+      - name: Restore the Django archive
+        id: django-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.DJANGO_ARCHIVE }}
+          key: django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c
+
+      - name: Download the Django archive
+        if: steps.django-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$(dirname "$DJANGO_ARCHIVE")"
+          curl -fsSL -o "$DJANGO_ARCHIVE" https://codeload.github.com/django/django/tar.gz/a2f8a4a6f9ac094edde937e56a3ecbd112ee448c
+
+      - name: Build and check the images
+        run: make -C poc images check-images
+
+      - name: Run the smoke e2e
+        run: POC_RUNTIME=runc make -C poc up e2e K=smoke
+
+      - name: Tear down
+        if: always()
+        run: make -C poc down
+
+  publish:
+    name: publish ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    needs: [checks, e2e-smoke]
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: sandboxd
+            image: ghcr.io/srtab/daiv-sandbox-sandboxd
+            file: poc/Dockerfile
+            target: sandboxd
+          - name: router
+            image: ghcr.io/srtab/daiv-sandbox-router
+            file: poc/Dockerfile
+            target: router
+          - name: dialer
+            image: ghcr.io/srtab/daiv-sandbox-dialer
+            file: poc/Dockerfile
+            target: dialer
+          - name: next-browser
+            image: ghcr.io/srtab/daiv-sandbox-next-browser
+            file: poc/browser/Dockerfile
+            target: ""
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compute the short sha
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ${{ matrix.image }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: poc
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=sha-${{ steps.sha.outputs.short }}
+            BROWSER_IMAGE=ghcr.io/srtab/daiv-sandbox-next-browser:sha-${{ steps.sha.outputs.short }}
