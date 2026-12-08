@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"maps"
 	"math"
 	"path"
@@ -30,6 +30,7 @@ import (
 	"github.com/docker/docker/pkg/stdcopy"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 )
 
 const (
@@ -167,7 +168,7 @@ func (d *Driver) removeStaleHelper(ctx context.Context, name string) error {
 		return unavailable(err)
 	}
 	if created, err := time.Parse(time.RFC3339Nano, c.Created); err == nil && time.Since(created) > helperStaleAfter {
-		log.Printf("docker: removing stale agent helper %s", name)
+		slog.Info("removing a stale agent helper", "name", name)
 		err := d.c.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true})
 		if err != nil && !cerrdefs.IsNotFound(err) {
 			return unavailable(err)
@@ -323,7 +324,7 @@ func (d *Driver) unpauseForKill(ctx context.Context, c container.InspectResponse
 		return
 	}
 	if err := d.c.ContainerUnpause(ctx, c.ID); err != nil && !cerrdefs.IsNotFound(err) {
-		log.Printf("docker: unpause %s before kill: %v", c.ID, err)
+		slog.Warn("unpause before kill failed", "container", c.ID, "error", err)
 	}
 }
 
@@ -429,10 +430,10 @@ func (d *Driver) exec(ctx context.Context, cid, user string, argv []string, stdi
 	defer resp.Close()
 	defer context.AfterFunc(ctx, resp.Close)()
 	if stdin != nil {
-		go func() {
+		obs.Go("exec stdin copy", func() {
 			_, _ = io.Copy(resp.Conn, stdin)
 			_ = resp.CloseWrite()
-		}()
+		})
 	}
 	if _, err := stdcopy.StdCopy(stdout, stderr, resp.Reader); err != nil {
 		if ctx.Err() != nil {
@@ -520,7 +521,7 @@ type attachConn struct {
 func newAttachConn(resp types.HijackedResponse, containerID string) *attachConn {
 	pr, pw := io.Pipe()
 	a := &attachConn{resp: resp, r: pr}
-	go func() {
+	obs.Go("agent attach reader", func() {
 		stderr := &stderrLog{id: containerID[:min(12, len(containerID))], tail: cappedBuffer{limit: stderrTailCap}}
 		_, err := stdcopy.StdCopy(nonEmptyWriter{pw}, stderr, resp.Reader)
 		msg := "agent attach ended"
@@ -531,7 +532,7 @@ func newAttachConn(resp types.HijackedResponse, containerID string) *attachConn 
 			msg += ": " + tail
 		}
 		pw.CloseWithError(fmt.Errorf("%w: %s", driver.ErrUnavailable, msg))
-	}()
+	})
 	return a
 }
 
@@ -572,7 +573,7 @@ type stderrLog struct {
 }
 
 func (s *stderrLog) Write(p []byte) (int, error) {
-	log.Printf("docker: agent attach %s: %s", s.id, bytes.TrimSpace(p))
+	slog.Warn("agent attach stderr", "container", s.id, "stderr", string(bytes.TrimSpace(p)))
 	return s.tail.Write(p)
 }
 
@@ -622,7 +623,7 @@ func (d *Driver) forceRemove(ctx context.Context, id string) {
 	defer cancel()
 	err := d.c.ContainerRemove(cctx, id, container.RemoveOptions{Force: true, RemoveVolumes: true})
 	if err != nil && !cerrdefs.IsNotFound(err) {
-		log.Printf("docker: remove %s: %v", id, err)
+		slog.Error("removing a container failed", "container", id, "error", err)
 	}
 }
 

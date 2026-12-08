@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -399,6 +402,97 @@ func TestCDPProxiedWithKeySwap(t *testing.T) {
 	for _, k := range a.keys {
 		if k != nodeKey {
 			t.Fatalf("node saw key %q", k)
+		}
+	}
+}
+
+func setRouterEnv(t *testing.T, kv map[string]string) {
+	t.Helper()
+	for _, k := range []string{
+		"POC_API_KEY", "POC_API_KEY_FILE", "POC_NODE_API_KEY", "POC_NODE_API_KEY_FILE", "POC_SENTRY_DSN",
+		"POC_SENTRY_DSN_FILE", "POC_LOG_LEVEL", "POC_ENVIRONMENT", "POC_SENTRY_TRACES_SAMPLE_RATE",
+		"POC_SENTRY_SEND_DEFAULT_PII", "POC_LISTEN", "POC_ROUTER_NODES",
+	} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("POC_ROUTER_NODES", "a=http://a:8000")
+	for k, v := range kv {
+		t.Setenv(k, v)
+	}
+}
+
+func secretFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLoadConfigKeysFromFiles(t *testing.T) {
+	setRouterEnv(t, map[string]string{
+		"POC_API_KEY_FILE": secretFile(t, "client\n"), "POC_NODE_API_KEY_FILE": secretFile(t, "node\n"),
+	})
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ClientKey != "client" || cfg.NodeKey != "node" {
+		t.Fatalf("keys = %q, %q", cfg.ClientKey, cfg.NodeKey)
+	}
+
+	setRouterEnv(t, map[string]string{
+		"POC_API_KEY": "x", "POC_API_KEY_FILE": secretFile(t, "y"), "POC_NODE_API_KEY": "n",
+	})
+	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "POC_API_KEY_FILE") {
+		t.Fatalf("both forms: err = %v", err)
+	}
+}
+
+func TestLoadConfigSentrySettings(t *testing.T) {
+	base := map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n"}
+	with := func(kv map[string]string) map[string]string {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range kv {
+			m[k] = v
+		}
+		return m
+	}
+
+	setRouterEnv(t, with(nil))
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LogLevel != slog.LevelInfo || cfg.Environment != "production" || cfg.SentryDSN != "" ||
+		cfg.SentryTracesSampleRate != 0 || cfg.SentrySendDefaultPII {
+		t.Fatalf("defaults: %+v", cfg)
+	}
+
+	setRouterEnv(t, with(map[string]string{
+		"POC_LOG_LEVEL": "warning", "POC_SENTRY_DSN_FILE": secretFile(t, "https://k@o.example/1\n"),
+		"POC_ENVIRONMENT": "local", "POC_SENTRY_TRACES_SAMPLE_RATE": "0.5", "POC_SENTRY_SEND_DEFAULT_PII": "true",
+	}))
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LogLevel != slog.LevelWarn || cfg.SentryDSN != "https://k@o.example/1" || cfg.Environment != "local" ||
+		cfg.SentryTracesSampleRate != 0.5 || !cfg.SentrySendDefaultPII {
+		t.Fatalf("overrides: %+v", cfg)
+	}
+
+	for _, bad := range []map[string]string{
+		{"POC_LOG_LEVEL": "loud"}, {"POC_ENVIRONMENT": "staging"}, {"POC_SENTRY_TRACES_SAMPLE_RATE": "2"},
+		{"POC_SENTRY_SEND_DEFAULT_PII": "maybe"},
+	} {
+		setRouterEnv(t, with(bad))
+		if _, err := LoadConfig(); err == nil {
+			t.Errorf("LoadConfig with %v: want error", bad)
 		}
 	}
 }

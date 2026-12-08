@@ -3,16 +3,21 @@ package node
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
 )
 
 const (
+	EnvLocal      = "local"
+	EnvProduction = "production"
+
 	DeliveryVolume = "volume"
 	DeliveryCopy   = "copy"
 )
@@ -35,6 +40,11 @@ type Config struct {
 	AgentBinary []byte
 
 	Clocksource, ClockWarning string
+
+	LogLevel               slog.Level
+	SentryDSN, Environment string
+	SentryTracesSampleRate float64
+	SentrySendDefaultPII   bool
 }
 
 func LoadConfig() (Config, error) {
@@ -42,7 +52,7 @@ func LoadConfig() (Config, error) {
 	c := Config{
 		Node:                r.str("POC_NODE", ""),
 		Listen:              r.str("POC_LISTEN", ":8000"),
-		APIKey:              r.str("POC_API_KEY", ""),
+		APIKey:              r.secret("POC_API_KEY"),
 		Runtime:             r.str("POC_RUNTIME", "runsc"),
 		StateDir:            r.str("POC_STATE_DIR", "/var/lib/poc"),
 		CACertFile:          r.str("POC_CA_CERT_FILE", ""),
@@ -63,6 +73,15 @@ func LoadConfig() (Config, error) {
 		BrowserStartTimeout: r.positiveSeconds("POC_BROWSER_START_TIMEOUT_SECONDS", 20),
 		// poc/evidence/round2/browser-pids.json
 		BrowserPidsLimit: r.int("POC_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),
+
+		SentryDSN:              r.secret("POC_SENTRY_DSN"),
+		Environment:            r.str("POC_ENVIRONMENT", EnvProduction),
+		SentryTracesSampleRate: r.rate("POC_SENTRY_TRACES_SAMPLE_RATE"),
+		SentrySendDefaultPII:   r.boolean("POC_SENTRY_SEND_DEFAULT_PII"),
+	}
+	c.LogLevel = r.level("POC_LOG_LEVEL")
+	if c.Environment != EnvProduction && c.Environment != EnvLocal {
+		r.fail("POC_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
 	}
 	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
 		r.fail("POC_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)
@@ -136,4 +155,45 @@ func (r *envReader) nonNegativeFloat(name string, def float64) float64 {
 		return def
 	}
 	return f
+}
+
+func (r *envReader) secret(name string) string {
+	v, err := obs.SecretFromEnv(name)
+	if err != nil {
+		r.fail("%v", err)
+	}
+	return v
+}
+
+func (r *envReader) level(name string) slog.Level {
+	l, err := obs.ParseLevel(os.Getenv(name))
+	if err != nil {
+		r.fail("%s: %v", name, err)
+	}
+	return l
+}
+
+func (r *envReader) rate(name string) float64 {
+	v := os.Getenv(name)
+	if v == "" {
+		return 0
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || !(f >= 0 && f <= 1) {
+		r.fail("%s must be a number in [0, 1], got %q", name, v)
+		return 0
+	}
+	return f
+}
+
+func (r *envReader) boolean(name string) bool {
+	v := os.Getenv(name)
+	if v == "" {
+		return false
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		r.fail("%s must be true or false, got %q", name, v)
+	}
+	return b
 }

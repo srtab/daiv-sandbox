@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 )
 
 const (
@@ -103,7 +104,7 @@ func (h *handler) browserCDP(w http.ResponseWriter, r *http.Request) {
 	case tunnel.Err() != nil:
 		code = websocket.StatusNormalClosure
 	default:
-		log.Printf("node: opening a CDP tunnel to the browser of %s: %v", id, err)
+		slog.Warn("opening a CDP tunnel failed", obs.SessionKey, id, "error", err)
 	}
 	_ = ws.Close(code, "")
 }
@@ -112,8 +113,15 @@ func (h *handler) browserCDP(w http.ResponseWriter, r *http.Request) {
 // The pumps' websocket calls take no tunnel context: cancelling one drops the connection without a close frame.
 func relayCDP(tunnel context.Context, ws *websocket.Conn, st net.Conn) {
 	ended := make(chan websocket.StatusCode, 2)
-	go func() { ended <- cdpToBrowser(ws, st) }()
-	go func() { ended <- cdpToClient(ws, st) }()
+	pump := func(name string, fn func(*websocket.Conn, net.Conn) websocket.StatusCode) {
+		obs.Go(name, func() {
+			code := websocket.StatusInternalError
+			defer func() { ended <- code }()
+			code = fn(ws, st)
+		})
+	}
+	pump("cdp to browser", cdpToBrowser)
+	pump("cdp to client", cdpToClient)
 	code, pending := websocket.StatusNormalClosure, 2
 	select {
 	case code = <-ended:
@@ -165,10 +173,10 @@ func browserFault(r *http.Request, err error, failed string) error {
 		r.Context().Err() != nil:
 		return err
 	case errors.Is(err, driver.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
-		log.Printf("node: %s %s: %v", r.Method, r.URL.Path, err)
+		slog.Warn("browser unavailable", "method", r.Method, "path", r.URL.Path, "error", err)
 		return detailError(http.StatusServiceUnavailable, "browser unavailable")
 	}
-	log.Printf("node: %s %s: %v", r.Method, r.URL.Path, err)
+	slog.Error("browser request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 	return detailError(http.StatusInternalServerError, failed)
 }
 

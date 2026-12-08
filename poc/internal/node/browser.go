@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -17,6 +17,7 @@ import (
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
 
@@ -59,16 +60,16 @@ func (m *Manager) ProbeBrowserImage(ctx context.Context) {
 	image := m.cfg.BrowserImage
 	ok, err := m.d.ImagePresent(ctx, image)
 	if err != nil {
-		log.Printf("node: cannot inspect browser image %s, so the node reports no browser: %v", image, err)
+		slog.Warn("cannot inspect the browser image, so the node reports no browser", "image", image, "error", err)
 		return
 	}
 	if !ok {
-		log.Printf("node: browser image %s is not present; pulling it, and reporting no browser until then", image)
+		slog.Info("browser image is not present; pulling it, and reporting no browser until then", "image", image)
 		if err := m.d.PullImage(ctx, image); err != nil {
-			log.Printf("node: cannot pull browser image %s, so the node reports no browser: %v", image, err)
+			slog.Error("cannot pull the browser image, so the node reports no browser", "image", image, "error", err)
 			return
 		}
-		log.Printf("node: pulled browser image %s", image)
+		slog.Info("pulled the browser image", "image", image)
 	}
 	m.browserAvailable.Store(true)
 }
@@ -97,7 +98,7 @@ func (m *Manager) StartBrowser(ctx context.Context, id string, req api.BrowserSt
 			if err := m.ensureExtension(ctx, st.ID, req.ExtensionSHA256, archive); err != nil {
 				return none, err
 			}
-			log.Printf("node: the browser of %s runs another extension; relaunching it", id)
+			slog.Info("the browser runs another extension; relaunching it", obs.SessionKey, id)
 			m.saveTabs(ctx, st.ID)
 		}
 	}
@@ -134,7 +135,7 @@ func (m *Manager) StartBrowser(ctx context.Context, id string, req api.BrowserSt
 	}
 	m.browserStarts[id] = resp
 	m.mu.Unlock()
-	log.Printf("node: started the browser of %s (profile %s)", id, profile)
+	slog.Info("started the browser", obs.SessionKey, id, "profile", profile)
 	return resp, nil
 }
 
@@ -168,7 +169,7 @@ func (m *Manager) createBrowser(ctx context.Context, id string, req api.BrowserS
 	}
 	bid, err := m.d.CreateBrowser(ctx, spec)
 	if errors.Is(err, driver.ErrImageUnavailable) {
-		log.Printf("node: creating the browser of %s: %v", id, err)
+		slog.Warn("creating the browser failed: image unavailable", obs.SessionKey, id, "error", err)
 		return driver.BrowserState{}, detailError(http.StatusServiceUnavailable, "browser image unavailable")
 	}
 	return driver.BrowserState{ID: bid, MemoryBytes: spec.MemoryBytes, NanoCPUs: spec.NanoCPUs}, err
@@ -206,7 +207,7 @@ func (m *Manager) discardBrowser(ctx context.Context, id, bid string) {
 	defer cancel()
 	m.forget(browserKey(id))
 	if err := m.d.RemoveBrowser(ctx, bid); err != nil && !errors.Is(err, driver.ErrNotFound) {
-		log.Printf("node: removing the failed browser of %s: %v", id, err)
+		slog.Error("removing the failed browser failed", obs.SessionKey, id, "error", err)
 	}
 }
 
@@ -217,7 +218,7 @@ func (m *Manager) applyLimits(ctx context.Context, st driver.BrowserState, req a
 		return
 	}
 	if err := m.d.UpdateBrowser(ctx, st.ID, req.MemoryBytes, nano); err != nil {
-		log.Printf("node: could not apply new limits to browser %s: %v", st.ID, err)
+		slog.Warn("could not apply new limits to the browser", "browser", st.ID, "error", err)
 	}
 }
 
@@ -283,7 +284,7 @@ func (m *Manager) launch(ctx context.Context, bid, digest string, ca bool) (brow
 	var rep browserReport
 	switch {
 	case err != nil && ctx.Err() == nil && lctx.Err() != nil, err == nil && code == launchTimeoutExit:
-		log.Printf("node: browser %s did not become ready in time: %s", bid, logTail(stderr))
+		slog.Warn("browser did not become ready in time", "browser", bid, "stderr", logTail(stderr))
 		return rep, detailError(http.StatusServiceUnavailable, "browser not ready in time")
 	case err != nil:
 		return rep, err
@@ -302,7 +303,7 @@ func (m *Manager) writeMarker(ctx context.Context, cid string) {
 		{Path: browserMarker, Mode: 0o644, UID: m.cfg.RunUID, GID: m.cfg.RunGID},
 	})
 	if err != nil {
-		log.Printf("node: could not write the browser marker into sandbox %s: %v", cid, err)
+		slog.Warn("could not write the browser marker into the sandbox", "container", cid, "error", err)
 	}
 }
 
@@ -312,7 +313,7 @@ func (m *Manager) saveTabs(ctx context.Context, bid string) []string {
 	defer cancel()
 	_, stdout, stderr, err := m.d.ExecAs(ctx, bid, browserUser, []string{"python3", "-I", saveTabsScript, "--close"})
 	if len(stderr) > 0 {
-		log.Printf("node: closing browser %s: %s", bid, logTail(stderr))
+		slog.Info("closing the browser printed to stderr", "browser", bid, "stderr", logTail(stderr))
 	}
 	var out struct {
 		SavedURLs []any `json:"saved_urls"`
@@ -322,7 +323,7 @@ func (m *Manager) saveTabs(ctx context.Context, bid string) []string {
 	}
 	saved := []string{}
 	if err != nil {
-		log.Printf("node: could not save the open tabs of browser %s: %v", bid, err)
+		slog.Warn("could not save the open tabs of the browser", "browser", bid, "error", err)
 		return saved
 	}
 	for _, url := range out.SavedURLs {
@@ -362,7 +363,7 @@ func (m *Manager) StopBrowser(ctx context.Context, id string, force bool) (api.B
 		err = m.d.StopBrowser(ctx, st.ID, stopTimeout)
 	}
 	if st.OOMKilled {
-		log.Printf("node: the browser of %s had been killed for memory", id)
+		slog.Warn("the browser had been killed for memory", obs.SessionKey, id)
 	}
 	if errors.Is(err, driver.ErrNotFound) {
 		err = nil

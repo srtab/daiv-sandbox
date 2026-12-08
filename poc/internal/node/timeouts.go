@@ -3,10 +3,11 @@ package node
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
 
@@ -54,7 +55,7 @@ func (m *Manager) timeoutKill(id, execID string) error {
 	if err == nil || errors.Is(err, ErrSessionNotFound) || errors.As(err, &re) && re.Code == wire.CodeUnknownExec {
 		return nil
 	}
-	log.Printf("node: timeout kill of %s in %s: %v", execID, id, err)
+	slog.Error("timeout kill failed", obs.SessionKey, id, "exec", execID, "error", err)
 	return err
 }
 

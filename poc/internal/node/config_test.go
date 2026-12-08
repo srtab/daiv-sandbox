@@ -1,7 +1,11 @@
 package node
 
 import (
+	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -12,6 +16,8 @@ var configEnv = []string{
 	"POC_RUN_GID", "POC_PIDS_LIMIT", "POC_LOCK_WAIT_SECONDS", "POC_COMMAND_TIMEOUT",
 	"POC_LINK_KEEPALIVE_SECONDS", "POC_LINK_WRITE_TIMEOUT_SECONDS", "POC_DEFAULT_CPUS",
 	"POC_BROWSER_IMAGE", "POC_BROWSER_START_TIMEOUT_SECONDS", "POC_BROWSER_PIDS_LIMIT",
+	"POC_API_KEY_FILE", "POC_LOG_LEVEL", "POC_SENTRY_DSN", "POC_SENTRY_DSN_FILE", "POC_ENVIRONMENT",
+	"POC_SENTRY_TRACES_SAMPLE_RATE", "POC_SENTRY_SEND_DEFAULT_PII",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -35,7 +41,7 @@ func TestLoadConfig(t *testing.T) {
 		AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
 		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
 		BrowserImage: "ghcr.io/srtab/daiv-sandbox-browser:0.6.0", BrowserStartTimeout: 20 * time.Second,
-		BrowserPidsLimit: 576,
+		BrowserPidsLimit: 576, LogLevel: slog.LevelInfo, Environment: EnvProduction,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)
@@ -48,7 +54,8 @@ func TestLoadConfig(t *testing.T) {
 		"POC_RUN_UID": "1001", "POC_RUN_GID": "1002", "POC_PIDS_LIMIT": "64", "POC_LOCK_WAIT_SECONDS": "0.5",
 		"POC_COMMAND_TIMEOUT": "600", "POC_LINK_KEEPALIVE_SECONDS": "20", "POC_LINK_WRITE_TIMEOUT_SECONDS": "5",
 		"POC_DEFAULT_CPUS": "0.5", "POC_BROWSER_IMAGE": "browser:dev", "POC_BROWSER_START_TIMEOUT_SECONDS": "2.5",
-		"POC_BROWSER_PIDS_LIMIT": "256",
+		"POC_BROWSER_PIDS_LIMIT": "256", "POC_LOG_LEVEL": "debug", "POC_SENTRY_DSN": "https://k@o.example/1",
+		"POC_ENVIRONMENT": "local", "POC_SENTRY_TRACES_SAMPLE_RATE": "0.25", "POC_SENTRY_SEND_DEFAULT_PII": "true",
 	})
 	cfg, err = LoadConfig()
 	if err != nil {
@@ -60,6 +67,8 @@ func TestLoadConfig(t *testing.T) {
 		AgentDelivery: DeliveryCopy, RunUID: 1001, RunGID: 1002, PidsLimit: 64, LockWait: 500 * time.Millisecond,
 		CommandTimeout: 10 * time.Minute, LinkKeepAlive: 20 * time.Second, LinkWriteTimeout: 5 * time.Second,
 		DefaultCpus: 0.5, BrowserImage: "browser:dev", BrowserStartTimeout: 2500 * time.Millisecond, BrowserPidsLimit: 256,
+		LogLevel: slog.LevelDebug, SentryDSN: "https://k@o.example/1", Environment: EnvLocal,
+		SentryTracesSampleRate: 0.25, SentrySendDefaultPII: true,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("overrides:\n got %+v\nwant %+v", cfg, want)
@@ -90,6 +99,9 @@ func TestLoadConfig(t *testing.T) {
 		{"POC_BROWSER_PIDS_LIMIT": "0"},
 		{"POC_CA_CERT_FILE": "/ca.crt"},
 		{"POC_CA_KEY_FILE": "/ca.key"},
+		{"POC_SENTRY_TRACES_SAMPLE_RATE": "1.5"},
+		{"POC_SENTRY_TRACES_SAMPLE_RATE": "x"},
+		{"POC_SENTRY_SEND_DEFAULT_PII": "maybe"},
 	} {
 		env := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
 		for k, v := range bad {
@@ -99,5 +111,80 @@ func TestLoadConfig(t *testing.T) {
 		if cfg, err := LoadConfig(); err == nil {
 			t.Errorf("LoadConfig with %v = %+v, want error", bad, cfg)
 		}
+	}
+}
+
+func validEnv(extra map[string]string) map[string]string {
+	env := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
+	for k, v := range extra {
+		env[k] = v
+	}
+	return env
+}
+
+func TestConfigLogAndSentryDefaults(t *testing.T) {
+	setEnv(t, validEnv(nil))
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LogLevel != slog.LevelInfo || cfg.Environment != "production" || cfg.SentryDSN != "" ||
+		cfg.SentryTracesSampleRate != 0 || cfg.SentrySendDefaultPII {
+		t.Fatalf("defaults: %+v", cfg)
+	}
+}
+
+func writeSecret(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestConfigAPIKeyFromFile(t *testing.T) {
+	setEnv(t, map[string]string{"POC_NODE": "node-a", "POC_API_KEY_FILE": writeSecret(t, "k\n")})
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.APIKey != "k" {
+		t.Fatalf("APIKey = %q", cfg.APIKey)
+	}
+}
+
+func TestConfigSentryDSNFromFile(t *testing.T) {
+	setEnv(t, validEnv(map[string]string{"POC_SENTRY_DSN_FILE": writeSecret(t, "https://k@o.example/1\n")}))
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SentryDSN != "https://k@o.example/1" {
+		t.Fatalf("SentryDSN = %q", cfg.SentryDSN)
+	}
+}
+
+func TestConfigAPIKeyBothFormsRejected(t *testing.T) {
+	setEnv(t, validEnv(map[string]string{"POC_API_KEY_FILE": writeSecret(t, "other")}))
+	_, err := LoadConfig()
+	if err == nil || !strings.Contains(err.Error(), "POC_API_KEY_FILE") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestConfigRejectsBadLogLevel(t *testing.T) {
+	setEnv(t, validEnv(map[string]string{"POC_LOG_LEVEL": "loud"}))
+	_, err := LoadConfig()
+	if err == nil || !strings.Contains(err.Error(), "POC_LOG_LEVEL") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestConfigRejectsBadEnvironment(t *testing.T) {
+	setEnv(t, validEnv(map[string]string{"POC_ENVIRONMENT": "staging"}))
+	_, err := LoadConfig()
+	if err == nil || !strings.Contains(err.Error(), "POC_ENVIRONMENT") {
+		t.Fatalf("err = %v", err)
 	}
 }

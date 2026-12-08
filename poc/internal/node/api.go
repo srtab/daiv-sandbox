@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -130,16 +130,16 @@ func (h *handler) fail(w http.ResponseWriter, r *http.Request, id, notFound stri
 	case errors.Is(err, ErrSessionNotFound):
 		writeDetail(w, http.StatusNotFound, notFound)
 	case r.Context().Err() != nil:
-		log.Printf("node: %s %s: client went away: %v", r.Method, r.URL.Path, err)
+		slog.Warn("client went away", "method", r.Method, "path", r.URL.Path, obs.SessionKey, id, "error", err)
 	case errors.Is(err, driver.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
 		action := "reached"
 		if errors.As(err, &fault) {
 			action = fault.action
 		}
-		log.Printf("node: %s %s: %v", r.Method, r.URL.Path, err)
+		slog.Warn("session unavailable", "method", r.Method, "path", r.URL.Path, obs.SessionKey, id, "error", err)
 		writeDetail(w, http.StatusServiceUnavailable, fmt.Sprintf("Session '%s' could not be %s", id, action))
 	default:
-		log.Printf("node: %s %s: %v", r.Method, r.URL.Path, err)
+		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, obs.SessionKey, id, "error", err)
 		writeDetail(w, http.StatusInternalServerError, "Internal Server Error")
 	}
 }
@@ -153,7 +153,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(v); err != nil {
-		log.Printf("node: encoding a %d response: %v", status, err)
+		slog.Error("encoding a response failed", "status", status, "error", err)
 		status = http.StatusInternalServerError
 		b.Reset()
 		b.WriteString(`{"detail":"Internal Server Error"}` + "\n")
@@ -261,7 +261,7 @@ func (h *handler) createSession(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrEgressUnavailable):
 		writeDetail(w, http.StatusBadRequest, ErrEgressUnavailable.Error())
 	case errors.Is(err, driver.ErrUnavailable) && r.Context().Err() == nil:
-		log.Printf("node: creating a sandbox: %v", err)
+		slog.Warn("sandbox could not be started", "error", err)
 		writeDetail(w, http.StatusServiceUnavailable, "Sandbox could not be started")
 	default:
 		h.fail(w, r, "", "", err)
@@ -285,7 +285,7 @@ func (h *handler) closeSession(w http.ResponseWriter, r *http.Request) {
 	}
 	h.session(w, r, false, workspaceNotFound, func(ctx context.Context, id string) error {
 		if _, err := h.m.StopBrowser(ctx, id, force); err != nil {
-			log.Printf("node: closing the browser of %s: %v", id, err)
+			slog.Warn("closing the browser failed", obs.SessionKey, id, "error", err)
 		}
 		op, action := h.m.Stop, "stopped"
 		if force {
@@ -409,7 +409,7 @@ func remoteCode(err error) string {
 
 func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.m.Count(r.Context()); err != nil {
-		log.Printf("node: health: %v", err)
+		slog.Warn("health check failed", "error", err)
 		writeDetail(w, http.StatusServiceUnavailable, "Docker client is not responding")
 		return
 	}
@@ -427,7 +427,7 @@ func (h *handler) capabilities(w http.ResponseWriter, _ *http.Request) {
 func (h *handler) nodeStatus(w http.ResponseWriter, r *http.Request) {
 	n, err := h.m.Count(r.Context())
 	if err != nil {
-		log.Printf("node: counting sessions: %v", err)
+		slog.Warn("counting sessions failed", "error", err)
 		writeDetail(w, http.StatusServiceUnavailable, "Docker client is not responding")
 		return
 	}

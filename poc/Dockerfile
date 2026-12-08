@@ -14,10 +14,10 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # a named volume takes the owner of the image directory it is first mounted over.
 FROM debian:trixie-slim AS base
 RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc \
-    && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc
+    && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc \
+    && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
 FROM base AS sandboxd
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/sandboxd /usr/local/bin/sandboxd
 COPY --from=build /out/daiv-agent /usr/local/lib/poc/daiv-agent
 USER 10001:10001

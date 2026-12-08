@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"os"
 	"sync"
@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/yamux"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
 
@@ -53,7 +54,7 @@ func newLink(rwc io.ReadWriteCloser, tap io.WriteCloser, serve streamServer, cfg
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &link{sess: sess, ctx: ctx, cancel: cancel, slots: make(chan struct{}, maxAgentStreams), serve: serve}
-	go l.accept()
+	obs.Go("accept agent streams", l.accept)
 	return l, nil
 }
 
@@ -76,15 +77,15 @@ func (l *link) accept() {
 		}
 		// Streams the agent never closes outlive their handler; past this many, drop the attach.
 		if l.sess.NumStreams() > maxLinkStreams {
-			log.Printf("node: agent holds %d streams open, closing its attach", l.sess.NumStreams())
+			slog.Warn("agent holds too many streams open, closing its attach", "streams", l.sess.NumStreams())
 			return
 		}
 		select {
 		case l.slots <- struct{}{}:
-			go func() {
+			obs.Go("serve agent stream", func() {
 				defer func() { <-l.slots }()
 				l.serveStream(st)
-			}()
+			})
 		default:
 			st.Close()
 		}

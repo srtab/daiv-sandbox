@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
 )
 
@@ -40,15 +43,52 @@ type Config struct {
 	NodeKey   string
 	StatusTTL time.Duration
 	Listen    string
+
+	LogLevel               slog.Level
+	SentryDSN, Environment string
+	SentryTracesSampleRate float64
+	SentrySendDefaultPII   bool
 }
 
 func LoadConfig() (Config, error) {
 	cfg := Config{
-		Nodes:     map[string]*url.URL{},
-		ClientKey: os.Getenv("POC_API_KEY"),
-		NodeKey:   os.Getenv("POC_NODE_API_KEY"),
-		StatusTTL: defaultStatusTTL,
-		Listen:    os.Getenv("POC_LISTEN"),
+		Nodes:       map[string]*url.URL{},
+		StatusTTL:   defaultStatusTTL,
+		Listen:      os.Getenv("POC_LISTEN"),
+		Environment: os.Getenv("POC_ENVIRONMENT"),
+	}
+	var err error
+	if cfg.ClientKey, err = obs.SecretFromEnv("POC_API_KEY"); err != nil {
+		return Config{}, err
+	}
+	if cfg.NodeKey, err = obs.SecretFromEnv("POC_NODE_API_KEY"); err != nil {
+		return Config{}, err
+	}
+	if cfg.SentryDSN, err = obs.SecretFromEnv("POC_SENTRY_DSN"); err != nil {
+		return Config{}, err
+	}
+	if cfg.LogLevel, err = obs.ParseLevel(os.Getenv("POC_LOG_LEVEL")); err != nil {
+		return Config{}, fmt.Errorf("POC_LOG_LEVEL: %w", err)
+	}
+	if cfg.Environment == "" {
+		cfg.Environment = "production"
+	}
+	if cfg.Environment != "production" && cfg.Environment != "local" {
+		return Config{}, fmt.Errorf("POC_ENVIRONMENT must be \"local\" or \"production\", got %q", cfg.Environment)
+	}
+	if v := os.Getenv("POC_SENTRY_TRACES_SAMPLE_RATE"); v != "" {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || !(f >= 0 && f <= 1) {
+			return Config{}, fmt.Errorf("POC_SENTRY_TRACES_SAMPLE_RATE must be a number in [0, 1], got %q", v)
+		}
+		cfg.SentryTracesSampleRate = f
+	}
+	if v := os.Getenv("POC_SENTRY_SEND_DEFAULT_PII"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("POC_SENTRY_SEND_DEFAULT_PII must be true or false, got %q", v)
+		}
+		cfg.SentrySendDefaultPII = b
 	}
 	if cfg.Listen == "" {
 		cfg.Listen = defaultListen
@@ -223,7 +263,8 @@ func hasToken(h http.Header, name, token string) bool {
 
 type sessionKey struct{}
 
-func (rt *router) proxyError(w http.ResponseWriter, r *http.Request, _ error) {
+func (rt *router) proxyError(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Warn("proxy to node failed", "method", r.Method, "path", r.URL.Path, "error", err)
 	if id, ok := r.Context().Value(sessionKey{}).(string); ok {
 		writeDetail(w, http.StatusServiceUnavailable, fmt.Sprintf("Session '%s' could not be reached", id))
 		return
@@ -237,10 +278,10 @@ func (rt *router) pick(ctx context.Context, reserve bool) *nodeState {
 	var wg sync.WaitGroup
 	for _, n := range rt.nodes {
 		wg.Add(1)
-		go func() {
+		obs.Go("refresh node status", func() {
 			defer wg.Done()
 			rt.refresh(ctx, n)
-		}()
+		})
 	}
 	wg.Wait()
 

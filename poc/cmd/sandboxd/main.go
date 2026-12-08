@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -30,17 +30,30 @@ const (
 )
 
 func main() {
-	log.SetPrefix("sandboxd: ")
-	if err := run(); err != nil {
-		log.Fatal(err)
+	cfg, err := node.LoadConfig()
+	if err != nil {
+		slog.Error("sandboxd stopped", "error", err)
+		os.Exit(1)
+	}
+	flush, err := obs.Setup(obs.Options{
+		Service: "sandboxd", Level: cfg.LogLevel, SentryDSN: cfg.SentryDSN, Environment: cfg.Environment,
+		TracesSampleRate: cfg.SentryTracesSampleRate, SendDefaultPII: cfg.SentrySendDefaultPII,
+	})
+	if err != nil {
+		slog.Error("sandboxd stopped", "error", err)
+		os.Exit(1)
+	}
+	err = run(cfg)
+	if err != nil {
+		slog.Error("sandboxd stopped", "error", err)
+	}
+	flush()
+	if err != nil {
+		os.Exit(1)
 	}
 }
 
-func run() error {
-	cfg, err := node.LoadConfig()
-	if err != nil {
-		return err
-	}
+func run(cfg node.Config) error {
 	store, err := egress.OpenStore(filepath.Join(cfg.StateDir, "egress.json"))
 	if err != nil {
 		return err
@@ -65,7 +78,7 @@ func run() error {
 	cfg.AgentBinary = bin
 	cfg.Clocksource, cfg.ClockWarning = node.CheckClock(cfg.Runtime)
 	if cfg.ClockWarning != "" {
-		log.Printf("node: %s", cfg.ClockWarning)
+		slog.Warn("clock warning", "detail", cfg.ClockWarning)
 	}
 	if cfg.AgentDelivery == node.DeliveryVolume {
 		sum := sha256.Sum256(bin)
@@ -75,22 +88,22 @@ func run() error {
 	}
 
 	m := node.NewManager(cfg, d, store, proxy)
-	go m.ProbeBrowserImage(ctx)
+	obs.Go("probe browser image", func() { m.ProbeBrowserImage(ctx) })
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           node.NewHandler(m, cfg),
+		Handler:           obs.AccessLog(obs.Recover(node.NewHandler(m, cfg))),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	served := make(chan error, 1)
-	go func() { served <- srv.ListenAndServe() }()
-	log.Printf("node %s (%s) listening on %s", cfg.Node, obs.Version, cfg.Listen)
+	obs.Go("serve http", func() { served <- obs.Safe("serve http", srv.ListenAndServe) })
+	slog.Info("listening", "node", cfg.Node, "version", obs.Version, "addr", cfg.Listen)
 
 	select {
 	case err := <-served:
 		return err
 	case <-ctx.Done():
 	}
-	log.Print("shutting down")
+	slog.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(sctx); err != nil {

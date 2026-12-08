@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/policy"
 )
 
@@ -47,7 +48,7 @@ func OpenStore(path string) (*Store, error) {
 		for id, r := range raw {
 			ev, err := compile(r)
 			if err != nil {
-				log.Printf("egress: session %q: stored policy unusable, failing closed: %v", id, err)
+				slog.Error("stored egress policy unusable, failing closed", obs.SessionKey, id, "error", err)
 				ev = policy.DenyAll
 			}
 			m[id] = storeEntry{raw: r, ev: ev}
@@ -142,7 +143,7 @@ func (s *Store) persist(m map[string]storeEntry) error {
 	}
 	if d, err := os.Open(dir); err == nil {
 		if err := d.Sync(); err != nil {
-			log.Printf("egress store: fsync %s: %v", dir, err)
+			slog.Error("egress store fsync failed", "dir", dir, "error", err)
 		}
 		d.Close()
 	}

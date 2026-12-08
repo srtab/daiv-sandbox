@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 )
 
 const (
@@ -29,7 +31,7 @@ func Serve(ln net.Listener, dialTimeout time.Duration) error {
 			}
 			return err
 		}
-		go handle(c, dialTimeout)
+		obs.Go("dialer connection", func() { handle(c, dialTimeout) })
 	}
 }
 
@@ -82,10 +84,10 @@ func handle(c net.Conn, dialTimeout time.Duration) {
 		reply(c, err.Error())
 		return
 	}
-	log.Printf("dial %s", target)
+	slog.Debug("dial", "target", target)
 	up, err := (&net.Dialer{Timeout: dialTimeout}).Dial("tcp", target)
 	if err != nil {
-		log.Printf("dial %s failed: %v", target, err)
+		slog.Warn("dial failed", "target", target, "error", err)
 		reply(c, err.Error())
 		return
 	}
@@ -95,8 +97,8 @@ func handle(c net.Conn, dialTimeout time.Duration) {
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go pipe(&wg, up, c)
-	go pipe(&wg, c, up)
+	obs.Go("dialer upstream pipe", func() { pipe(&wg, up, c) })
+	obs.Go("dialer client pipe", func() { pipe(&wg, c, up) })
 	wg.Wait()
 }
 

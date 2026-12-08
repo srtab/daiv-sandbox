@@ -2,6 +2,7 @@
 name: poc
 
 x-node-env: &node-env
+  POC_LOG_LEVEL: ${POC_LOG_LEVEL:-info}
   POC_RUNTIME: ${POC_RUNTIME:-runsc}
   POC_AGENT_DELIVERY: ${POC_AGENT_DELIVERY:-volume}
   POC_FRAME_TAP_FILE: ${POC_FRAME_TAP_FILE:-}
@@ -48,6 +49,7 @@ x-router: &router
     - -c
     - POC_API_KEY=$$(cat /run/secrets/poc/api-key) POC_NODE_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec router
   environment:
+    POC_LOG_LEVEL: ${POC_LOG_LEVEL:-info}
     POC_ROUTER_NODES: node-a=http://node-a:8000,node-b=http://node-b:8000
   group_add: ["${POC_SECRETS_GID:-1000}"]
   secrets:
@@ -68,6 +70,8 @@ x-router: &router
 
 x-dialer: &dialer
   image: poc-dialer
+  environment:
+    POC_LOG_LEVEL: ${POC_LOG_LEVEL:-info}
   networks: [default, poc-egress]
 
 services:

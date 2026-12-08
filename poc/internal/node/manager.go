@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math"
 	"os"
 	"strings"
@@ -21,6 +21,7 @@ import (
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
 	"github.com/srtab/daiv-sandbox/poc/internal/egress"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
 	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
@@ -170,11 +171,11 @@ func (m *Manager) discard(ctx context.Context, id, cid string) {
 	m.dropTimers(id)
 	m.forget(id)
 	if err := m.d.Remove(ctx, cid, true); err != nil {
-		log.Printf("node: removing failed sandbox %s: %v", id, err)
+		slog.Error("removing a failed sandbox failed", obs.SessionKey, id, "error", err)
 	}
 	if m.store != nil {
 		if err := m.store.Delete(id); err != nil {
-			log.Printf("node: deleting egress policy of %s: %v", id, err)
+			slog.Error("deleting the egress policy failed", obs.SessionKey, id, "error", err)
 		}
 	}
 }

@@ -3,13 +3,14 @@ package node
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
 
@@ -118,7 +119,7 @@ func (h *handler) kill(ctx context.Context, id, execID string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), killTimeout)
 	defer cancel()
 	if err := h.m.Call(ctx, id, wire.OpExecKill, wire.ExecKillArgs{ExecID: execID}, nil); err != nil {
-		log.Printf("node: killing exec %s of %s: %v", execID, id, err)
+		slog.Warn("killing exec failed", obs.SessionKey, id, "exec", execID, "error", err)
 	}
 }
 

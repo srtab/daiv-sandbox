@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/router"
 )
 
@@ -18,24 +20,37 @@ const (
 )
 
 func main() {
-	log.SetPrefix("router: ")
-	if err := run(); err != nil {
-		log.Fatal(err)
+	cfg, err := router.LoadConfig()
+	if err != nil {
+		slog.Error("router stopped", "error", err)
+		os.Exit(1)
+	}
+	flush, err := obs.Setup(obs.Options{
+		Service: "router", Level: cfg.LogLevel, SentryDSN: cfg.SentryDSN, Environment: cfg.Environment,
+		TracesSampleRate: cfg.SentryTracesSampleRate, SendDefaultPII: cfg.SentrySendDefaultPII,
+	})
+	if err != nil {
+		slog.Error("router stopped", "error", err)
+		os.Exit(1)
+	}
+	err = run(cfg)
+	if err != nil {
+		slog.Error("router stopped", "error", err)
+	}
+	flush()
+	if err != nil {
+		os.Exit(1)
 	}
 }
 
-func run() error {
-	cfg, err := router.LoadConfig()
-	if err != nil {
-		return err
-	}
+func run(cfg router.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	srv := &http.Server{Addr: cfg.Listen, Handler: router.NewHandler(cfg), ReadHeaderTimeout: readHeaderTimeout}
+	srv := &http.Server{Addr: cfg.Listen, Handler: obs.AccessLog(obs.Recover(router.NewHandler(cfg))), ReadHeaderTimeout: readHeaderTimeout}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("listening on %s", cfg.Listen)
+	obs.Go("serve http", func() { errc <- obs.Safe("serve http", srv.ListenAndServe) })
+	slog.Info("listening", "version", obs.Version, "addr", cfg.Listen)
 
 	select {
 	case err := <-errc:

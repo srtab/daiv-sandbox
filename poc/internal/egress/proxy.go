@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"maps"
 	"math"
 	"net"
@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/policy"
 )
 
@@ -92,7 +93,7 @@ func (p *Proxy) serve(ctx context.Context, sessionID string, c net.Conn, browser
 	defer x.closeUpstream()
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("egress: session %q: panic serving connection, closing it: %v", sessionID, r)
+			slog.Error("panic serving an egress connection, closing it", obs.SessionKey, sessionID, "panic", fmt.Sprint(r))
 		}
 	}()
 	x.serveProxy(ctx)
@@ -101,13 +102,13 @@ func (p *Proxy) serve(ctx context.Context, sessionID string, c net.Conn, browser
 func (p *Proxy) evaluate(sessionID, host, method string, path *string) (d policy.Decision) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("egress: session %q: evaluating %s %q panicked, failing closed: %v", sessionID, method, host, r)
+			slog.Error("egress policy evaluation panicked, failing closed", obs.SessionKey, sessionID, "method", method, "host", host, "panic", fmt.Sprint(r))
 			d = policy.Decision{}
 		}
 	}()
 	ev, ok := p.store.Get(sessionID)
 	if !ok {
-		log.Printf("egress: session %q has no egress policy, failing closed", sessionID)
+		slog.Warn("session has no egress policy, failing closed", obs.SessionKey, sessionID)
 		return policy.Decision{}
 	}
 	return ev.Evaluate(host, method, path)
@@ -259,7 +260,7 @@ func (x *exchange) established() bool {
 func (x *exchange) passthrough(ctx context.Context, target string) {
 	up, err := x.p.dial(ctx, target)
 	if err != nil {
-		log.Printf("egress: session %q: dial %q: %v", x.session, target, err)
+		slog.Warn("egress dial failed", obs.SessionKey, x.session, "target", target, "error", err)
 		x.writeStatus(http.StatusBadGateway)
 		return
 	}
@@ -270,10 +271,10 @@ func (x *exchange) passthrough(ctx context.Context, target string) {
 		return
 	}
 	done := make(chan struct{})
-	go func() {
+	obs.Go("egress half copy", func() {
 		defer close(done)
 		halfCopy(up, x.br, x.conn)
-	}()
+	})
 	halfCopy(x.conn, up, up)
 	<-done
 }
@@ -304,7 +305,7 @@ func (x *exchange) intercept(ctx context.Context, host, port string) {
 	if first[0] == tlsHandshakeRecord {
 		tc := tls.Server(inner, x.p.certs.serverTLS(host))
 		if err := tc.Handshake(); err != nil {
-			log.Printf("egress: session %q: TLS handshake for %q: %v", x.session, host, err)
+			slog.Warn("egress TLS handshake failed", obs.SessionKey, x.session, "host", host, "error", err)
 			return
 		}
 		inner, scheme = tc, "https"
@@ -364,8 +365,8 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 	if d.Inject != nil {
 		deleteHeader(req.Header, d.Inject.Name)
 		if fromAnotherOrigin(req.Header, scheme, host, port, x.browser) {
-			log.Printf("egress: session %q: did not inject %s for %s: another origin's page may have sent it",
-				x.session, d.Inject.Name, host)
+			slog.Warn("did not inject the header: another origin's page may have sent it",
+				obs.SessionKey, x.session, "header", d.Inject.Name, "host", host)
 		} else {
 			req.Header.Set(d.Inject.Name, d.Inject.Value)
 		}
@@ -399,7 +400,7 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 	}
 	resp, err := x.upstream(scheme, target).RoundTrip(out.WithContext(ctx))
 	if err != nil {
-		log.Printf("egress: session %q: %s: upstream: %v", x.session, label, err)
+		slog.Warn("egress upstream failed", obs.SessionKey, x.session, "request", label, "error", err)
 		x.writeStatus(http.StatusBadGateway)
 		return false
 	}
@@ -432,11 +433,11 @@ func (x *exchange) relayUpgrade(ctx context.Context, resp *http.Response) bool {
 		return false
 	}
 	done := make(chan struct{})
-	go func() {
+	obs.Go("egress websocket upload", func() {
 		defer close(done)
 		io.Copy(up, x.br)
 		up.Close()
-	}()
+	})
 	io.Copy(x.conn, up)
 	x.conn.Close()
 	up.Close()
@@ -538,7 +539,7 @@ func copyFlushing(dst io.Writer, src io.Reader, bw *bufio.Writer) error {
 // deny commits the 403 before formatting the reason, as addon.py's _deny does.
 func (x *exchange) deny(req *http.Request, label string, block *policy.BlockReason) {
 	x.writeStatus(http.StatusForbidden)
-	log.Printf("egress: session %q: blocked %s — %s", x.session, label, describe(block))
+	slog.Info("egress blocked", obs.SessionKey, x.session, "request", label, "reason", describe(block))
 	if req.Body == http.NoBody || strings.EqualFold(req.Header.Get("Expect"), "100-continue") {
 		return
 	}

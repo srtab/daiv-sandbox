@@ -21,7 +21,7 @@ DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3e
 K ?=
 BROWSER_IMAGE = $(or $(POC_BROWSER_IMAGE),ghcr.io/srtab/daiv-sandbox-browser:0.6.0)
 export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS \
-	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT
+	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL
 
 .PHONY: get build test lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
 
