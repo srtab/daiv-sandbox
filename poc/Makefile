@@ -25,7 +25,7 @@ export DOCKER_GID POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TA
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL POC_REAPER_ENABLED POC_REAPER_INTERVAL_SECONDS \
 	POC_SESSION_GRACE_SECONDS POC_MAX_STOPPED_SESSIONS POC_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e contract ca
+.PHONY: get build test unit lint check-deploy fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make -C poc get PKG=<module>@<version>" >&2; exit 2; }
@@ -45,6 +45,9 @@ lint:
 	$(GO) sh -c 'if go list -deps ./cmd/daiv-agent | grep -E "getsentry|/internal/obs"; then \
 		echo "cmd/daiv-agent must not depend on sentry or internal/obs" >&2; exit 1; fi'
 	uv run --python 3.13 --no-project -- python -m py_compile browser/launch.py browser/save_tabs.py
+
+check-deploy:
+	docker stack config -c deploy/stack.yml > /dev/null
 
 fuzz:
 	$(GO) go test ./internal/wire -run=^$$ -fuzz='^$(FUZZ)$$' -fuzztime=$(FUZZTIME)

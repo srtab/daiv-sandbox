@@ -1,0 +1,126 @@
+---
+x-deploy-defaults: &deploy_defaults
+  replicas: 1
+  update_config:
+    order: start-first
+    delay: 60s
+    failure_action: rollback
+  rollback_config:
+    parallelism: 0
+  restart_policy:
+    condition: any
+    window: 120s
+
+services:
+  sandbox:
+    image: ghcr.io/srtab/daiv-sandbox-router:main
+    environment:
+      POC_LISTEN: ":8000"
+      POC_API_KEY_FILE: /run/secrets/daiv_sandbox_api_key
+      POC_NODE_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
+      POC_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
+      SSL_CERT_FILE: /etc/poc/cabundle.pem
+    networks:
+      - internal
+    secrets:
+      - daiv_sandbox_api_key
+      - daiv_sandbox_node_api_key
+      - source: sentry_dsn
+        target: daiv_sandbox_sentry_dsn
+    volumes:
+      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/poc/cabundle.pem:ro
+    deploy:
+      <<: *deploy_defaults
+      replicas: 2
+
+  sandboxd:
+    image: ghcr.io/srtab/daiv-sandbox-sandboxd:main
+    environment:
+      # Node hostnames may contain dots, which a node name does not allow.
+      POC_NODE: "{{.Node.ID}}"
+      POC_ROUTERS: tasks.sandbox:8000
+      POC_RUNTIME: runsc
+      POC_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
+      POC_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
+      POC_CA_CERT_FILE: /run/secrets/daiv_sandbox_egress_ca_cert
+      POC_CA_KEY_FILE: /run/secrets/daiv_sandbox_egress_ca_key
+      POC_DIALER_SOCKET: /run/poc-dialer/dialer.sock
+      POC_DOCKER_CONFIG: /etc/poc/docker-config.json
+      SSL_CERT_FILE: /etc/poc/cabundle.pem
+    networks:
+      - internal
+    secrets:
+      - source: daiv_sandbox_node_api_key
+        uid: "10001"
+        mode: 0400
+      - source: sentry_dsn
+        target: daiv_sandbox_sentry_dsn
+        uid: "10001"
+        mode: 0400
+      - source: daiv_sandbox_egress_ca_cert
+        uid: "10001"
+        mode: 0400
+      - source: daiv_sandbox_egress_ca_key
+        uid: "10001"
+        mode: 0400
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - $HOME/.docker/config.json:/etc/poc/docker-config.json:ro
+      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/poc/cabundle.pem:ro
+      - poc-state:/var/lib/poc
+      - poc-dialer:/run/poc-dialer
+    stop_grace_period: 45s
+    deploy:
+      mode: global
+      update_config:
+        order: stop-first
+        delay: 60s
+        failure_action: rollback
+      rollback_config:
+        parallelism: 0
+      restart_policy:
+        condition: any
+        window: 120s
+
+  dialer:
+    image: ghcr.io/srtab/daiv-sandbox-dialer:main
+    networks:
+      - egress
+    volumes:
+      - poc-dialer:/run/poc-dialer
+    deploy:
+      mode: global
+      update_config:
+        order: stop-first
+        delay: 60s
+        failure_action: rollback
+      rollback_config:
+        parallelism: 0
+      restart_policy:
+        condition: any
+        window: 120s
+
+networks:
+  internal:
+    # Set driver_opts: {encrypted: "true"} before a second host joins the Swarm.
+    driver: overlay
+  egress:
+    driver: overlay
+
+volumes:
+  poc-state:
+    driver: local
+  poc-dialer:
+    driver: local
+
+secrets:
+  daiv_sandbox_api_key:
+    external: true
+  daiv_sandbox_node_api_key:
+    external: true
+  sentry_dsn:
+    external: true
+  daiv_sandbox_egress_ca_cert:
+    external: true
+  daiv_sandbox_egress_ca_key:
+    external: true
