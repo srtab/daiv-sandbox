@@ -19,6 +19,7 @@ var configEnv = []string{
 	"POC_API_KEY_FILE", "POC_LOG_LEVEL", "POC_SENTRY_DSN", "POC_SENTRY_DSN_FILE", "POC_ENVIRONMENT",
 	"POC_SENTRY_TRACES_SAMPLE_RATE", "POC_SENTRY_SEND_DEFAULT_PII",
 	"POC_DOCKER_TIMEOUT_SECONDS", "POC_IMAGE_PULL_TIMEOUT_SECONDS", "POC_STOP_TIMEOUT_SECONDS",
+	"POC_DOCKER_CONFIG", "DOCKER_CONFIG",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -26,6 +27,7 @@ func setEnv(t *testing.T, kv map[string]string) {
 	for _, k := range configEnv {
 		t.Setenv(k, "")
 	}
+	t.Setenv("HOME", "/h")
 	for k, v := range kv {
 		t.Setenv(k, v)
 	}
@@ -44,6 +46,7 @@ func TestLoadConfig(t *testing.T) {
 		BrowserImage: "ghcr.io/srtab/daiv-sandbox-browser:0.6.0", BrowserStartTimeout: 20 * time.Second,
 		BrowserPidsLimit: 576, LogLevel: slog.LevelInfo, Environment: EnvProduction,
 		DockerTimeout: 60 * time.Second, ImagePullTimeout: 900 * time.Second, StopTimeout: 2 * time.Second,
+		DockerConfig: "/h/.docker/config.json",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)
@@ -59,6 +62,7 @@ func TestLoadConfig(t *testing.T) {
 		"POC_BROWSER_PIDS_LIMIT": "256", "POC_LOG_LEVEL": "debug", "POC_SENTRY_DSN": "https://k@o.example/1",
 		"POC_ENVIRONMENT": "local", "POC_SENTRY_TRACES_SAMPLE_RATE": "0.25", "POC_SENTRY_SEND_DEFAULT_PII": "true",
 		"POC_DOCKER_TIMEOUT_SECONDS": "30", "POC_IMAGE_PULL_TIMEOUT_SECONDS": "120", "POC_STOP_TIMEOUT_SECONDS": "5",
+		"POC_DOCKER_CONFIG": "/cfg.json",
 	})
 	cfg, err = LoadConfig()
 	if err != nil {
@@ -72,7 +76,7 @@ func TestLoadConfig(t *testing.T) {
 		DefaultCpus: 0.5, BrowserImage: "browser:dev", BrowserStartTimeout: 2500 * time.Millisecond, BrowserPidsLimit: 256,
 		LogLevel: slog.LevelDebug, SentryDSN: "https://k@o.example/1", Environment: EnvLocal,
 		SentryTracesSampleRate: 0.25, SentrySendDefaultPII: true,
-		DockerTimeout: 30 * time.Second, ImagePullTimeout: 120 * time.Second, StopTimeout: 5 * time.Second,
+		DockerTimeout: 30 * time.Second, ImagePullTimeout: 120 * time.Second, StopTimeout: 5 * time.Second, DockerConfig: "/cfg.json",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("overrides:\n got %+v\nwant %+v", cfg, want)
@@ -215,5 +219,37 @@ func TestConfigStopTimeoutZeroAllowed(t *testing.T) {
 	}
 	if cfg.StopTimeout != 0 {
 		t.Fatalf("StopTimeout = %v, want 0", cfg.StopTimeout)
+	}
+}
+
+func TestConfigDockerConfigDefault(t *testing.T) {
+	base := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
+	cases := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"home", map[string]string{"HOME": "/h"}, "/h/.docker/config.json"},
+		{"docker config dir", map[string]string{"HOME": "/h", "DOCKER_CONFIG": "/d"}, "/d/config.json"},
+		{"explicit wins", map[string]string{"HOME": "/h", "DOCKER_CONFIG": "/d", "POC_DOCKER_CONFIG": "/x.json"}, "/x.json"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := map[string]string{}
+			for k, v := range base {
+				env[k] = v
+			}
+			for k, v := range tc.env {
+				env[k] = v
+			}
+			setEnv(t, env)
+			cfg, err := LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.DockerConfig != tc.want {
+				t.Fatalf("DockerConfig = %q, want %q", cfg.DockerConfig, tc.want)
+			}
+		})
 	}
 }

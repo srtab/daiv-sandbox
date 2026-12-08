@@ -76,6 +76,8 @@ type Driver struct {
 	c                        *client.Client
 	apiTimeout               time.Duration
 	callTimeout, pullTimeout time.Duration
+	auth                     dockerConfig
+	warnedHelperHosts        sync.Map
 }
 
 var _ driver.Driver = (*Driver)(nil)
@@ -85,7 +87,12 @@ func New(o Options) (*Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Driver{c: c, apiTimeout: apiTimeout, callTimeout: o.CallTimeout, pullTimeout: o.PullTimeout}
+	auth, err := loadDockerConfig(o.DockerConfig)
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	d := &Driver{c: c, auth: auth, apiTimeout: apiTimeout, callTimeout: o.CallTimeout, pullTimeout: o.PullTimeout}
 	if d.callTimeout <= 0 {
 		d.callTimeout = defaultCallTimeout
 	}
@@ -299,7 +306,14 @@ func (d *Driver) ImagePresent(ctx context.Context, ref string) (bool, error) {
 func (d *Driver) PullImage(ctx context.Context, ref string) error {
 	ctx, cancel := context.WithTimeout(ctx, d.pullTimeout)
 	defer cancel()
-	rc, err := d.c.ImagePull(ctx, ref, image.PullOptions{})
+	encoded, helperOnly, err := d.auth.registryAuth(ref)
+	if err != nil {
+		return err
+	}
+	if helperOnly {
+		d.warnHelperOnly(ref)
+	}
+	rc, err := d.c.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: encoded})
 	if err != nil {
 		return unavailable(err)
 	}
@@ -926,4 +940,14 @@ func (d *Driver) PathExists(ctx context.Context, id, p string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, unavailable(err)
+}
+
+func (d *Driver) warnHelperOnly(ref string) {
+	host, err := registryHost(ref)
+	if err != nil {
+		return
+	}
+	if _, seen := d.warnedHelperHosts.LoadOrStore(host, true); !seen {
+		slog.Warn("docker config uses a credential helper, which sandboxd does not run; pulling anonymously", "registry", host)
+	}
 }

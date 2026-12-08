@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -80,6 +81,7 @@ func LoadConfig() (Config, error) {
 		DockerTimeout:    r.positiveSeconds("POC_DOCKER_TIMEOUT_SECONDS", 60),
 		ImagePullTimeout: r.positiveSeconds("POC_IMAGE_PULL_TIMEOUT_SECONDS", 900),
 		StopTimeout:      r.seconds("POC_STOP_TIMEOUT_SECONDS", 2),
+		DockerConfig:     r.str("POC_DOCKER_CONFIG", defaultDockerConfig()),
 
 		SentryDSN:              r.secret("POC_SENTRY_DSN"),
 		Environment:            r.str("POC_ENVIRONMENT", EnvProduction),
@@ -103,6 +105,16 @@ func LoadConfig() (Config, error) {
 		r.fail("POC_CA_CERT_FILE and POC_CA_KEY_FILE must be set together")
 	}
 	return c, errors.Join(r.errs...)
+}
+
+func defaultDockerConfig() string {
+	if dir := os.Getenv("DOCKER_CONFIG"); dir != "" {
+		return filepath.Join(dir, "config.json")
+	}
+	if home := os.Getenv("HOME"); home != "" {
+		return filepath.Join(home, ".docker", "config.json")
+	}
+	return ""
 }
 
 type envReader struct{ errs []error }
