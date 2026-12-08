@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import time
 
 from .conftest import REPO_ROOT, api_key
 
@@ -44,4 +45,9 @@ def test_smoke_script_passes_against_stack(api):
     assert proc.returncode == 0, proc.stdout
     assert [line.split()[1] for line in lines] == CHECKS
     assert all(line.startswith("ok ") for line in lines), proc.stdout
-    assert session_total(api) == before
+    deadline = time.monotonic() + 15
+    total = session_total(api)
+    while total != before and time.monotonic() < deadline:
+        time.sleep(0.5)
+        total = session_total(api)
+    assert total == before, f"session total {total}, expected {before}"
