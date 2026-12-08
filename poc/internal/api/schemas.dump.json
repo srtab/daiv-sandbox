@@ -1,0 +1,1413 @@
+{
+  "BrowserStartRequest": {
+    "properties": {
+      "cpus": {
+        "description": "CPU limit of the browser container; at least 0.25.",
+        "minimum": 0.25,
+        "title": "Cpus",
+        "type": "number"
+      },
+      "extension_sha256": {
+        "description": "sha256 of the Stagehand extension archive; the archive is cached under this digest.",
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Extension Sha256",
+        "type": "string"
+      },
+      "memory_bytes": {
+        "description": "Memory limit of the browser container, in bytes; at least 256 MiB.",
+        "minimum": 268435456,
+        "title": "Memory Bytes",
+        "type": "integer"
+      }
+    },
+    "required": ["memory_bytes", "cpus", "extension_sha256"],
+    "title": "BrowserStartRequest",
+    "type": "object"
+  },
+  "BrowserStartResponse": {
+    "properties": {
+      "browser_ws_path": {
+        "description": "The browser's DevTools WebSocket path, '/devtools/browser/<guid>'.",
+        "title": "Browser Ws Path",
+        "type": "string"
+      },
+      "devtools_port": {
+        "description": "The browser-local DevTools port, for the extension's CDP URL.",
+        "title": "Devtools Port",
+        "type": "integer"
+      },
+      "profile": {
+        "description": "'empty' on the browser container's first start; 'reset' when its profile could not be read or the container was recreated after a removal the service did not initiate; 'restored' otherwise.",
+        "enum": ["empty", "restored", "reset"],
+        "title": "Profile",
+        "type": "string"
+      },
+      "restored_urls": {
+        "description": "Tabs re-opened from the profile, in order.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Restored Urls",
+        "type": "array"
+      },
+      "started": {
+        "description": "False when the browser was already running and nothing was started.",
+        "title": "Started",
+        "type": "boolean"
+      }
+    },
+    "required": ["started", "profile", "devtools_port", "browser_ws_path"],
+    "title": "BrowserStartResponse",
+    "type": "object"
+  },
+  "BrowserStopResponse": {
+    "properties": {
+      "oom_killed": {
+        "default": false,
+        "description": "Whether the container was killed for memory before stop.",
+        "title": "Oom Killed",
+        "type": "boolean"
+      },
+      "saved_urls": {
+        "description": "Tab URLs saved to the profile, in order.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Saved Urls",
+        "type": "array"
+      }
+    },
+    "title": "BrowserStopResponse",
+    "type": "object"
+  },
+  "EgressConfigRequest": {
+    "$defs": {
+      "EgressPolicy": {
+        "properties": {
+          "default": {
+            "default": "deny",
+            "description": "Reachability for unlisted hosts.",
+            "enum": ["deny", "allow"],
+            "title": "Default",
+            "type": "string"
+          },
+          "intercept": {
+            "default": "all",
+            "description": "'all' MITMs every reachable host; 'credentialed' MITMs only hosts that inject a credential, restrict methods, or carry a path-scoped rule (others are tunnelled untouched).",
+            "enum": ["all", "credentialed"],
+            "title": "Intercept",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/EgressRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "EgressPolicy",
+        "type": "object"
+      },
+      "EgressRule": {
+        "properties": {
+          "host": {
+            "description": "Destination host glob (e.g. 'github.com', '*.githubusercontent.com').",
+            "title": "Host",
+            "type": "string"
+          },
+          "inject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Name of the secret whose header is injected for this host.",
+            "title": "Inject"
+          },
+          "methods": {
+            "description": "Allowed HTTP methods, or ['*'] for any.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "path_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Request path prefix this rule is limited to, matched on whole path segments (e.g. '/group/app.git'); None matches every path.",
+            "title": "Path Prefix"
+          }
+        },
+        "required": ["host"],
+        "title": "EgressRule",
+        "type": "object"
+      },
+      "EgressSecret": {
+        "properties": {
+          "header": {
+            "description": "Header name to set (e.g. 'Authorization', 'PRIVATE-TOKEN').",
+            "title": "Header",
+            "type": "string"
+          },
+          "value": {
+            "description": "Header value; redacted in logs/repr.",
+            "format": "password",
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": ["header", "value"],
+        "title": "EgressSecret",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "policy": {
+        "$ref": "#/$defs/EgressPolicy"
+      },
+      "secrets": {
+        "additionalProperties": {
+          "$ref": "#/$defs/EgressSecret"
+        },
+        "title": "Secrets",
+        "type": "object"
+      }
+    },
+    "title": "EgressConfigRequest",
+    "type": "object"
+  },
+  "EgressPolicy": {
+    "$defs": {
+      "EgressRule": {
+        "properties": {
+          "host": {
+            "description": "Destination host glob (e.g. 'github.com', '*.githubusercontent.com').",
+            "title": "Host",
+            "type": "string"
+          },
+          "inject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Name of the secret whose header is injected for this host.",
+            "title": "Inject"
+          },
+          "methods": {
+            "description": "Allowed HTTP methods, or ['*'] for any.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "path_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Request path prefix this rule is limited to, matched on whole path segments (e.g. '/group/app.git'); None matches every path.",
+            "title": "Path Prefix"
+          }
+        },
+        "required": ["host"],
+        "title": "EgressRule",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "default": {
+        "default": "deny",
+        "description": "Reachability for unlisted hosts.",
+        "enum": ["deny", "allow"],
+        "title": "Default",
+        "type": "string"
+      },
+      "intercept": {
+        "default": "all",
+        "description": "'all' MITMs every reachable host; 'credentialed' MITMs only hosts that inject a credential, restrict methods, or carry a path-scoped rule (others are tunnelled untouched).",
+        "enum": ["all", "credentialed"],
+        "title": "Intercept",
+        "type": "string"
+      },
+      "rules": {
+        "items": {
+          "$ref": "#/$defs/EgressRule"
+        },
+        "title": "Rules",
+        "type": "array"
+      }
+    },
+    "title": "EgressPolicy",
+    "type": "object"
+  },
+  "EgressRule": {
+    "properties": {
+      "host": {
+        "description": "Destination host glob (e.g. 'github.com', '*.githubusercontent.com').",
+        "title": "Host",
+        "type": "string"
+      },
+      "inject": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Name of the secret whose header is injected for this host.",
+        "title": "Inject"
+      },
+      "methods": {
+        "description": "Allowed HTTP methods, or ['*'] for any.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Methods",
+        "type": "array"
+      },
+      "path_prefix": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Request path prefix this rule is limited to, matched on whole path segments (e.g. '/group/app.git'); None matches every path.",
+        "title": "Path Prefix"
+      }
+    },
+    "required": ["host"],
+    "title": "EgressRule",
+    "type": "object"
+  },
+  "EgressSecret": {
+    "properties": {
+      "header": {
+        "description": "Header name to set (e.g. 'Authorization', 'PRIVATE-TOKEN').",
+        "title": "Header",
+        "type": "string"
+      },
+      "value": {
+        "description": "Header value; redacted in logs/repr.",
+        "format": "password",
+        "title": "Value",
+        "type": "string",
+        "writeOnly": true
+      }
+    },
+    "required": ["header", "value"],
+    "title": "EgressSecret",
+    "type": "object"
+  },
+  "FsDeleteRequest": {
+    "properties": {
+      "path": {
+        "description": "Absolute file path under /workspace.",
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": ["path"],
+    "title": "FsDeleteRequest",
+    "type": "object"
+  },
+  "FsDeleteResponse": {
+    "$defs": {
+      "FsError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/FsErrorCode",
+            "description": "Stable, machine-branchable error code."
+          },
+          "message": {
+            "description": "Human-readable hint the agent can act on.",
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "FsError",
+        "type": "object"
+      },
+      "FsErrorCode": {
+        "enum": [
+          "invalid_path",
+          "not_found",
+          "not_a_directory",
+          "is_a_directory",
+          "not_a_text_file",
+          "string_not_found",
+          "multiple_occurrences",
+          "already_exists",
+          "too_large",
+          "invalid_offset",
+          "permission_denied",
+          "exec_failed",
+          "invalid_pattern"
+        ],
+        "title": "FsErrorCode",
+        "type": "string"
+      }
+    },
+    "properties": {
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FsError"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Structured error; null on success."
+      },
+      "removed": {
+        "default": false,
+        "description": "True if a file was actually removed; False if it was already absent.",
+        "title": "Removed",
+        "type": "boolean"
+      }
+    },
+    "title": "FsDeleteResponse",
+    "type": "object"
+  },
+  "FsEditRequest": {
+    "properties": {
+      "new": {
+        "description": "Replacement string.",
+        "title": "New",
+        "type": "string"
+      },
+      "old": {
+        "description": "Exact substring to replace.",
+        "title": "Old",
+        "type": "string"
+      },
+      "path": {
+        "description": "Absolute file path under /workspace.",
+        "title": "Path",
+        "type": "string"
+      },
+      "replace_all": {
+        "default": false,
+        "description": "Replace every occurrence.",
+        "title": "Replace All",
+        "type": "boolean"
+      }
+    },
+    "required": ["path", "old", "new"],
+    "title": "FsEditRequest",
+    "type": "object"
+  },
+  "FsEditResponse": {
+    "$defs": {
+      "FsError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/FsErrorCode",
+            "description": "Stable, machine-branchable error code."
+          },
+          "message": {
+            "description": "Human-readable hint the agent can act on.",
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "FsError",
+        "type": "object"
+      },
+      "FsErrorCode": {
+        "enum": [
+          "invalid_path",
+          "not_found",
+          "not_a_directory",
+          "is_a_directory",
+          "not_a_text_file",
+          "string_not_found",
+          "multiple_occurrences",
+          "already_exists",
+          "too_large",
+          "invalid_offset",
+          "permission_denied",
+          "exec_failed",
+          "invalid_pattern"
+        ],
+        "title": "FsErrorCode",
+        "type": "string"
+      }
+    },
+    "properties": {
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FsError"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Structured error; null on success."
+      },
+      "occurrences": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Number of replacements made.",
+        "title": "Occurrences"
+      }
+    },
+    "title": "FsEditResponse",
+    "type": "object"
+  },
+  "FsEntry": {
+    "properties": {
+      "is_dir": {
+        "description": "Whether the entry is a directory.",
+        "title": "Is Dir",
+        "type": "boolean"
+      },
+      "path": {
+        "description": "Absolute path of the entry.",
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": ["path", "is_dir"],
+    "title": "FsEntry",
+    "type": "object"
+  },
+  "FsGlobRequest": {
+    "properties": {
+      "exclude": {
+        "description": "Directory basenames/globs to prune from the search (extends the server defaults).",
+        "items": {
+          "type": "string"
+        },
+        "title": "Exclude",
+        "type": "array"
+      },
+      "path": {
+        "description": "Absolute base directory under /workspace.",
+        "title": "Path",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "Glob pattern (supports *, **, ?, [abc]).",
+        "title": "Pattern",
+        "type": "string"
+      }
+    },
+    "required": ["pattern", "path"],
+    "title": "FsGlobRequest",
+    "type": "object"
+  },
+  "FsGlobResponse": {
+    "$defs": {
+      "FsEntry": {
+        "properties": {
+          "is_dir": {
+            "description": "Whether the entry is a directory.",
+            "title": "Is Dir",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Absolute path of the entry.",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": ["path", "is_dir"],
+        "title": "FsEntry",
+        "type": "object"
+      },
+      "FsError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/FsErrorCode",
+            "description": "Stable, machine-branchable error code."
+          },
+          "message": {
+            "description": "Human-readable hint the agent can act on.",
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "FsError",
+        "type": "object"
+      },
+      "FsErrorCode": {
+        "enum": [
+          "invalid_path",
+          "not_found",
+          "not_a_directory",
+          "is_a_directory",
+          "not_a_text_file",
+          "string_not_found",
+          "multiple_occurrences",
+          "already_exists",
+          "too_large",
+          "invalid_offset",
+          "permission_denied",
+          "exec_failed",
+          "invalid_pattern"
+        ],
+        "title": "FsErrorCode",
+        "type": "string"
+      }
+    },
+    "properties": {
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FsError"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Structured error; null on success."
+      },
+      "matches": {
+        "description": "Matching entries (empty on error).",
+        "items": {
+          "$ref": "#/$defs/FsEntry"
+        },
+        "title": "Matches",
+        "type": "array"
+      }
+    },
+    "title": "FsGlobResponse",
+    "type": "object"
+  },
+  "FsGrepMatch": {
+    "properties": {
+      "line": {
+        "description": "1-indexed line number of the match.",
+        "title": "Line",
+        "type": "integer"
+      },
+      "path": {
+        "description": "Absolute path of the matching file.",
+        "title": "Path",
+        "type": "string"
+      },
+      "text": {
+        "description": "Text of the matching line.",
+        "title": "Text",
+        "type": "string"
+      }
+    },
+    "required": ["path", "line", "text"],
+    "title": "FsGrepMatch",
+    "type": "object"
+  },
+  "FsGrepRequest": {
+    "properties": {
+      "exclude": {
+        "description": "Directory basenames/globs to prune from the search (extends the server defaults).",
+        "items": {
+          "type": "string"
+        },
+        "title": "Exclude",
+        "type": "array"
+      },
+      "glob": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional filename glob to restrict the search.",
+        "title": "Glob"
+      },
+      "path": {
+        "description": "Absolute directory/file path under /workspace.",
+        "title": "Path",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "Regular expression to search for (POSIX extended / ERE syntax).",
+        "title": "Pattern",
+        "type": "string"
+      }
+    },
+    "required": ["pattern", "path"],
+    "title": "FsGrepRequest",
+    "type": "object"
+  },
+  "FsGrepResponse": {
+    "$defs": {
+      "FsError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/FsErrorCode",
+            "description": "Stable, machine-branchable error code."
+          },
+          "message": {
+            "description": "Human-readable hint the agent can act on.",
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "FsError",
+        "type": "object"
+      },
+      "FsErrorCode": {
+        "enum": [
+          "invalid_path",
+          "not_found",
+          "not_a_directory",
+          "is_a_directory",
+          "not_a_text_file",
+          "string_not_found",
+          "multiple_occurrences",
+          "already_exists",
+          "too_large",
+          "invalid_offset",
+          "permission_denied",
+          "exec_failed",
+          "invalid_pattern"
+        ],
+        "title": "FsErrorCode",
+        "type": "string"
+      },
+      "FsGrepMatch": {
+        "properties": {
+          "line": {
+            "description": "1-indexed line number of the match.",
+            "title": "Line",
+            "type": "integer"
+          },
+          "path": {
+            "description": "Absolute path of the matching file.",
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "description": "Text of the matching line.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": ["path", "line", "text"],
+        "title": "FsGrepMatch",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FsError"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Structured error; null on success."
+      },
+      "matches": {
+        "description": "Matches found (empty on error).",
+        "items": {
+          "$ref": "#/$defs/FsGrepMatch"
+        },
+        "title": "Matches",
+        "type": "array"
+      },
+      "truncated": {
+        "default": false,
+        "description": "True when matches were capped server-side; narrow the search to see the rest.",
+        "title": "Truncated",
+        "type": "boolean"
+      }
+    },
+    "title": "FsGrepResponse",
+    "type": "object"
+  },
+  "FsLsRequest": {
+    "properties": {
+      "path": {
+        "description": "Absolute directory path under /workspace.",
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": ["path"],
+    "title": "FsLsRequest",
+    "type": "object"
+  },
+  "FsLsResponse": {
+    "$defs": {
+      "FsEntry": {
+        "properties": {
+          "is_dir": {
+            "description": "Whether the entry is a directory.",
+            "title": "Is Dir",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Absolute path of the entry.",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": ["path", "is_dir"],
+        "title": "FsEntry",
+        "type": "object"
+      },
+      "FsError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/FsErrorCode",
+            "description": "Stable, machine-branchable error code."
+          },
+          "message": {
+            "description": "Human-readable hint the agent can act on.",
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "FsError",
+        "type": "object"
+      },
+      "FsErrorCode": {
+        "enum": [
+          "invalid_path",
+          "not_found",
+          "not_a_directory",
+          "is_a_directory",
+          "not_a_text_file",
+          "string_not_found",
+          "multiple_occurrences",
+          "already_exists",
+          "too_large",
+          "invalid_offset",
+          "permission_denied",
+          "exec_failed",
+          "invalid_pattern"
+        ],
+        "title": "FsErrorCode",
+        "type": "string"
+      }
+    },
+    "properties": {
+      "entries": {
+        "description": "Directory entries (empty on error).",
+        "items": {
+          "$ref": "#/$defs/FsEntry"
+        },
+        "title": "Entries",
+        "type": "array"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FsError"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Structured error; null on success."
+      }
+    },
+    "title": "FsLsResponse",
+    "type": "object"
+  },
+  "FsReadRequest": {
+    "properties": {
+      "limit": {
+        "default": 2000,
+        "description": "Maximum number of lines (text files only).",
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+      },
+      "offset": {
+        "default": 0,
+        "description": "0-indexed start line (text files only).",
+        "minimum": 0,
+        "title": "Offset",
+        "type": "integer"
+      },
+      "path": {
+        "description": "Absolute file path under /workspace.",
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": ["path"],
+    "title": "FsReadRequest",
+    "type": "object"
+  },
+  "FsReadResponse": {
+    "$defs": {
+      "FsError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/FsErrorCode",
+            "description": "Stable, machine-branchable error code."
+          },
+          "message": {
+            "description": "Human-readable hint the agent can act on.",
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "FsError",
+        "type": "object"
+      },
+      "FsErrorCode": {
+        "enum": [
+          "invalid_path",
+          "not_found",
+          "not_a_directory",
+          "is_a_directory",
+          "not_a_text_file",
+          "string_not_found",
+          "multiple_occurrences",
+          "already_exists",
+          "too_large",
+          "invalid_offset",
+          "permission_denied",
+          "exec_failed",
+          "invalid_pattern"
+        ],
+        "title": "FsErrorCode",
+        "type": "string"
+      }
+    },
+    "properties": {
+      "content": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "File content (utf-8 text or base64 binary). For an empty file this is a human-readable sentinel string (with encoding 'utf-8'), not the file's bytes.",
+        "title": "Content"
+      },
+      "encoding": {
+        "anyOf": [
+          {
+            "enum": ["utf-8", "base64"],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Encoding of `content`: 'utf-8' for text, 'base64' for binary.",
+        "title": "Encoding"
+      },
+      "end_line": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "1-indexed last *complete* source line in `content`. Text reads only. Equals the request's `offset` when a byte-capped page holds no complete line at all \u2014 a single line longer than the read limit.",
+        "title": "End Line"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FsError"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Structured error; null on success."
+      },
+      "total_lines": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Total source lines in the file. Text reads only; null for binary reads, the empty-file sentinel, and every error.",
+        "title": "Total Lines"
+      },
+      "truncated": {
+        "default": false,
+        "description": "True when the body was cut by the read byte limit; the text past `end_line` is a partial line.",
+        "title": "Truncated",
+        "type": "boolean"
+      }
+    },
+    "title": "FsReadResponse",
+    "type": "object"
+  },
+  "FsWriteRequest": {
+    "properties": {
+      "content": {
+        "description": "Base64-encoded full file content.",
+        "format": "base64",
+        "title": "Content",
+        "type": "string"
+      },
+      "mode": {
+        "default": 420,
+        "description": "POSIX mode bits to set on the file.",
+        "maximum": 4095,
+        "minimum": 0,
+        "title": "Mode",
+        "type": "integer"
+      },
+      "path": {
+        "description": "Absolute file path under /workspace.",
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": ["path", "content"],
+    "title": "FsWriteRequest",
+    "type": "object"
+  },
+  "FsWriteResponse": {
+    "$defs": {
+      "FsError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/FsErrorCode",
+            "description": "Stable, machine-branchable error code."
+          },
+          "message": {
+            "description": "Human-readable hint the agent can act on.",
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"],
+        "title": "FsError",
+        "type": "object"
+      },
+      "FsErrorCode": {
+        "enum": [
+          "invalid_path",
+          "not_found",
+          "not_a_directory",
+          "is_a_directory",
+          "not_a_text_file",
+          "string_not_found",
+          "multiple_occurrences",
+          "already_exists",
+          "too_large",
+          "invalid_offset",
+          "permission_denied",
+          "exec_failed",
+          "invalid_pattern"
+        ],
+        "title": "FsErrorCode",
+        "type": "string"
+      }
+    },
+    "properties": {
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/FsError"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Structured error; null on success."
+      }
+    },
+    "title": "FsWriteResponse",
+    "type": "object"
+  },
+  "RunRequest": {
+    "properties": {
+      "commands": {
+        "description": "List of bash commands to be executed in the sandbox.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Commands",
+        "type": "array"
+      },
+      "fail_fast": {
+        "default": false,
+        "description": "Stop execution immediately if any command fails (exit_code != 0). Defaults to False for backward compatibility.",
+        "title": "Fail Fast",
+        "type": "boolean"
+      },
+      "timeout": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Maximum execution time in seconds for each command. A command that exceeds it is killed, along with every process it started, and the remaining commands are skipped. Overrides the server default (DAIV_SANDBOX_COMMAND_TIMEOUT). 0 means no timeout.",
+        "title": "Timeout"
+      }
+    },
+    "required": ["commands"],
+    "title": "RunRequest",
+    "type": "object"
+  },
+  "RunResponse": {
+    "$defs": {
+      "RunResult": {
+        "properties": {
+          "command": {
+            "description": "Command that was executed.",
+            "title": "Command",
+            "type": "string"
+          },
+          "exit_code": {
+            "description": "Exit code of the command.",
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "output": {
+            "description": "Output of the command.",
+            "title": "Output",
+            "type": "string"
+          },
+          "timed_out": {
+            "default": false,
+            "description": "True when the command exceeded its timeout and was killed with every process it started. `exit_code` is then 124 and `output` holds what it printed before it was killed.",
+            "title": "Timed Out",
+            "type": "boolean"
+          },
+          "workdir": {
+            "description": "Working directory of the command.",
+            "title": "Workdir",
+            "type": "string"
+          }
+        },
+        "required": ["command", "output", "exit_code", "workdir"],
+        "title": "RunResult",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "results": {
+        "description": "List of results of each command.",
+        "items": {
+          "$ref": "#/$defs/RunResult"
+        },
+        "title": "Results",
+        "type": "array"
+      }
+    },
+    "required": ["results"],
+    "title": "RunResponse",
+    "type": "object"
+  },
+  "RunResult": {
+    "properties": {
+      "command": {
+        "description": "Command that was executed.",
+        "title": "Command",
+        "type": "string"
+      },
+      "exit_code": {
+        "description": "Exit code of the command.",
+        "title": "Exit Code",
+        "type": "integer"
+      },
+      "output": {
+        "description": "Output of the command.",
+        "title": "Output",
+        "type": "string"
+      },
+      "timed_out": {
+        "default": false,
+        "description": "True when the command exceeded its timeout and was killed with every process it started. `exit_code` is then 124 and `output` holds what it printed before it was killed.",
+        "title": "Timed Out",
+        "type": "boolean"
+      },
+      "workdir": {
+        "description": "Working directory of the command.",
+        "title": "Workdir",
+        "type": "string"
+      }
+    },
+    "required": ["command", "output", "exit_code", "workdir"],
+    "title": "RunResult",
+    "type": "object"
+  },
+  "SandboxCapabilities": {
+    "properties": {
+      "browser": {
+        "default": false,
+        "description": "Whether the service can run a browser beside a session.",
+        "title": "Browser",
+        "type": "boolean"
+      }
+    },
+    "title": "SandboxCapabilities",
+    "type": "object"
+  },
+  "StartSessionRequest": {
+    "$defs": {
+      "EgressConfigRequest": {
+        "properties": {
+          "policy": {
+            "$ref": "#/$defs/EgressPolicy"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "$ref": "#/$defs/EgressSecret"
+            },
+            "title": "Secrets",
+            "type": "object"
+          }
+        },
+        "title": "EgressConfigRequest",
+        "type": "object"
+      },
+      "EgressPolicy": {
+        "properties": {
+          "default": {
+            "default": "deny",
+            "description": "Reachability for unlisted hosts.",
+            "enum": ["deny", "allow"],
+            "title": "Default",
+            "type": "string"
+          },
+          "intercept": {
+            "default": "all",
+            "description": "'all' MITMs every reachable host; 'credentialed' MITMs only hosts that inject a credential, restrict methods, or carry a path-scoped rule (others are tunnelled untouched).",
+            "enum": ["all", "credentialed"],
+            "title": "Intercept",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/EgressRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "EgressPolicy",
+        "type": "object"
+      },
+      "EgressRule": {
+        "properties": {
+          "host": {
+            "description": "Destination host glob (e.g. 'github.com', '*.githubusercontent.com').",
+            "title": "Host",
+            "type": "string"
+          },
+          "inject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Name of the secret whose header is injected for this host.",
+            "title": "Inject"
+          },
+          "methods": {
+            "description": "Allowed HTTP methods, or ['*'] for any.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "path_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Request path prefix this rule is limited to, matched on whole path segments (e.g. '/group/app.git'); None matches every path.",
+            "title": "Path Prefix"
+          }
+        },
+        "required": ["host"],
+        "title": "EgressRule",
+        "type": "object"
+      },
+      "EgressSecret": {
+        "properties": {
+          "header": {
+            "description": "Header name to set (e.g. 'Authorization', 'PRIVATE-TOKEN').",
+            "title": "Header",
+            "type": "string"
+          },
+          "value": {
+            "description": "Header value; redacted in logs/repr.",
+            "format": "password",
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": ["header", "value"],
+        "title": "EgressSecret",
+        "type": "object"
+      }
+    },
+    "properties": {
+      "base_image": {
+        "description": "Docker image to be used as the base image for the sandbox.",
+        "title": "Base Image",
+        "type": "string"
+      },
+      "cpus": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "CPUs to be used for the sandbox.",
+        "title": "Cpus"
+      },
+      "egress": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/EgressConfigRequest"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Egress policy + secrets. Omit for a network-isolated sandbox (network_mode=none); provide to route the sandbox through the per-session egress proxy with this policy. Immutable for the session's life."
+      },
+      "environment": {
+        "anyOf": [
+          {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Environment variables to set in the container at startup.",
+        "title": "Environment"
+      },
+      "memory_bytes": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Memory in bytes to be used for the sandbox.",
+        "title": "Memory Bytes"
+      }
+    },
+    "required": ["base_image"],
+    "title": "StartSessionRequest",
+    "type": "object"
+  },
+  "StartSessionResponse": {
+    "properties": {
+      "session_id": {
+        "description": "Unique identifier for the session.",
+        "title": "Session Id",
+        "type": "string"
+      }
+    },
+    "required": ["session_id"],
+    "title": "StartSessionResponse",
+    "type": "object"
+  }
+}
