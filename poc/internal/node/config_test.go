@@ -46,7 +46,7 @@ func TestLoadConfig(t *testing.T) {
 		Node: "node-a", Listen: ":8000", APIKey: "k", Runtime: "runsc", StateDir: "/var/lib/poc",
 		AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
 		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
-		BrowserImage: "ghcr.io/srtab/daiv-sandbox-browser:0.6.0", BrowserStartTimeout: 20 * time.Second,
+		BrowserImage: defaultBrowserImage, BrowserStartTimeout: 20 * time.Second,
 		BrowserPidsLimit: 576, LogLevel: slog.LevelInfo, Environment: EnvProduction,
 		DockerTimeout: 60 * time.Second, ImagePullTimeout: 900 * time.Second, StopTimeout: 2 * time.Second,
 		DockerConfig: "/h/.docker/config.json", ReaperEnabled: true, ReaperInterval: 600 * time.Second,
@@ -339,5 +339,16 @@ func TestConfigAnnounceOverrides(t *testing.T) {
 		if _, err := LoadConfig(); err == nil {
 			t.Errorf("accepted %v", bad)
 		}
+	}
+}
+
+func TestConfigBrowserImageDefault(t *testing.T) {
+	setEnv(t, map[string]string{"POC_NODE": "n", "POC_API_KEY": "k"})
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BrowserImage != defaultBrowserImage {
+		t.Fatalf("BrowserImage = %q, want %q", cfg.BrowserImage, defaultBrowserImage)
 	}
 }

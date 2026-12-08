@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	defaultListen          = ":9000"
+	DefaultListen          = ":9000"
 	defaultAnnounceSeconds = 5
 	defaultForgetSeconds   = 86400
 	envLocal               = "local"
@@ -50,7 +50,7 @@ type Config struct {
 func LoadConfig() (Config, error) {
 	var r envcfg.Reader
 	cfg := Config{
-		Listen:                 r.Str("POC_LISTEN", defaultListen),
+		Listen:                 r.Str("POC_LISTEN", DefaultListen),
 		ClientKey:              r.Secret("POC_API_KEY"),
 		NodeKey:                r.Secret("POC_NODE_API_KEY"),
 		AnnounceInterval:       r.PositiveSeconds("POC_ANNOUNCE_INTERVAL_SECONDS", defaultAnnounceSeconds),

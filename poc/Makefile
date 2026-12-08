@@ -9,21 +9,23 @@ GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat 
 FUZZ ?= FuzzReadMsg
 FUZZTIME ?= 10m
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-$(GIT_SHA)
+LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-$(GIT_SHA) \
+	-X github.com/srtab/daiv-sandbox/poc/internal/node.defaultBrowserImage=poc-browser
 
 DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid ./internal/router ./cmd/router
 
 # Go module downloads in docker build need the host network (bridge DNS gives Go only IPv6 here).
 BUILD = docker build --network host
-COMPOSE = DOCKER_GID=$(shell stat -c %g $(DOCKER_SOCK)) POC_SECRETS_GID=$(shell id -g) docker compose -f compose.yml
+DOCKER_GID ?= $(shell stat -c %g $(DOCKER_SOCK))
+COMPOSE = POC_SECRETS_GID=$(shell id -g) docker compose -f compose.yml
 CTX = testinfra/context
 DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 K ?=
-export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS \
+export DOCKER_GID POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS \
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL POC_REAPER_ENABLED POC_REAPER_INTERVAL_SECONDS \
 	POC_SESSION_GRACE_SECONDS POC_MAX_STOPPED_SESSIONS POC_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
+.PHONY: get build test unit lint fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make -C poc get PKG=<module>@<version>" >&2; exit 2; }
@@ -60,11 +62,20 @@ images: ca
 	install -D -m 0644 $(DJANGO_TARBALL) $(CTX)/django.tar.gz
 	install -D -m 0644 .secrets/upstream-ca.crt $(CTX)/upstream-ca.crt
 	set -e; for t in sandboxd router dialer; do \
-		$(BUILD) --build-arg VERSION=poc-$(GIT_SHA) --target $$t -t poc-$$t .; done
+		$(BUILD) --build-arg VERSION=poc-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target $$t -t poc-$$t .; done
 	set -e; for t in upstream bench-sandbox sidecar-baseline; do \
 		$(BUILD) -f testinfra/Dockerfile --target $$t -t poc-$$t .; done
 	$(BUILD) -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
 	$(BUILD) -f browser/Dockerfile -t poc-browser .
+
+check-images:
+	set -e; out=$$(docker run --rm --entrypoint id poc-sandboxd); echo "$$out"; \
+		echo "$$out" | grep -q "[^0-9]$(DOCKER_GID)(" \
+		|| { echo "poc-sandboxd: user poc is not in a group with GID $(DOCKER_GID)" >&2; exit 1; }
+	set -e; for i in sandboxd router dialer; do \
+		hc=$$(docker inspect -f '{{json .Config.Healthcheck}}' poc-$$i); echo "poc-$$i healthcheck: $$hc"; \
+		case "$$hc" in ""|null) echo "poc-$$i has no HEALTHCHECK" >&2; exit 1;; esac; \
+		docker run --rm --entrypoint test poc-$$i -s /etc/ssl/certs/ca-certificates.crt; done
 
 up:
 	$(COMPOSE) up -d --wait

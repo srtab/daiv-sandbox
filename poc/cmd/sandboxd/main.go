@@ -28,9 +28,34 @@ const (
 	readHeaderTimeout = 30 * time.Second
 	shutdownTimeout   = 30 * time.Second
 	finalDrainTimeout = 2 * time.Second
+	healthTimeout     = 3 * time.Second
+	drainTimeout      = 5 * time.Second
 )
 
+func subcommand(args []string) int {
+	listen := os.Getenv("POC_LISTEN")
+	if listen == "" {
+		listen = ":8000"
+	}
+	switch {
+	case len(args) == 1 && args[0] == "healthcheck":
+		return obs.HealthcheckHTTP(obs.LocalURL(listen, "/-/health/"), healthTimeout)
+	case len(args) == 2 && args[0] == "drain" && (args[1] == "on" || args[1] == "off"):
+		key, err := obs.SecretFromEnv("POC_API_KEY")
+		if err != nil || key == "" {
+			fmt.Fprintln(os.Stderr, "drain: POC_API_KEY or POC_API_KEY_FILE must be set")
+			return 1
+		}
+		return obs.SetDrain(obs.LocalURL(listen, ""), key, args[1] == "on", drainTimeout)
+	}
+	fmt.Fprintln(os.Stderr, "usage: sandboxd [healthcheck | drain on|off]")
+	return 2
+}
+
 func main() {
+	if len(os.Args) > 1 {
+		os.Exit(subcommand(os.Args[1:]))
+	}
 	cfg, err := node.LoadConfig()
 	if err != nil {
 		slog.Error("sandboxd stopped", "error", err)

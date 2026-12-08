@@ -22,6 +22,9 @@ const (
 	DeliveryCopy   = "copy"
 )
 
+// defaultBrowserImage is overridden at build time with -ldflags -X.
+var defaultBrowserImage = "poc-browser"
+
 type Config struct {
 	Node, Listen, APIKey, Runtime, StateDir, CACertFile, CAKeyFile, DialerSocket, UpstreamExtraCAFile, FrameTapFile, AgentDelivery string
 
@@ -80,7 +83,7 @@ func LoadConfig() (Config, error) {
 		LinkWriteTimeout:    r.PositiveSeconds("POC_LINK_WRITE_TIMEOUT_SECONDS", 10),
 		DefaultCpus:         r.NonNegativeFloat("POC_DEFAULT_CPUS", 2),
 		CommandTimeout:      time.Duration(r.Int("POC_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
-		BrowserImage:        r.Str("POC_BROWSER_IMAGE", "ghcr.io/srtab/daiv-sandbox-browser:0.6.0"),
+		BrowserImage:        r.Str("POC_BROWSER_IMAGE", defaultBrowserImage),
 		BrowserStartTimeout: r.PositiveSeconds("POC_BROWSER_START_TIMEOUT_SECONDS", 20),
 		// poc/evidence/round2/browser-pids.json
 		BrowserPidsLimit: r.Int("POC_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),

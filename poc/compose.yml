@@ -9,7 +9,7 @@ x-node-env: &node-env
   POC_LINK_KEEPALIVE_SECONDS: ${POC_LINK_KEEPALIVE_SECONDS:-15}
   POC_LINK_WRITE_TIMEOUT_SECONDS: ${POC_LINK_WRITE_TIMEOUT_SECONDS:-10}
   POC_DEFAULT_CPUS: ${POC_DEFAULT_CPUS:-2}
-  POC_BROWSER_IMAGE: ${POC_BROWSER_IMAGE:-poc-browser}
+  POC_BROWSER_IMAGE:
   POC_BROWSER_PIDS_LIMIT: ${POC_BROWSER_PIDS_LIMIT:-}
   POC_REAPER_ENABLED: ${POC_REAPER_ENABLED:-true}
   POC_REAPER_INTERVAL_SECONDS: ${POC_REAPER_INTERVAL_SECONDS:-600}
@@ -37,11 +37,7 @@ x-node: &node
   group_add: ["${DOCKER_GID:-999}", "${POC_SECRETS_GID:-1000}"]
   networks: [poc-internal]
   healthcheck:
-    test:
-      - CMD
-      - bash
-      - -c
-      - 'exec 3<>/dev/tcp/127.0.0.1/8000 && printf "GET /-/health/ HTTP/1.0\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "'
+    test: ["CMD", "sandboxd", "healthcheck"]
     interval: 2s
     timeout: 3s
     retries: 3
@@ -62,11 +58,7 @@ x-router: &router
     - { source: node-api-key, target: /run/secrets/poc/node-api-key }
   networks: [poc-internal]
   healthcheck:
-    test:
-      - CMD
-      - bash
-      - -c
-      - 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /-/health/ HTTP/1.0\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "'
+    test: ["CMD", "router", "healthcheck"]
     interval: 2s
     timeout: 3s
     retries: 3

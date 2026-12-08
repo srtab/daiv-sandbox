@@ -15,7 +15,15 @@ import (
 	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 )
 
+const (
+	defaultSocket = "/run/poc-dialer/dialer.sock"
+	healthTimeout = 3 * time.Second
+)
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		os.Exit(obs.HealthcheckUnix(defaultSocket, healthTimeout))
+	}
 	if err := run(); err != nil {
 		slog.Error("egress-dialer stopped", "error", err)
 		os.Exit(1)
@@ -23,7 +31,7 @@ func main() {
 }
 
 func run() error {
-	socket := flag.String("socket", "/run/poc-dialer/dialer.sock", "unix socket path")
+	socket := flag.String("socket", defaultSocket, "unix socket path")
 	timeout := flag.Duration("dial-timeout", 10*time.Second, "upstream connect timeout")
 	flag.Parse()
 

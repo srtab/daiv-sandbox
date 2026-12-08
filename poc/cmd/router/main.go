@@ -18,9 +18,20 @@ import (
 const (
 	readHeaderTimeout = 30 * time.Second
 	shutdownTimeout   = 30 * time.Second
+	healthTimeout     = 3 * time.Second
 )
 
+func listenAddr() string {
+	if v := os.Getenv("POC_LISTEN"); v != "" {
+		return v
+	}
+	return router.DefaultListen
+}
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		os.Exit(obs.HealthcheckHTTP(obs.LocalURL(listenAddr(), "/-/health/"), healthTimeout))
+	}
 	cfg, err := router.LoadConfig()
 	if err != nil {
 		slog.Error("router stopped", "error", err)
