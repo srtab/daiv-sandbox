@@ -91,6 +91,7 @@ func run(cfg node.Config) error {
 
 	m := node.NewManager(cfg, d, store, proxy)
 	obs.Go("probe browser image", func() { m.ProbeBrowserImage(ctx) })
+	startReaper(ctx, cfg, m)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           obs.AccessLog(obs.Recover(node.NewHandler(m, cfg))),
@@ -115,6 +116,16 @@ func run(cfg node.Config) error {
 		return err
 	}
 	return nil
+}
+
+func startReaper(ctx context.Context, cfg node.Config, m *node.Manager) {
+	if !cfg.ReaperEnabled {
+		slog.Info("reaper disabled", "POC_REAPER_ENABLED", false)
+		return
+	}
+	slog.Info("reaper enabled", "interval", cfg.ReaperInterval, "session_grace", cfg.SessionGrace,
+		"max_stopped", cfg.MaxStopped, "running_max_idle", cfg.RunningMaxIdle)
+	obs.Go("reaper", func() { m.RunReaper(ctx) })
 }
 
 func newProxy(cfg node.Config, store *egress.Store) (*egress.Proxy, error) {

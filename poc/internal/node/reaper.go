@@ -32,12 +32,52 @@ type stoppedSandbox struct {
 	finished time.Time
 }
 
+// RunReaper sweeps every ReaperInterval, the first one an interval after the call, until ctx ends.
+// A sweep that panics is logged and the loop goes on.
+func (m *Manager) RunReaper(ctx context.Context) {
+	ticker := time.NewTicker(m.cfg.ReaperInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		var r ReapResult
+		if err := obs.Safe("reaper sweep", func() error { r = m.sweepFn(ctx); return nil }); err != nil || ctx.Err() != nil {
+			continue
+		}
+		logSweep(r)
+	}
+}
+
+func logSweep(r ReapResult) {
+	if r == (ReapResult{}) {
+		slog.Debug("reaper: sweep removed nothing")
+		return
+	}
+	slog.Info("reaper: sweep done", "stopped", r.Stopped, "capped", r.Capped, "idle", r.Idle,
+		"browsers", r.Browsers, "volumes", r.Volumes, "policies", r.Policies)
+}
+
+// reapFailed logs a failed step as an Error, or as Debug once ctx is done: a sweep cut short by shutdown is no incident.
+func reapFailed(ctx context.Context, msg string, args ...any) {
+	level := slog.LevelError
+	if ctx.Err() != nil {
+		level = slog.LevelDebug
+	}
+	slog.Log(ctx, level, msg, args...)
+}
+
 // Reap sweeps this node once; a failed listing ends the sweep, a failed removal only skips that item.
 func (m *Manager) Reap(ctx context.Context) ReapResult {
 	now := m.now()
 	s, err := m.survey(ctx)
 	if err != nil {
-		slog.Error("reaper: listing failed; sweep skipped", "error", err)
+		reapFailed(ctx, "reaper: listing failed; sweep skipped", "error", err)
 		return ReapResult{}
 	}
 	var r ReapResult
@@ -94,7 +134,7 @@ func (m *Manager) finishTimes(ctx context.Context, ids []string) []stoppedSandbo
 		switch {
 		case errors.Is(err, ErrSessionNotFound):
 		case err != nil:
-			slog.Error("reaper: inspecting the sandbox failed", obs.SessionKey, id, "error", err)
+			reapFailed(ctx, "reaper: inspecting the sandbox failed", obs.SessionKey, id, "error", err)
 		case !st.Running:
 			out = append(out, stoppedSandbox{id, st.FinishedAt})
 		}
@@ -163,7 +203,7 @@ func (m *Manager) reapOrphanBrowsers(ctx context.Context, s sweep) (n int) {
 		}
 		m.forget(browserKey(b.SessionID))
 		if err := m.d.RemoveBrowser(ctx, b.ID); err != nil && !errors.Is(err, driver.ErrNotFound) {
-			slog.Error("reaper: removing an orphan browser failed", obs.SessionKey, b.SessionID, "error", err)
+			reapFailed(ctx, "reaper: removing an orphan browser failed", obs.SessionKey, b.SessionID, "error", err)
 			continue
 		}
 		slog.Info("reaper: removed", obs.SessionKey, b.SessionID, "reason", "orphan browser")
@@ -179,7 +219,7 @@ func (m *Manager) reapOrphanVolumes(ctx context.Context, now time.Time, s sweep)
 			continue
 		}
 		if err := m.d.RemoveWorkspace(ctx, w.Name); err != nil {
-			slog.Error("reaper: removing an orphan workspace failed", "volume", w.Name, "error", err)
+			reapFailed(ctx, "reaper: removing an orphan workspace failed", "volume", w.Name, "error", err)
 			continue
 		}
 		slog.Info("reaper: removed", "volume", w.Name, "reason", "orphan workspace")
@@ -223,23 +263,23 @@ func (m *Manager) removeGuarded(ctx context.Context, id, reason string, check fu
 	case errors.Is(err, ErrSessionNotFound):
 		return m.reaped(id, reason+", already gone")
 	case err != nil:
-		slog.Error("reaper: inspecting the sandbox failed", obs.SessionKey, id, "reason", reason, "error", err)
+		reapFailed(ctx, "reaper: inspecting the sandbox failed", obs.SessionKey, id, "reason", reason, "error", err)
 		return false
 	case !check(st):
 		slog.Info("reaper: the session changed before its lock was taken; skipped", obs.SessionKey, id, "reason", reason)
 		return false
 	}
 	if _, err := m.StopBrowser(ctx, id, true); err != nil {
-		slog.Error("reaper: removing the browser failed", obs.SessionKey, id, "reason", reason, "error", err)
+		reapFailed(ctx, "reaper: removing the browser failed", obs.SessionKey, id, "reason", reason, "error", err)
 	}
 	switch err := m.Remove(ctx, id); {
 	case errors.Is(err, ErrSessionNotFound):
 		reason += ", already gone"
 	case errors.Is(err, errPolicyKept):
-		slog.Error("reaper: removed the sandbox, but deleting its egress policy failed",
+		reapFailed(ctx, "reaper: removed the sandbox, but deleting its egress policy failed",
 			obs.SessionKey, id, "reason", reason, "error", err)
 	case err != nil:
-		slog.Error("reaper: removing the sandbox failed", obs.SessionKey, id, "reason", reason, "error", err)
+		reapFailed(ctx, "reaper: removing the sandbox failed", obs.SessionKey, id, "reason", reason, "error", err)
 		return false
 	}
 	return m.reaped(id, reason)

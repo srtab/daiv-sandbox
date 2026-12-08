@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 type logRecord struct {
 	level           slog.Level
 	msg             string
+	line            string
 	session, reason string
 }
 
@@ -33,8 +35,9 @@ func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler       { return l }
 func (l *logRecorder) WithGroup(string) slog.Handler            { return l }
 
 func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
-	rec := logRecord{level: r.Level, msg: r.Message}
+	rec := logRecord{level: r.Level, msg: r.Message, line: r.Message}
 	r.Attrs(func(a slog.Attr) bool {
+		rec.line += " " + a.Key + "=" + a.Value.String()
 		switch a.Key {
 		case obs.SessionKey:
 			rec.session = a.Value.String()
@@ -56,6 +59,18 @@ func (l *logRecorder) reaper(level slog.Level) []logRecord {
 	for _, r := range l.records {
 		if r.level == level && strings.HasPrefix(r.msg, "reaper:") {
 			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (l *logRecorder) reaperSweeps(level slog.Level) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, r := range l.records {
+		if r.level == level && strings.HasPrefix(r.msg, "reaper: sweep") {
+			out = append(out, r.line)
 		}
 	}
 	return out
@@ -617,4 +632,119 @@ func TestReapContinuesAfterFailure(t *testing.T) {
 	if len(errs) != 1 || errs[0].session != failID {
 		t.Fatalf("Error lines = %+v, want one for %s", errs, failID)
 	}
+}
+
+type sweepCounter struct{ n atomic.Int32 }
+
+func (c *sweepCounter) sweep(result ReapResult) func(context.Context) ReapResult {
+	return func(context.Context) ReapResult {
+		c.n.Add(1)
+		return result
+	}
+}
+
+func runReaper(r *reapRig, interval, runFor time.Duration) {
+	r.t.Helper()
+	r.m.cfg.ReaperInterval = interval
+	ctx, cancel := context.WithTimeout(r.ctx, runFor)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.m.RunReaper(ctx)
+	}()
+	select {
+	case <-done:
+	case <-time.After(runFor + 5*time.Second):
+		r.t.Fatal("RunReaper did not return after its context ended")
+	}
+}
+
+func TestRunReaperSweepsEveryInterval(t *testing.T) {
+	r := newReapRig(t)
+	var c sweepCounter
+	r.m.sweepFn = c.sweep(ReapResult{})
+	runReaper(r, 20*time.Millisecond, 70*time.Millisecond)
+	if n := c.n.Load(); n < 2 || n > 4 {
+		t.Fatalf("sweeps = %d, want 3 (±1)", n)
+	}
+	before := c.n.Load()
+	time.Sleep(60 * time.Millisecond)
+	if c.n.Load() != before {
+		t.Fatal("a sweep ran after RunReaper returned")
+	}
+}
+
+func TestRunReaperFirstSweepWaitsOneInterval(t *testing.T) {
+	r := newReapRig(t)
+	var c sweepCounter
+	r.m.sweepFn = c.sweep(ReapResult{})
+	runReaper(r, time.Hour, 50*time.Millisecond)
+	if n := c.n.Load(); n != 0 {
+		t.Fatalf("sweeps = %d before the first interval elapsed, want 0", n)
+	}
+}
+
+func TestRunReaperLogsResult(t *testing.T) {
+	r := newReapRig(t)
+	var c sweepCounter
+	r.m.sweepFn = c.sweep(ReapResult{Stopped: 1, Capped: 2, Idle: 3, Browsers: 4, Volumes: 5, Policies: 6})
+	runReaper(r, 10*time.Millisecond, 35*time.Millisecond)
+	infos := r.logs.reaperSweeps(slog.LevelInfo)
+	if len(infos) == 0 {
+		t.Fatal("a sweep that removed something logged no Info line")
+	}
+	for _, want := range []string{"stopped=1", "capped=2", "idle=3", "browsers=4", "volumes=5", "policies=6"} {
+		if !strings.Contains(infos[0], want) {
+			t.Fatalf("Info line %q lacks %q", infos[0], want)
+		}
+	}
+
+	r = newReapRig(t)
+	r.m.sweepFn = c.sweep(ReapResult{})
+	runReaper(r, 10*time.Millisecond, 35*time.Millisecond)
+	if got := r.logs.reaperSweeps(slog.LevelInfo); len(got) != 0 {
+		t.Fatalf("an empty sweep logged at Info: %v", got)
+	}
+	if got := r.logs.reaperSweeps(slog.LevelDebug); len(got) == 0 {
+		t.Fatal("an empty sweep logged nothing at Debug")
+	}
+}
+
+func TestRunReaperSurvivesPanickingSweep(t *testing.T) {
+	r := newReapRig(t)
+	var calls atomic.Int32
+	r.m.sweepFn = func(context.Context) ReapResult {
+		if calls.Add(1) == 1 {
+			panic("boom")
+		}
+		return ReapResult{}
+	}
+	runReaper(r, 10*time.Millisecond, 60*time.Millisecond)
+	if n := calls.Load(); n < 2 {
+		t.Fatalf("sweeps = %d; the loop stopped after a panicking sweep", n)
+	}
+}
+
+func TestRunReaperLogsNothingForSweepCutShort(t *testing.T) {
+	r := newReapRig(t)
+	ctx, cancel := context.WithCancel(r.ctx)
+	r.m.cfg.ReaperInterval = 5 * time.Millisecond
+	r.m.sweepFn = func(context.Context) ReapResult {
+		cancel()
+		return ReapResult{Stopped: 1}
+	}
+	r.m.RunReaper(ctx)
+	if got := r.logs.reaperSweeps(slog.LevelInfo); len(got) != 0 {
+		t.Fatalf("a sweep cut short by shutdown logged its result: %v", got)
+	}
+}
+
+func TestReapFailuresAfterShutdownAreNotErrors(t *testing.T) {
+	r := newReapRig(t)
+	r.f.set(func(f *fakeDriver) { f.listErr = map[string]error{"List": errors.New("context canceled")} })
+	ctx, cancel := context.WithCancel(r.ctx)
+	cancel()
+	r.m.Reap(ctx)
+	r.wantNoErrors()
 }

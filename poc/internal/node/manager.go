@@ -55,12 +55,13 @@ func (e egressError) Unwrap() []error { return []error{ErrInvalidEgress, e.err} 
 // Manager owns this node's sandboxes and one link per running sandbox. It takes no session
 // locks itself: callers hold locks around every call on a session.
 type Manager struct {
-	cfg   Config
-	d     driver.Driver
-	store *egress.Store
-	proxy *egress.Proxy
-	locks Locks
-	now   func() time.Time
+	cfg     Config
+	d       driver.Driver
+	store   *egress.Store
+	proxy   *egress.Proxy
+	locks   Locks
+	now     func() time.Time
+	sweepFn func(context.Context) ReapResult
 
 	mu            sync.Mutex
 	slots         map[string]*slot
@@ -74,7 +75,9 @@ type Manager struct {
 }
 
 func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.Proxy) *Manager {
-	return &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}, activity: map[string]time.Time{}, now: time.Now}
+	m := &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}, activity: map[string]time.Time{}, now: time.Now}
+	m.sweepFn = m.Reap
+	return m
 }
 
 // touch stamps only a session that already has an entry, so deleted and unknown ids never
