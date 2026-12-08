@@ -29,21 +29,23 @@ func (m *Manager) StartExec(ctx context.Context, id string, args wire.ExecStartA
 func (m *Manager) armTimeout(id, execID string, d time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	t := time.AfterFunc(d, func() {
-		m.mu.Lock()
-		if byExec := m.timers[id]; byExec != nil {
-			delete(byExec, execID)
-			if len(byExec) == 0 {
-				delete(m.timers, id)
-			}
-		}
-		m.mu.Unlock()
-		_ = m.timeoutKill(id, execID)
-	})
+	t := time.AfterFunc(d, func() { _ = obs.Safe("exec timeout kill", func() error { return m.fireTimeout(id, execID) }) })
 	if m.timers[id] == nil {
 		m.timers[id] = map[string]*time.Timer{}
 	}
 	m.timers[id][execID] = t
+}
+
+func (m *Manager) fireTimeout(id, execID string) error {
+	m.mu.Lock()
+	if byExec := m.timers[id]; byExec != nil {
+		delete(byExec, execID)
+		if len(byExec) == 0 {
+			delete(m.timers, id)
+		}
+	}
+	m.mu.Unlock()
+	return m.timeoutKill(id, execID)
 }
 
 // timeoutKill takes no session lock: a run holding it is waiting on this very command.
