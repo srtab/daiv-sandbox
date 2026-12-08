@@ -44,7 +44,6 @@ SOCKS_FAILED = "net::ERR_SOCKS_CONNECTION_FAILED"
 
 CHROMIUM_LOG = "/home/browser/chromium.log"
 NETWORK_CRASH = "Network service crashed"
-MULTIPLE_TARGETS = "Multiple targets are not supported in headless mode."
 NETWORK_ATTEMPTS = 5
 CRASH_REPORTS = "/home/browser/.config/chromium/Crash Reports"
 EXCEPTION_STREAM = 6
@@ -313,45 +312,33 @@ def test_b2_extension(api, new_session):
     assert running_extension(container) == f"{EXTENSION_ROOT}/{OTHER_DIGEST}"
 
 
-class ImageDefectError(Exception):
-    pass
-
-
-def restart_or_image_defect(client: httpx.Client, sid: str, container: str) -> dict:
-    """`started` for a restart, except that the browser image's multi-URL launch failure raises ImageDefectError."""
-    resp = start_browser(client, sid, digest=DIGEST)
-    if resp.status_code == 503 and resp.json() == {"detail": "browser not ready in time"}:
-        log = subprocess.run(["docker", "exec", container, "cat", CHROMIUM_LOG], capture_output=True, text=True)
-        if MULTIPLE_TARGETS in log.stdout:
-            raise ImageDefectError(MULTIPLE_TARGETS)
-    assert resp.status_code == 200, resp.text
-    return resp.json()
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=ImageDefectError,
-    reason="browser image 0.6.0: launch.py passes every saved URL with --headless=new, and Chromium exits 13",
-)
-@despite_browser_crashes
-def test_b3_profile_restore_two_tabs(api, new_session):
+def check_restore_tabs(api, new_session, urls: list[str]) -> None:
     sid = new_session()
     serve(api, sid)
     started(api, sid)
     container = browser_container(sid)
-    urls = [LOCAL, f"{LOCAL}?second"]
     with cdp(sid) as c:
         for url in urls:
             target = c.new_page()
             despite_network_crashes(container, functools.partial(load, c, target, url))
 
     assert sorted(stopped(api, sid)["saved_urls"]) == urls
-    restored = restart_or_image_defect(api, sid, container)
+    restored = started(api, sid)
     assert restored["started"] is True
     assert restored["profile"] == "restored"
     assert sorted(restored["restored_urls"]) == urls
     with cdp(sid) as c:
         assert sorted(page["url"] for page in c.pages() if page["url"] != "about:blank") == urls
+
+
+@despite_browser_crashes
+def test_b3_profile_restore_two_tabs(api, new_session):
+    check_restore_tabs(api, new_session, [LOCAL, f"{LOCAL}?second"])
+
+
+@despite_browser_crashes
+def test_b3_profile_restore_three_tabs(api, new_session):
+    check_restore_tabs(api, new_session, [LOCAL, f"{LOCAL}?second", f"{LOCAL}?third"])
 
 
 @despite_browser_crashes

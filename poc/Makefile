@@ -19,11 +19,11 @@ COMPOSE = DOCKER_GID=$(shell stat -c %g $(DOCKER_SOCK)) POC_SECRETS_GID=$(shell 
 CTX = testinfra/context
 DJANGO_TARBALL = ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 K ?=
-BROWSER_IMAGE = $(or $(POC_BROWSER_IMAGE),ghcr.io/srtab/daiv-sandbox-browser:0.6.0)
+BROWSER_IMAGE = $(or $(POC_BROWSER_IMAGE),poc-browser)
 export POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS \
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL
 
-.PHONY: get build test lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
+.PHONY: get build test unit lint fuzz test-docker docker-free images up down recreate-node-a fault-up fault-rm e2e contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make -C poc get PKG=<module>@<version>" >&2; exit 2; }
@@ -35,10 +35,14 @@ build:
 test:
 	$(GO) go test -race ./...
 
+unit:
+	cd .. && uv run --all-extras pytest poc/tests/unit --no-cov -q
+
 lint:
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
 	$(GO) sh -c 'if go list -deps ./cmd/daiv-agent | grep -E "getsentry|/internal/obs"; then \
 		echo "cmd/daiv-agent must not depend on sentry or internal/obs" >&2; exit 1; fi'
+	uv run --python 3.13 --no-project -- python -m py_compile browser/launch.py browser/save_tabs.py
 
 fuzz:
 	$(GO) go test ./internal/wire -run=^$$ -fuzz='^$(FUZZ)$$' -fuzztime=$(FUZZTIME)
@@ -60,7 +64,7 @@ images: ca
 	set -e; for t in upstream bench-sandbox sidecar-baseline; do \
 		$(BUILD) -f testinfra/Dockerfile --target $$t -t poc-$$t .; done
 	$(BUILD) -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
-	docker image inspect $(BROWSER_IMAGE) >/dev/null 2>&1 || docker pull $(BROWSER_IMAGE)
+	$(BUILD) -f browser/Dockerfile -t poc-browser .
 
 up:
 	$(COMPOSE) up -d --wait
