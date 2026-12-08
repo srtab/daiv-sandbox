@@ -106,7 +106,7 @@ def main() -> int:
 
     if not args.no_build:
         baseline.build()
-        make_poc("images")
+        make_poc("bench-images")
     env = environment(args.runtime, args.quick)
     write_json(out / "environment.json", env)
     before = resources()

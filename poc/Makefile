@@ -25,7 +25,7 @@ export DOCKER_GID POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TA
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL POC_REAPER_ENABLED POC_REAPER_INTERVAL_SECONDS \
 	POC_SESSION_GRACE_SECONDS POC_MAX_STOPPED_SESSIONS POC_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint check-deploy check-docs fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
+.PHONY: get build test unit lint check-deploy check-docs fuzz test-docker docker-free images bench-images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make -C poc get PKG=<module>@<version>" >&2; exit 2; }
@@ -83,10 +83,13 @@ images: ca
 	install -D -m 0644 .secrets/upstream-ca.crt $(CTX)/upstream-ca.crt
 	set -e; for t in sandboxd router dialer; do \
 		$(BUILD) --build-arg VERSION=poc-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target $$t -t poc-$$t .; done
-	set -e; for t in upstream bench-sandbox sidecar-baseline; do \
+	set -e; for t in upstream bench-sandbox; do \
 		$(BUILD) -f testinfra/Dockerfile --target $$t -t poc-$$t .; done
 	$(BUILD) -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
 	$(BUILD) -f browser/Dockerfile -t poc-browser .
+
+bench-images: images
+	$(BUILD) -f testinfra/Dockerfile --target sidecar-baseline -t poc-sidecar-baseline .
 
 check-images:
 	set -e; out=$$(docker run --rm --entrypoint id poc-sandboxd); echo "$$out"; \
