@@ -112,7 +112,7 @@ def test_r8_tunnel_keeps_session(api, node_a, new_session, sandbox_container):
         while time.monotonic() < deadline:
             assert not removed(ctr), "the reaper removed a session with an open CDP tunnel"
             time.sleep(1)
-    assert api.get(f"/session/{sid}/").status_code == 200
+        assert api.get(f"/session/{sid}/").status_code == 200
 
 
 @despite_browser_crashes

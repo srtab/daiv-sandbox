@@ -123,7 +123,7 @@ func startReaper(ctx context.Context, cfg node.Config, m *node.Manager) {
 		slog.Info("reaper disabled", "POC_REAPER_ENABLED", false)
 		return
 	}
-	slog.Info("reaper enabled", "interval", cfg.ReaperInterval, "session_grace", cfg.SessionGrace,
+	slog.Info("reaper enabled", "enabled", true, "interval", cfg.ReaperInterval, "session_grace", cfg.SessionGrace,
 		"max_stopped", cfg.MaxStopped, "running_max_idle", cfg.RunningMaxIdle)
 	obs.Go("reaper", func() { m.RunReaper(ctx) })
 }
