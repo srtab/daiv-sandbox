@@ -59,6 +59,8 @@ func newHandler(m *Manager, cfg Config) *handler {
 		"GET /-/version/{$}":               h.version,
 		"GET /-/capabilities/{$}":          h.capabilities,
 		"GET /-/node/{$}":                  h.nodeStatus,
+		"POST /-/node/drain":               h.auth(h.setDrain(true)),
+		"DELETE /-/node/drain":             h.auth(h.setDrain(false)),
 	}
 	for op, fn := range h.fsRoutes() {
 		routes["POST /session/{id}/fs/"+op] = h.auth(fn)
@@ -435,9 +437,20 @@ func (h *handler) nodeStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, api.NodeStatus{
-		Node: h.cfg.Node, Sessions: n, Goroutines: runtime.NumGoroutine(), RSSBytes: rssBytes(),
+		Node: h.cfg.Node, Sessions: n, Goroutines: runtime.NumGoroutine(), RSSBytes: rssBytes(), Draining: h.m.Draining(),
 		Clocksource: h.cfg.Clocksource, ClockWarning: h.cfg.ClockWarning,
 	})
+}
+
+func (h *handler) setDrain(on bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if err := h.m.SetDraining(on); err != nil {
+			slog.Error("persisting the drain flag failed", "draining", on, "error", err)
+			writeDetail(w, http.StatusInternalServerError, "Could not persist the drain flag")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func rssBytes() int64 {

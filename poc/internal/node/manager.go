@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,6 +55,8 @@ func (e egressError) Unwrap() []error { return []error{ErrInvalidEgress, e.err} 
 
 // Manager owns this node's sandboxes and one link per running sandbox. It takes no session
 // locks itself: callers hold locks around every call on a session.
+const drainFile = "draining"
+
 type Manager struct {
 	cfg     Config
 	d       driver.Driver
@@ -72,12 +75,49 @@ type Manager struct {
 	activity      map[string]time.Time
 
 	browserAvailable atomic.Bool
+
+	drainMu   sync.Mutex
+	draining  atomic.Bool
+	drainWake chan struct{}
 }
 
 func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.Proxy) *Manager {
 	m := &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}, activity: map[string]time.Time{}, now: time.Now}
 	m.sweepFn = m.Reap
+	m.drainWake = make(chan struct{}, 1)
+	if cfg.StateDir != "" {
+		if _, err := os.Stat(filepath.Join(cfg.StateDir, drainFile)); err == nil {
+			m.draining.Store(true)
+		}
+	}
 	return m
+}
+
+func (m *Manager) Draining() bool { return m.draining.Load() }
+
+// SetDraining persists the flag in StateDir (when set), then wakes a running Announcer.
+func (m *Manager) SetDraining(on bool) error {
+	m.drainMu.Lock()
+	defer m.drainMu.Unlock()
+	if m.cfg.StateDir != "" {
+		path := filepath.Join(m.cfg.StateDir, drainFile)
+		if on {
+			if err := os.MkdirAll(m.cfg.StateDir, 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, nil, 0o644); err != nil {
+				return err
+			}
+		} else if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	m.draining.Store(on)
+	select {
+	case m.drainWake <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // touch stamps only a session that already has an entry, so deleted and unknown ids never

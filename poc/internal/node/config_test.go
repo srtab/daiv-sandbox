@@ -22,6 +22,7 @@ var configEnv = []string{
 	"POC_DOCKER_CONFIG", "DOCKER_CONFIG",
 	"POC_REAPER_ENABLED", "POC_REAPER_INTERVAL_SECONDS", "POC_SESSION_GRACE_SECONDS", "POC_MAX_STOPPED_SESSIONS",
 	"POC_RUNNING_SESSION_MAX_IDLE_SECONDS",
+	"POC_ROUTERS", "POC_ADVERTISE_URL", "POC_ANNOUNCE_INTERVAL_SECONDS",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -50,6 +51,7 @@ func TestLoadConfig(t *testing.T) {
 		DockerTimeout: 60 * time.Second, ImagePullTimeout: 900 * time.Second, StopTimeout: 2 * time.Second,
 		DockerConfig: "/h/.docker/config.json", ReaperEnabled: true, ReaperInterval: 600 * time.Second,
 		SessionGrace: 21600 * time.Second, MaxStopped: 30, RunningMaxIdle: 14400 * time.Second,
+		AnnounceInterval: 5 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)
@@ -81,7 +83,7 @@ func TestLoadConfig(t *testing.T) {
 		LogLevel: slog.LevelDebug, SentryDSN: "https://k@o.example/1", Environment: EnvLocal,
 		SentryTracesSampleRate: 0.25, SentrySendDefaultPII: true,
 		DockerTimeout: 30 * time.Second, ImagePullTimeout: 120 * time.Second, StopTimeout: 5 * time.Second, DockerConfig: "/cfg.json",
-		ReaperInterval: 60 * time.Second,
+		ReaperInterval: 60 * time.Second, AnnounceInterval: 5 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("overrides:\n got %+v\nwant %+v", cfg, want)
@@ -283,6 +285,57 @@ func TestConfigReaperRejectsBadValues(t *testing.T) {
 		setEnv(t, validEnv(map[string]string{name: value}))
 		if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s=%q: err = %v, want one naming it", name, value, err)
+		}
+	}
+}
+
+func TestConfigAnnounceDefaults(t *testing.T) {
+	setEnv(t, map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"})
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Routers) != 0 || cfg.AdvertiseURL != "" || cfg.AnnounceInterval != 5*time.Second {
+		t.Fatalf("defaults: routers %v advertise %q interval %v", cfg.Routers, cfg.AdvertiseURL, cfg.AnnounceInterval)
+	}
+}
+
+func TestDefaultAdvertiseURL(t *testing.T) {
+	setEnv(t, map[string]string{
+		"POC_NODE": "node-a", "POC_API_KEY": "k", "POC_ROUTERS": "127.0.0.1:9000", "POC_LISTEN": ":8000",
+	})
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AdvertiseURL != "http://127.0.0.1:8000" {
+		t.Fatalf("advertise url %q", cfg.AdvertiseURL)
+	}
+
+	setEnv(t, map[string]string{
+		"POC_NODE": "node-a", "POC_API_KEY": "k", "POC_ROUTERS": "a:1, b:2", "POC_ADVERTISE_URL": "http://n1:8000",
+		"POC_ANNOUNCE_INTERVAL_SECONDS": "2",
+	})
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AdvertiseURL != "http://n1:8000" || !reflect.DeepEqual(cfg.Routers, []string{"a:1", "b:2"}) || cfg.AnnounceInterval != 2*time.Second {
+		t.Fatalf("overrides: %+v", cfg)
+	}
+
+	for _, bad := range []map[string]string{
+		{"POC_ROUTERS": "nohostport"},
+		{"POC_ROUTERS": "r:1", "POC_ADVERTISE_URL": "n1:8000"},
+		{"POC_ANNOUNCE_INTERVAL_SECONDS": "0"},
+	} {
+		env := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
+		for k, v := range bad {
+			env[k] = v
+		}
+		setEnv(t, env)
+		if _, err := LoadConfig(); err == nil {
+			t.Errorf("accepted %v", bad)
 		}
 	}
 }

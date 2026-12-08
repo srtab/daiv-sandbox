@@ -3,6 +3,8 @@ package node
 import (
 	"log/slog"
 	"math"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +45,10 @@ type Config struct {
 	// Set by sandboxd after EnsureAgent, never read from the environment.
 	AgentVolume string
 	AgentBinary []byte
+
+	Routers          []string
+	AdvertiseURL     string
+	AnnounceInterval time.Duration
 
 	Clocksource, ClockWarning string
 
@@ -90,6 +96,10 @@ func LoadConfig() (Config, error) {
 		MaxStopped:     int(r.Int("POC_MAX_STOPPED_SESSIONS", 30, 0, math.MaxInt32)),
 		RunningMaxIdle: r.Seconds("POC_RUNNING_SESSION_MAX_IDLE_SECONDS", 14400),
 
+		Routers:          splitList(r.Str("POC_ROUTERS", "")),
+		AdvertiseURL:     r.Str("POC_ADVERTISE_URL", ""),
+		AnnounceInterval: r.PositiveSeconds("POC_ANNOUNCE_INTERVAL_SECONDS", 5),
+
 		SentryDSN:              r.Secret("POC_SENTRY_DSN"),
 		Environment:            r.Str("POC_ENVIRONMENT", EnvProduction),
 		SentryTracesSampleRate: r.Rate("POC_SENTRY_TRACES_SAMPLE_RATE"),
@@ -111,7 +121,60 @@ func LoadConfig() (Config, error) {
 	if (c.CACertFile == "") != (c.CAKeyFile == "") {
 		r.Fail("POC_CA_CERT_FILE and POC_CA_KEY_FILE must be set together")
 	}
+	validateAnnounce(&r, &c)
 	return c, r.Err()
+}
+
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func validateAnnounce(r *envcfg.Reader, c *Config) {
+	for _, router := range c.Routers {
+		if _, _, err := net.SplitHostPort(router); err != nil {
+			r.Fail("POC_ROUTERS entries must be host:port, got %q", router)
+			return
+		}
+	}
+	if c.AdvertiseURL != "" {
+		if u, err := url.Parse(c.AdvertiseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			r.Fail("POC_ADVERTISE_URL must be an http or https URL, got %q", c.AdvertiseURL)
+		}
+		return
+	}
+	if len(c.Routers) == 0 {
+		return
+	}
+	u, err := defaultAdvertiseURL(c.Routers[0], c.Listen)
+	if err != nil {
+		r.Fail("POC_ADVERTISE_URL is not set and cannot be derived: %v", err)
+		return
+	}
+	c.AdvertiseURL = u
+}
+
+// defaultAdvertiseURL uses the local address of a UDP "connection" to the router, which sends no packet.
+func defaultAdvertiseURL(router, listen string) (string, error) {
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", err
+	}
+	conn, err := net.Dial("udp", router)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	host, _, err := net.SplitHostPort(conn.LocalAddr().String())
+	if err != nil {
+		return "", err
+	}
+	return "http://" + net.JoinHostPort(host, port), nil
 }
 
 func defaultDockerConfig() string {

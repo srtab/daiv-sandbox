@@ -1,0 +1,355 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/obs"
+)
+
+type routerStub struct {
+	mu     sync.Mutex
+	posts  []api.NodeAnnouncement
+	keys   []string
+	status int
+}
+
+func (s *routerStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var a api.NodeAnnouncement
+	_ = json.NewDecoder(r.Body).Decode(&a)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.posts = append(s.posts, a)
+	s.keys = append(s.keys, r.Header.Get("X-API-Key"))
+	if r.URL.Path != api.AnnouncePath || r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if s.status != 0 {
+		w.WriteHeader(s.status)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *routerStub) got() []api.NodeAnnouncement {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]api.NodeAnnouncement(nil), s.posts...)
+}
+
+func (s *routerStub) setStatus(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status = code
+}
+
+func serveStub(t *testing.T, l net.Listener) (*routerStub, string) {
+	t.Helper()
+	s := &routerStub{}
+	srv := &httptest.Server{Listener: l, Config: &http.Server{Handler: s}}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return s, l.Addr().String()
+}
+
+func stubOn(t *testing.T) (*routerStub, string, string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, addr := serveStub(t, l)
+	host, port, _ := net.SplitHostPort(addr)
+	return s, host, port
+}
+
+func staticLookup(m map[string][]string) func(context.Context, string) ([]string, error) {
+	return func(_ context.Context, host string) ([]string, error) { return m[host], nil }
+}
+
+func announceCfg(t *testing.T, routers ...string) Config {
+	cfg := testConfig()
+	cfg.APIKey = "node-secret"
+	cfg.Routers = routers
+	cfg.AdvertiseURL = "http://10.0.0.5:8000"
+	cfg.AnnounceInterval = time.Hour
+	cfg.StateDir = t.TempDir()
+	return cfg
+}
+
+func TestAnnounceReachesEveryResolvedAddress(t *testing.T) {
+	l1, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1, addr1 := serveStub(t, l1)
+	_, port, _ := net.SplitHostPort(addr1)
+	l2, err := net.Listen("tcp", "127.0.0.2:"+port)
+	if err != nil {
+		t.Skipf("cannot bind 127.0.0.2: %v", err)
+	}
+	s2, _ := serveStub(t, l2)
+
+	cfg := announceCfg(t, "routers:"+port)
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"routers": {"127.0.0.1", "127.0.0.2"}}), http.DefaultClient)
+	a.AnnounceOnce(testCtx(t))
+
+	for i, s := range []*routerStub{s1, s2} {
+		posts := s.got()
+		if len(posts) != 1 {
+			t.Fatalf("router %d got %d announcements, want 1", i+1, len(posts))
+		}
+		if posts[0].Name != "node-a" || posts[0].URL != "http://10.0.0.5:8000" {
+			t.Fatalf("router %d body %+v", i+1, posts[0])
+		}
+		if s.keys[0] != "node-secret" {
+			t.Fatalf("router %d key %q", i+1, s.keys[0])
+		}
+	}
+}
+
+func TestAnnounceBodyReportsState(t *testing.T) {
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "r:"+port)
+	cfg.ClockWarning = "tsc is slow"
+	m, _ := newTestManager(t, cfg)
+	create(t, m, api.StartSessionRequest{})
+	want, err := m.Count(testCtx(t))
+	if err != nil || want == 0 {
+		t.Fatalf("Count = %d, %v", want, err)
+	}
+	NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient).AnnounceOnce(testCtx(t))
+
+	posts := s.got()
+	if len(posts) != 1 {
+		t.Fatalf("posts = %d", len(posts))
+	}
+	got := posts[0]
+	if got.Sessions != want || got.Version != obs.Version || got.Draining || got.ClockWarning != "tsc is slow" {
+		t.Fatalf("body %+v, want sessions %d version %q", got, want, obs.Version)
+	}
+}
+
+func TestAnnounceFailureLoggedOncePerAddress(t *testing.T) {
+	logs := &logRecorder{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logs))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	portStr := strconv.Itoa(port)
+
+	cfg := announceCfg(t, "r:"+portStr)
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {"127.0.0.1"}}), http.DefaultClient)
+	for range 3 {
+		a.AnnounceOnce(testCtx(t))
+	}
+	if n := logs.count(slog.LevelWarn); n != 1 {
+		t.Fatalf("warns = %d, want 1", n)
+	}
+
+	l2, err := net.Listen("tcp", "127.0.0.1:"+portStr)
+	if err != nil {
+		t.Skipf("port taken: %v", err)
+	}
+	serveStub(t, l2)
+	a.AnnounceOnce(testCtx(t))
+	a.AnnounceOnce(testCtx(t))
+	if n := logs.count(slog.LevelInfo); n != 1 {
+		t.Fatalf("infos = %d, want 1", n)
+	}
+	if !logs.has("router reachable again") {
+		t.Fatal("missing 'router reachable again'")
+	}
+	for _, line := range logs.lines() {
+		if strings.Contains(line, "node-secret") {
+			t.Fatalf("key leaked in log: %s", line)
+		}
+	}
+}
+
+func TestAnnounceRunsEveryInterval(t *testing.T) {
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "r:"+port)
+	cfg.AnnounceInterval = 20 * time.Millisecond
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	time.Sleep(70 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not stop on cancel")
+	}
+	n := len(s.got())
+	if n < 3 || n > 5 {
+		t.Fatalf("announcements = %d, want 3-5", n)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(s.got()) != n {
+		t.Fatal("announcing continued after cancel")
+	}
+}
+
+func TestDrainTriggersImmediateAnnounce(t *testing.T) {
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "r:"+port)
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go a.Run(ctx)
+	waitFor(t, time.Second, func() bool { return len(s.got()) == 1 })
+
+	if err := m.SetDraining(true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, time.Second, func() bool {
+		p := s.got()
+		return len(p) >= 2 && p[len(p)-1].Draining
+	})
+}
+
+func TestFinalDrainAnnouncesDraining(t *testing.T) {
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "r:"+port)
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
+	a.FinalDrain(testCtx(t))
+
+	posts := s.got()
+	if len(posts) != 1 || !posts[0].Draining {
+		t.Fatalf("posts = %+v", posts)
+	}
+	if m.Draining() {
+		t.Fatal("FinalDrain must not persist the drain flag")
+	}
+}
+
+func TestDrainEndpoints(t *testing.T) {
+	cfg := testConfig()
+	cfg.StateDir = t.TempDir()
+	a := newAPI(t, cfg)
+
+	status := func() api.NodeStatus {
+		return decode[api.NodeStatus](t, a.expect(http.StatusOK, "GET", "/-/node/", nil))
+	}
+	if status().Draining {
+		t.Fatal("draining at start")
+	}
+	a.expect(http.StatusNoContent, "POST", "/-/node/drain", nil)
+	if !a.m.Draining() || !status().Draining {
+		t.Fatal("not draining after POST")
+	}
+	a.expect(http.StatusNoContent, "DELETE", "/-/node/drain", nil)
+	if a.m.Draining() || status().Draining {
+		t.Fatal("still draining after DELETE")
+	}
+	for _, method := range []string{"POST", "DELETE"} {
+		a.expect(http.StatusForbidden, method, "/-/node/drain", nil, withKey(""))
+		a.expect(http.StatusForbidden, method, "/-/node/drain", nil, withKey("nope"))
+	}
+}
+
+func TestDrainSurvivesRestart(t *testing.T) {
+	cfg := testConfig()
+	cfg.StateDir = filepath.Join(t.TempDir(), "not", "yet")
+	m, f := newTestManager(t, cfg)
+	if err := m.SetDraining(true); err != nil {
+		t.Fatal(err)
+	}
+	if !NewManager(cfg, f, openStore(t), nil).Draining() {
+		t.Fatal("drain lost across restart")
+	}
+	if err := m.SetDraining(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, "draining")); !os.IsNotExist(err) {
+		t.Fatalf("flag file remains: %v", err)
+	}
+	if NewManager(cfg, f, openStore(t), nil).Draining() {
+		t.Fatal("cleared drain came back")
+	}
+}
+
+func TestDrainingNodeServesExistingSessions(t *testing.T) {
+	cfg := testConfig()
+	cfg.StateDir = t.TempDir()
+	a := newAPI(t, cfg)
+	id := a.createSession(api.StartSessionRequest{})
+	a.expect(http.StatusNoContent, "DELETE", "/session/"+id+"/", nil)
+	if err := a.m.SetDraining(true); err != nil {
+		t.Fatal(err)
+	}
+	a.expect(http.StatusNoContent, "GET", "/session/"+id+"/", nil)
+	if n, _ := a.m.Count(testCtx(t)); n != 1 {
+		t.Fatalf("running sessions = %d, want 1 (warmed)", n)
+	}
+}
+
+func TestAnnounceURLIsParsable(t *testing.T) {
+	if _, err := url.Parse(announceURL("10.0.0.1:8000")); err != nil {
+		t.Fatal(err)
+	}
+	if got := announceURL(net.JoinHostPort("::1", "8000")); got != "http://[::1]:8000"+api.AnnouncePath {
+		t.Fatalf("ipv6 url %q", got)
+	}
+}
+
+func waitFor(t *testing.T, d time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met in time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (l *logRecorder) has(msg string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.records {
+		if r.msg == msg {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *logRecorder) lines() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, r := range l.records {
+		out = append(out, r.line)
+	}
+	return out
+}
