@@ -308,7 +308,7 @@ func (d *Driver) PullImage(ctx context.Context, ref string) error {
 	defer cancel()
 	encoded, helperOnly, err := d.auth.registryAuth(ref)
 	if err != nil {
-		return err
+		return unavailable(err)
 	}
 	if helperOnly {
 		d.warnHelperOnly(ref)

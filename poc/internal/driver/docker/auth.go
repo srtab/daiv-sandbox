@@ -22,7 +22,7 @@ type authEntry struct {
 }
 
 type dockerConfig struct {
-	auths      map[string]authEntry
+	auths      map[string]registry.AuthConfig
 	hasHelpers bool
 }
 
@@ -47,7 +47,17 @@ func loadDockerConfig(path string) (dockerConfig, error) {
 	if err := json.Unmarshal(raw, &f); err != nil {
 		return dockerConfig{}, fmt.Errorf("docker config %s: %s", path, describeJSONError(err))
 	}
-	return dockerConfig{auths: f.Auths, hasHelpers: f.CredsStore != "" || len(f.CredHelpers) > 0}, nil
+	auths := make(map[string]registry.AuthConfig, len(f.Auths))
+	for key, e := range f.Auths {
+		a, err := e.config()
+		if err != nil {
+			return dockerConfig{}, fmt.Errorf("docker config %s: auths entry %q: %w", path, key, err)
+		}
+		if a != (registry.AuthConfig{}) {
+			auths[key] = a
+		}
+	}
+	return dockerConfig{auths: auths, hasHelpers: f.CredsStore != "" || len(f.CredHelpers) > 0}, nil
 }
 
 func describeJSONError(err error) string {
@@ -76,7 +86,7 @@ func normalizeKey(k string) string {
 	return host
 }
 
-func (c dockerConfig) lookup(host string) (authEntry, bool) {
+func (c dockerConfig) lookup(host string) (registry.AuthConfig, bool) {
 	if slices.Contains(hubKeys[1:], host) {
 		for _, key := range hubKeys {
 			if e, ok := c.auths[key]; ok {
@@ -89,7 +99,7 @@ func (c dockerConfig) lookup(host string) (authEntry, bool) {
 			return e, true
 		}
 	}
-	return authEntry{}, false
+	return registry.AuthConfig{}, false
 }
 
 func (e authEntry) config() (registry.AuthConfig, error) {
@@ -119,11 +129,7 @@ func (c dockerConfig) registryAuth(ref string) (encoded string, helperOnly bool,
 	if !ok {
 		return "", c.hasHelpers, nil
 	}
-	a, err := e.config()
-	if err != nil {
-		return "", false, fmt.Errorf("registry %s: %w", host, err)
-	}
-	encoded, err = registry.EncodeAuthConfig(a)
+	encoded, err = registry.EncodeAuthConfig(e)
 	if err != nil {
 		return "", false, fmt.Errorf("registry %s: encode credentials", host)
 	}

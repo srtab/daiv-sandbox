@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/client"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/driver"
 )
 
 func writeConfig(t *testing.T, body string) string {
@@ -105,6 +108,81 @@ func TestRegistryAuthLookup(t *testing.T) {
 				t.Fatal("decoded credentials differ from the config entry")
 			}
 		})
+	}
+}
+
+func TestRegistryAuthEmptyEntryWithHelper(t *testing.T) {
+	c, err := loadDockerConfig(writeConfig(t, `{"auths":{"ghcr.io":{}},"credsStore":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, helper, err := c.registryAuth("ghcr.io/acme/app:1")
+	if enc != "" || !helper || err != nil {
+		t.Fatalf("registryAuth = %q, %v, %v; want anonymous, helperOnly", enc, helper, err)
+	}
+	c, err = loadDockerConfig(writeConfig(t, `{"auths":{"ghcr.io":{}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if enc, helper, err := c.registryAuth("ghcr.io/acme/app:1"); enc != "" || helper || err != nil {
+		t.Fatalf("registryAuth = %q, %v, %v; want plain anonymous", enc, helper, err)
+	}
+}
+
+func TestLoadDockerConfigRejectsBadAuthEntry(t *testing.T) {
+	notBase64 := "!!not-base64-secret!!"
+	noColon := base64.StdEncoding.EncodeToString([]byte("nocolonsecret"))
+	for name, val := range map[string]string{"base64": notBase64, "user:pass": noColon} {
+		t.Run(name, func(t *testing.T) {
+			p := writeConfig(t, `{"auths":{"ghcr.io":{"auth":"`+val+`"}}}`)
+			_, err := loadDockerConfig(p)
+			if err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "ghcr.io") {
+				t.Fatalf("err = %v, want an error naming the path and ghcr.io", err)
+			}
+			if strings.Contains(err.Error(), val) || strings.Contains(err.Error(), "secret") {
+				t.Fatal("error leaks the auth value")
+			}
+			if _, err := New(Options{DockerConfig: p}); err == nil {
+				t.Fatal("New accepted a bad auth entry")
+			}
+		})
+	}
+}
+
+func TestPullMalformedReferenceIsUnavailable(t *testing.T) {
+	c, _ := recordingDaemon(t)
+	d := &Driver{c: c, apiTimeout: time.Second, callTimeout: time.Second, pullTimeout: time.Second}
+	err := d.PullImage(context.Background(), "UPPER//bad ref")
+	if !errors.Is(err, driver.ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestPullHelperOnlySendsNoAuthAndCredentialsSkipWarning(t *testing.T) {
+	c, pulls := recordingDaemon(t)
+	cfg, err := loadDockerConfig(writeConfig(t, `{"auths":{"ghcr.io":{"username":"u","password":"p"},"quay.io":{}},"credsStore":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	d := &Driver{c: c, apiTimeout: time.Second, callTimeout: time.Second, pullTimeout: time.Second, auth: cfg}
+	for _, ref := range []string{"ghcr.io/acme/app:1", "quay.io/x/y"} {
+		if err := d.PullImage(context.Background(), ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := pulls()
+	if a := decodeAuth(t, got[0].auth); a.Username != "u" || a.Password != "p" {
+		t.Fatal("ghcr.io pull did not carry the credentials")
+	}
+	if got[1].auth != "" {
+		t.Fatal("helper-only pull sent X-Registry-Auth")
+	}
+	if strings.Contains(buf.String(), "ghcr.io") || strings.Count(buf.String(), "level=WARN") != 1 || !strings.Contains(buf.String(), "quay.io") {
+		t.Fatalf("warnings wrong:\n%s", buf.String())
 	}
 }
 
