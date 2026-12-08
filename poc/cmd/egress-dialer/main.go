@@ -20,21 +20,49 @@ const (
 	healthTimeout = 3 * time.Second
 )
 
-func main() {
-	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
-		os.Exit(obs.HealthcheckUnix(defaultSocket, healthTimeout))
+type options struct {
+	socket      string
+	dialTimeout time.Duration
+	healthcheck bool
+}
+
+// parseArgs takes the flags before or after the healthcheck subcommand, so a check never starts a server.
+func parseArgs(args []string) (options, error) {
+	var o options
+	fs := flag.NewFlagSet("egress-dialer", flag.ContinueOnError)
+	fs.StringVar(&o.socket, "socket", defaultSocket, "unix socket path")
+	fs.DurationVar(&o.dialTimeout, "dial-timeout", 10*time.Second, "upstream connect timeout")
+	if err := fs.Parse(args); err != nil {
+		return o, err
 	}
-	if err := run(); err != nil {
+	if fs.Arg(0) == "healthcheck" {
+		o.healthcheck = true
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			return o, err
+		}
+	}
+	if fs.NArg() > 0 {
+		return o, fmt.Errorf("unexpected arguments %q; usage: egress-dialer [-socket path] [-dial-timeout d] [healthcheck]", fs.Args())
+	}
+	return o, nil
+}
+
+func main() {
+	o, err := parseArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if o.healthcheck {
+		os.Exit(obs.HealthcheckUnix(o.socket, healthTimeout))
+	}
+	if err := run(o.socket, o.dialTimeout); err != nil {
 		slog.Error("egress-dialer stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	socket := flag.String("socket", defaultSocket, "unix socket path")
-	timeout := flag.Duration("dial-timeout", 10*time.Second, "upstream connect timeout")
-	flag.Parse()
-
+func run(socket string, timeout time.Duration) error {
 	level, err := obs.ParseLevel(os.Getenv("POC_LOG_LEVEL"))
 	if err != nil {
 		return fmt.Errorf("POC_LOG_LEVEL: %w", err)
@@ -43,17 +71,17 @@ func run() error {
 		return err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(*socket), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(socket), 0o755); err != nil {
 		return err
 	}
-	if err := os.Remove(*socket); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(socket); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	ln, err := net.Listen("unix", *socket)
+	ln, err := net.Listen("unix", socket)
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(*socket, 0o660); err != nil {
+	if err := os.Chmod(socket, 0o660); err != nil {
 		return err
 	}
 
@@ -63,5 +91,5 @@ func run() error {
 		<-sig
 		ln.Close()
 	})
-	return dialer.Serve(ln, *timeout)
+	return dialer.Serve(ln, timeout)
 }
