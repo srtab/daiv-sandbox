@@ -29,6 +29,7 @@ services:
         target: daiv_sandbox_sentry_dsn
     volumes:
       - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/poc/cabundle.pem:ro
+    stop_grace_period: 35s
     deploy:
       <<: *deploy_defaults
       replicas: 2
