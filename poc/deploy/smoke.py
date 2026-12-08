@@ -3,8 +3,11 @@
 python - < smoke.py        (SMOKE_URL, SMOKE_API_KEY, SMOKE_BASE_IMAGE, SMOKE_EGRESS_HOST, SMOKE_TIMEOUT_SECONDS)
 """
 
+from __future__ import annotations
+
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -29,6 +32,11 @@ SECRET_PATH = "/run/secrets/daiv_sandbox_api_key"  # noqa: S105
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 LEGACY_ID = "0" * 64
 SMOKE_TEXT = "daiv-smoke"
+# The router's own warm-up wait: one announce interval (5 s) plus 1 s.
+NODES_WAIT_SECONDS = 6.0
+NODES_POLL_SECONDS = 0.2
+CDP_PROBE = b"GET /json/version HTTP/1.1\r\nHost: localhost\r\n\r\n"
+MAX_FRAME_BYTES = 1 << 20
 DEFAULTS = {
     "SMOKE_URL": "http://sandbox:8000",
     "SMOKE_BASE_IMAGE": "python:3.14-slim-trixie",
@@ -42,12 +50,21 @@ class CheckFailedError(Exception):
 
 
 class Smoke:
-    def __init__(self, base_url: str, key: str, image: str, egress_host: str, timeout: float) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        key: str,
+        image: str,
+        egress_host: str,
+        timeout: float,
+        nodes_wait: float = NODES_WAIT_SECONDS,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.key = key
         self.image = image
         self.egress_host = egress_host
         self.timeout = timeout
+        self.nodes_wait = nodes_wait
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.session_id = ""
 
@@ -98,15 +115,29 @@ class Smoke:
         return ""
 
     def nodes(self) -> str:
-        status, body = self.json_request("GET", "/-/nodes/")
+        deadline = time.monotonic() + self.nodes_wait
+        while True:
+            status, body = self.json_request("GET", "/-/nodes/")
+            try:
+                return self.live_nodes(status, body)
+            except CheckFailedError:
+                if status in {401, 403} or time.monotonic() >= deadline:
+                    raise
+            time.sleep(NODES_POLL_SECONDS)
+
+    def live_nodes(self, status: int, body: bytes) -> str:
         if status != 200:
             raise CheckFailedError(str(status))
         listing = self.parse(body)
-        if not isinstance(listing, list):
+        if not isinstance(listing, list) or not all(isinstance(n, dict) for n in listing):
             raise CheckFailedError("unexpected listing")
-        if not any(isinstance(n, dict) and n.get("state") == "live" for n in listing):
+        if not any(n.get("state") == "live" for n in listing):
             raise CheckFailedError("no live node")
-        return " ".join(f"{n.get('name')}={n.get('state')}({n.get('version')})" for n in listing)
+        return " ".join(
+            f"{n.get('name')}={n.get('state')}({n.get('version')})"
+            + (f" clock_warning={json.dumps(n['clock_warning'])}" if n.get("clock_warning") else "")
+            for n in listing
+        )
 
     def legacy_id(self) -> str:
         self.expect(self.json_request("GET", f"/session/{LEGACY_ID}/")[0], 404)
@@ -168,18 +199,26 @@ class Smoke:
         program = (
             "import urllib.request, urllib.error\n"
             "try:\n"
-            f"    print(urllib.request.urlopen({'https://' + self.egress_host + '/'!r}, timeout=20).status)\n"
+            f"    r = urllib.request.urlopen({'https://' + self.egress_host + '/'!r}, timeout=20)\n"
+            "    code = r.status\n"
             "except urllib.error.HTTPError as e:\n"
-            "    print(e.code)\n"
+            "    r, code = e, e.code\n"
+            "print('status', code)\n"
+            "print('first', r.readline(200).decode(errors='replace').strip())\n"
         )
         code, output = self.run_command(f"python3 -c {shlex.quote(program)}")
         if code != 0:
             raise CheckFailedError(f"exit {code}")
-        lines = output.strip().splitlines()
+        printed: dict[str, str] = {}
+        for line in output.splitlines():
+            key, _, value = line.partition(" ")
+            printed.setdefault(key, value)
         try:
-            status = int(lines[-1])
-        except (IndexError, ValueError) as exc:
+            status = int(printed["status"])
+        except (KeyError, ValueError) as exc:
             raise CheckFailedError("no status printed") from exc
+        if printed.get("first", "").startswith("egress:"):
+            raise CheckFailedError(f"egress proxy answered {status}")
         if status >= 500:
             raise CheckFailedError(f"upstream status {status}")
         return ""
@@ -227,12 +266,18 @@ class Smoke:
                     if not chunk:
                         break
                     response += chunk
-                status_line = response.split(b"\r\n", 1)[0].split()
+                head_bytes, _, rest = response.partition(b"\r\n\r\n")
+                status_line = head_bytes.split(b"\r\n", 1)[0].split()
                 status = int(status_line[1]) if len(status_line) > 1 and status_line[1].isdigit() else 0
                 self.expect(status, 101)
-                mask = os.urandom(4)
-                payload = (1000).to_bytes(2, "big")
-                sock.sendall(b"\x88\x82" + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+                frames = Frames(sock, rest)
+                frames.send(0x2, CDP_PROBE)
+                devtools_status = frames.http_status()
+                if devtools_status != 200:
+                    raise CheckFailedError(f"devtools answered {devtools_status}")
+                frames.send(0x8, (1000).to_bytes(2, "big"))
+        except TimeoutError as exc:
+            raise CheckFailedError("timeout") from exc
         except OSError as exc:
             raise CheckFailedError(f"websocket: {type(exc).__name__}") from exc
         return ""
@@ -246,6 +291,69 @@ class Smoke:
         return ""
 
 
+class Frames:
+    """Client side of a WebSocket after the handshake: masked frames out, server frames in."""
+
+    def __init__(self, sock: socket.socket, pending: bytes) -> None:
+        self.sock = sock
+        self.buf = bytearray(pending)
+
+    def send(self, opcode: int, payload: bytes) -> None:
+        mask = os.urandom(4)
+        if len(payload) < 126:
+            head = bytes([0x80 | opcode, 0x80 | len(payload)])
+        else:
+            head = bytes([0x80 | opcode, 0x80 | 126]) + len(payload).to_bytes(2, "big")
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+    def take(self, n: int) -> bytes:
+        while len(self.buf) < n:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise CheckFailedError("websocket: connection closed")
+            self.buf += chunk
+        out = bytes(self.buf[:n])
+        del self.buf[:n]
+        return out
+
+    def receive(self) -> tuple[int, bytes]:
+        first, second = self.take(2)
+        length = second & 0x7F
+        if length == 126:
+            length = int.from_bytes(self.take(2), "big")
+        elif length == 127:
+            length = int.from_bytes(self.take(8), "big")
+        if length > MAX_FRAME_BYTES:
+            raise CheckFailedError("websocket: frame too large")
+        mask = self.take(4) if second & 0x80 else b""
+        payload = self.take(length)
+        if mask:
+            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        return first & 0x0F, payload
+
+    def http_status(self) -> int:
+        data = b""
+        binary = False
+        while b"\r\n" not in data:
+            if len(data) > MAX_FRAME_BYTES:
+                raise CheckFailedError("devtools reply has no status line")
+            opcode, payload = self.receive()
+            if opcode == 0x8:
+                code = int.from_bytes(payload[:2], "big") if len(payload) >= 2 else 1005
+                raise CheckFailedError(f"closed {code}")
+            if opcode == 0x9:
+                self.send(0xA, payload)
+            elif opcode in {0x1, 0x2}:
+                binary = opcode == 0x2
+                data += payload if binary else b""
+            elif opcode == 0x0 and binary:
+                data += payload
+        parts = data.split(b"\r\n", 1)[0].split()
+        if len(parts) < 2 or parts[0] != b"HTTP/1.1" or not parts[1].isdigit():
+            raise CheckFailedError("devtools reply is not HTTP/1.1")
+        return int(parts[1])
+
+
 def load_key(env: Mapping[str, str], secret_path: str) -> str:
     key = env.get("SMOKE_API_KEY", "")
     if key:
@@ -257,7 +365,9 @@ def load_key(env: Mapping[str, str], secret_path: str) -> str:
         return ""
 
 
-def main(env: Mapping[str, str], out: TextIO, secret_path: str = SECRET_PATH) -> int:
+def main(
+    env: Mapping[str, str], out: TextIO, secret_path: str = SECRET_PATH, nodes_wait: float = NODES_WAIT_SECONDS
+) -> int:
     def setting(name: str) -> str:
         return env.get(name) or DEFAULTS[name]
 
@@ -270,7 +380,9 @@ def main(env: Mapping[str, str], out: TextIO, secret_path: str = SECRET_PATH) ->
     except ValueError:
         out.write("FAIL config: SMOKE_TIMEOUT_SECONDS is not a number\n")
         return 1
-    smoke = Smoke(setting("SMOKE_URL"), key, setting("SMOKE_BASE_IMAGE"), setting("SMOKE_EGRESS_HOST"), timeout)
+    smoke = Smoke(
+        setting("SMOKE_URL"), key, setting("SMOKE_BASE_IMAGE"), setting("SMOKE_EGRESS_HOST"), timeout, nodes_wait
+    )
 
     def step(name: str, fn: Callable[[], str]) -> bool:
         started = time.monotonic()
@@ -278,6 +390,10 @@ def main(env: Mapping[str, str], out: TextIO, secret_path: str = SECRET_PATH) ->
             note = fn()
         except CheckFailedError as exc:
             out.write(f"FAIL {name}: {exc}\n")
+            out.flush()
+            return False
+        except (http.client.HTTPException, ValueError, TypeError) as exc:
+            out.write(f"FAIL {name}: {type(exc).__name__}\n")
             out.flush()
             return False
         elapsed = int((time.monotonic() - started) * 1000)

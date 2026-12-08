@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -29,16 +30,25 @@ CHECKS = [
 ]
 SID = "node-a." + "c" * 64
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+LIVE = [{"name": "node-a", "state": "live", "version": "v1", "sessions": 0}]
+DEVTOOLS_REPLY = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}"
 
 
 class Fake:
     def __init__(self) -> None:
         self.overrides: dict[tuple[str, str], int] = {}
+        self.truncated: set[tuple[str, str]] = set()
         self.calls: list[tuple[str, str]] = []
         self.keys: set[str] = set()
-        self.close_frames: list[bytes] = []
+        self.listings: list[list[dict]] = []
+        self.listing = LIVE
+        self.cdp_mode = "ok"
+        self.cdp_frames: list[tuple[int, bytes]] = []
         self.cdp_headers: dict[str, str] = {}
-        self.exec_outputs = [(0, "daiv-smoke"), (0, "200\n")]
+        self.exec_outputs = [(0, "daiv-smoke"), (0, "status 200\nfirst <!doctype html>\n")]
+
+    def count(self, method: str, path: str) -> int:
+        return self.calls.count((method, path))
 
 
 @pytest.fixture
@@ -70,10 +80,17 @@ def fake_router():
             forced = fake.overrides.get((self.command, path.split("?")[0]))
             if forced is not None:
                 return self.reply(forced, {"detail": "secret-echo"})
+            if (self.command, path) in fake.truncated:
+                self.send_response(200)
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                self.wfile.write(b'{"secret-echo')
+                self.close_connection = True
+                return None
             if self.command == "GET" and path == "/-/health/":
                 return self.reply(200, {})
             if self.command == "GET" and path == "/-/nodes/":
-                return self.reply(200, [{"name": "node-a", "state": "live", "version": "v1", "sessions": 0}])
+                return self.reply(200, fake.listings.pop(0) if fake.listings else fake.listing)
             if self.command == "GET" and path.startswith("/session/") and "." not in path:
                 return self.reply(404, {"detail": "no"})
             if self.command == "POST" and path == "/session/":
@@ -93,6 +110,16 @@ def fake_router():
                 return self.reply(204)
             self.reply(500)
 
+        def frame(self) -> tuple[int, bytes]:
+            first, second = self.rfile.read(2)
+            length = second & 0x7F
+            if length == 126:
+                length = int.from_bytes(self.rfile.read(2), "big")
+            mask = self.rfile.read(4)
+            payload = bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(length)))
+            fake.cdp_frames.append((first, payload))
+            return first, payload
+
         def cdp(self) -> None:
             fake.cdp_headers = {k.lower(): v for k, v in self.headers.items()}
             accept = base64.b64encode(
@@ -103,8 +130,21 @@ def fake_router():
                 b"Sec-WebSocket-Accept: " + accept.encode() + b"\r\n\r\n"
             )
             self.wfile.flush()
-            fake.close_frames.append(self.rfile.read(8))
             self.close_connection = True
+            self.frame()
+            if fake.cdp_mode == "silent":
+                self.rfile.read()
+                return
+            if fake.cdp_mode == "close":
+                self.wfile.write(b"\x88\x02" + (4404).to_bytes(2, "big"))
+                return
+            reply = DEVTOOLS_REPLY if fake.cdp_mode == "ok" else b"HTTP/1.1 404 Not Found\r\n\r\n"
+            self.wfile.write(b"\x89\x00")
+            self.wfile.write(bytes([0x02, 10]) + reply[:10])
+            self.wfile.write(bytes([0x80, len(reply) - 10]) + reply[10:])
+            self.wfile.flush()
+            while self.frame()[0] != 0x88:
+                pass
 
         do_GET = do_POST = do_DELETE = handle_any  # noqa: N815
 
@@ -117,11 +157,18 @@ def fake_router():
     server.server_close()
 
 
-def run_smoke(fake, **extra):
+def run_smoke(fake, nodes_wait=1.0, **extra):
     env = {"SMOKE_URL": fake.url, "SMOKE_API_KEY": "key-1", "SMOKE_TIMEOUT_SECONDS": "5", **extra}
     out = io.StringIO()
     secret_path = env.pop("secret_path", "/nonexistent/secret")
-    return smoke.main(env, out, secret_path=secret_path), out.getvalue().splitlines()
+    return smoke.main(env, out, secret_path=secret_path, nodes_wait=nodes_wait), out.getvalue().splitlines()
+
+
+def closed_after_failure(fake, lines):
+    return (
+        not any(line.startswith("ok browser_stop") for line in lines)
+        and ("DELETE", f"/session/{SID}/?force=true") in fake.calls
+    )
 
 
 def test_all_checks_pass_against_fake(fake_router):
@@ -130,10 +177,10 @@ def test_all_checks_pass_against_fake(fake_router):
     assert code == 0, lines
     assert [line.split()[1] for line in lines] == CHECKS
     assert all(line.startswith("ok ") for line in lines)
-    assert "node-a=live(v1)" in lines[1]
+    assert lines[1].endswith("ms node-a=live(v1)")
     assert fake_router.cdp_headers["x-api-key"] == "key-1"
     assert "origin" not in fake_router.cdp_headers
-    assert fake_router.close_frames[0][0] == 0x88
+    assert fake_router.cdp_frames == [(0x82, smoke.CDP_PROBE), (0x8A, b""), (0x88, (1000).to_bytes(2, "big"))]
     assert ("DELETE", f"/session/{SID}/?force=true") in fake_router.calls
 
 
@@ -171,11 +218,116 @@ def test_api_key_from_secret_file(tmp_path, fake_router):
     assert fake_router.keys == {"k"}
 
 
-def test_bad_key_reports_nodes_403(fake_router):
+def test_bad_key_reports_nodes_403_without_waiting(fake_router):
     fake_router.overrides[("GET", "/-/nodes/")] = 403
+
+    code, lines = run_smoke(fake_router, nodes_wait=30)
+
+    assert code == 1
+    assert "FAIL nodes: 403" in lines
+    assert fake_router.count("GET", "/-/nodes/") == 1
+    assert not any(call[0] == "DELETE" for call in fake_router.calls)
+
+
+def test_nodes_waits_for_a_live_node(fake_router):
+    fake_router.listings = [[], [{**LIVE[0], "state": "stale"}]]
+
+    code, lines = run_smoke(fake_router, nodes_wait=5)
+
+    assert code == 0, lines
+    assert fake_router.count("GET", "/-/nodes/") == 3
+
+
+def test_nodes_fails_after_one_interval_and_a_second(fake_router):
+    fake_router.listing = []
+    assert smoke.NODES_WAIT_SECONDS == 6.0
+
+    started = time.monotonic()
+    code, lines = run_smoke(fake_router, nodes_wait=0.5)
+    elapsed = time.monotonic() - started
+
+    assert code == 1
+    assert "FAIL nodes: no live node" in lines
+    assert fake_router.count("GET", "/-/nodes/") > 1
+    assert 0.5 <= elapsed < 3
+
+
+def test_nodes_line_prints_each_clock_warning(fake_router):
+    warning = 'runsc reads the TSC, but the host clocksource is "hpet"'
+    fake_router.listing = [{**LIVE[0], "clock_warning": warning}, {**LIVE[0], "name": "node-b"}]
+
+    code, lines = run_smoke(fake_router)
+
+    assert code == 0, lines
+    assert lines[1].endswith(f"node-a=live(v1) clock_warning={json.dumps(warning)} node-b=live(v1)")
+
+
+def test_cdp_close_frame_fails_with_its_code(fake_router):
+    fake_router.cdp_mode = "close"
 
     code, lines = run_smoke(fake_router)
 
     assert code == 1
-    assert "FAIL nodes: 403" in lines
-    assert not any(call[0] == "DELETE" for call in fake_router.calls)
+    assert "FAIL cdp: closed 4404" in lines
+    assert closed_after_failure(fake_router, lines)
+
+
+def test_cdp_devtools_error_fails_with_its_status(fake_router):
+    fake_router.cdp_mode = "not_found"
+
+    code, lines = run_smoke(fake_router)
+
+    assert code == 1
+    assert "FAIL cdp: devtools answered 404" in lines
+    assert closed_after_failure(fake_router, lines)
+
+
+def test_cdp_silent_tunnel_times_out(fake_router):
+    fake_router.cdp_mode = "silent"
+
+    code, lines = run_smoke(fake_router, SMOKE_TIMEOUT_SECONDS="1")
+
+    assert code == 1
+    assert "FAIL cdp: timeout" in lines
+    assert closed_after_failure(fake_router, lines)
+
+
+@pytest.mark.parametrize(
+    ("output", "line"),
+    [
+        ("status 404\nfirst 404 page not found\n", "ok egress"),
+        ("status 403\nfirst egress: destination not allowed\n", "FAIL egress: egress proxy answered 403"),
+        ("status 502\nfirst egress: upstream request failed\n", "FAIL egress: egress proxy answered 502"),
+        ("status 503\nfirst <html>\n", "FAIL egress: upstream status 503"),
+        ("Traceback\n", "FAIL egress: no status printed"),
+    ],
+)
+def test_egress_judges_status_and_proxy_deny(fake_router, output, line):
+    fake_router.exec_outputs[1] = (0, output)
+
+    _, lines = run_smoke(fake_router)
+
+    assert any(got.startswith(line) for got in lines), lines
+    assert "destination not allowed" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize(("exit_code", "name"), [("abc", "ValueError"), (None, "TypeError")])
+def test_bad_values_fail_without_a_traceback(fake_router, exit_code, name):
+    fake_router.exec_outputs[0] = (exit_code, "daiv-smoke")
+
+    code, lines = run_smoke(fake_router)
+
+    assert code == 1
+    assert f"FAIL run: {name}" in lines
+    assert ("DELETE", f"/session/{SID}/?force=true") in fake_router.calls
+
+
+def test_truncated_body_fails_without_a_traceback(fake_router):
+    fake_router.truncated.add(("POST", f"/session/{SID}/seed/"))
+
+    code, lines = run_smoke(fake_router)
+
+    assert code == 1
+    assert "FAIL seed: IncompleteRead" in lines
+    assert "secret-echo" not in "\n".join(lines)
+    assert ("DELETE", f"/session/{SID}/?force=true") in fake_router.calls
