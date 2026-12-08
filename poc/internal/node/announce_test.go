@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -424,7 +425,13 @@ func TestAnnounceStartsOnceRouterNameResolves(t *testing.T) {
 	}
 }
 
-func TestAnnounceDrainingWhileCountFails(t *testing.T) {
+type announced struct {
+	sessions int
+	draining bool
+}
+
+func countRig(t *testing.T) (*logRecorder, *Manager, func(fail bool), func() []announced) {
+	t.Helper()
 	logs := &logRecorder{}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(logs))
@@ -435,53 +442,93 @@ func TestAnnounceDrainingWhileCountFails(t *testing.T) {
 	m, f := newTestManager(t, cfg)
 	create(t, m, api.StartSessionRequest{})
 	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
-	failing := func(on bool) {
+	round := func(fail bool) {
 		f.set(func(f *fakeDriver) {
 			f.listErr = nil
-			if on {
+			if fail {
 				f.listErr = map[string]error{"List": errors.New("docker down")}
 			}
 		})
+		a.AnnounceOnce(testCtx(t))
+	}
+	posts := func() []announced {
+		var out []announced
+		for _, p := range s.got() {
+			out = append(out, announced{p.Sessions, p.Draining})
+		}
+		return out
+	}
+	return logs, m, round, posts
+}
+
+const (
+	failedOnce  = "counting sessions failed; announcing the last count"
+	failedTwice = "counting sessions failed again; announcing draining until it works again"
+	worksAgain  = "counting sessions works again"
+)
+
+func countingLines(l *logRecorder) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, r := range l.records {
+		if strings.HasPrefix(r.msg, "counting sessions") {
+			out = append(out, r.msg)
+		}
+	}
+	return out
+}
+
+func TestAnnounceOneFailedCountKeepsTheLastCount(t *testing.T) {
+	logs, m, round, posts := countRig(t)
+	for _, fail := range []bool{false, true, false} {
+		round(fail)
 	}
 
-	failing(true)
-	a.AnnounceOnce(testCtx(t))
-	failing(false)
-	a.AnnounceOnce(testCtx(t))
-	failing(true)
-	a.AnnounceOnce(testCtx(t))
-	a.AnnounceOnce(testCtx(t))
+	if got, want := posts(), []announced{{1, false}, {1, false}, {1, false}}; !slices.Equal(got, want) {
+		t.Fatalf("announced %v, want %v", got, want)
+	}
 	if m.Draining() {
 		t.Fatal("a failing count must not persist the drain flag")
 	}
-	failing(false)
-	a.AnnounceOnce(testCtx(t))
+	if got, want := countingLines(logs), []string{failedOnce, worksAgain}; !slices.Equal(got, want) {
+		t.Fatalf("logged %q, want %q", got, want)
+	}
+}
+
+func TestAnnounceDrainingFromTheSecondFailedCount(t *testing.T) {
+	logs, m, round, posts := countRig(t)
+	for _, fail := range []bool{false, true, true, true, false, true, false} {
+		round(fail)
+	}
+
+	want := []announced{{1, false}, {1, false}, {1, true}, {1, true}, {1, false}, {1, false}, {1, false}}
+	if got := posts(); !slices.Equal(got, want) {
+		t.Fatalf("announced %v, want %v", got, want)
+	}
+	if m.Draining() {
+		t.Fatal("a failing count must not persist the drain flag")
+	}
+	want2 := []string{failedOnce, failedTwice, worksAgain, failedOnce, worksAgain}
+	if got := countingLines(logs); !slices.Equal(got, want2) {
+		t.Fatalf("logged %q, want %q", got, want2)
+	}
+}
+
+func TestAnnounceCountRecoveryKeepsThePersistedDrain(t *testing.T) {
+	_, m, round, posts := countRig(t)
 	if err := m.SetDraining(true); err != nil {
 		t.Fatal(err)
 	}
-	failing(true)
-	a.AnnounceOnce(testCtx(t))
-	failing(false)
-	a.AnnounceOnce(testCtx(t))
-
-	want := []struct {
-		sessions int
-		draining bool
-	}{{0, true}, {1, false}, {1, true}, {1, true}, {1, false}, {1, true}, {1, true}}
-	posts := s.got()
-	if len(posts) != len(want) {
-		t.Fatalf("posts = %d, want %d", len(posts), len(want))
+	for _, fail := range []bool{true, true, false} {
+		round(fail)
 	}
-	for i, p := range posts {
-		if p.Sessions != want[i].sessions || p.Draining != want[i].draining {
-			t.Errorf("post %d: sessions %d draining %v, want %d %v", i, p.Sessions, p.Draining, want[i].sessions, want[i].draining)
-		}
+
+	if got, want := posts(), []announced{{0, true}, {0, true}, {1, true}}; !slices.Equal(got, want) {
+		t.Fatalf("announced %v, want %v", got, want)
 	}
 	if !m.Draining() {
 		t.Fatal("the persisted drain flag was cleared")
-	}
-	if logs.count(slog.LevelWarn) != 3 || !logs.has("counting sessions works again") {
-		t.Fatalf("warns %d, recovery %v", logs.count(slog.LevelWarn), logs.has("counting sessions works again"))
 	}
 }
 
@@ -492,22 +539,24 @@ func TestAnnounceCountHangDoesNotHoldUpTheRound(t *testing.T) {
 	f.set(func(f *fakeDriver) { f.listHangs = true })
 	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
 
-	start := time.Now()
-	a.AnnounceOnce(testCtx(t))
-	if took := time.Since(start); took < countTimeout || took > countTimeout+time.Second {
-		t.Fatalf("round took %s, want about %s", took, countTimeout)
+	for range 2 {
+		start := time.Now()
+		a.AnnounceOnce(testCtx(t))
+		if took := time.Since(start); took < countTimeout || took > countTimeout+time.Second {
+			t.Fatalf("round took %s, want about %s", took, countTimeout)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), FinalDrainTimeout)
 	defer cancel()
 	a.FinalDrain(ctx)
 
 	posts := s.got()
-	if len(posts) != 2 {
-		t.Fatalf("posts = %d, want the round and the final drain", len(posts))
+	if len(posts) != 3 {
+		t.Fatalf("posts = %d, want two rounds and the final drain", len(posts))
 	}
 	for i, p := range posts {
-		if !p.Draining || p.Sessions != 0 {
-			t.Fatalf("post %d: %+v, want draining with 0 sessions", i, p)
+		if p.Draining != (i > 0) || p.Sessions != 0 {
+			t.Fatalf("post %d: %+v, want 0 sessions, draining from the second slow round", i, p)
 		}
 	}
 }

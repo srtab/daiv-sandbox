@@ -37,8 +37,10 @@ type Announcer struct {
 	advertise     string
 	advertiseFail bool
 	lastCount     int
-	countFail     bool
+	countFailures int
 }
+
+const countFailuresToDrain = 2
 
 func NewAnnouncer(m *Manager, cfg Config, lookup func(ctx context.Context, host string) ([]string, error), client *http.Client) *Announcer {
 	if lookup == nil {
@@ -155,7 +157,8 @@ func (a *Announcer) deriveAdvertiseURL() (string, error) {
 	return "http://" + net.JoinHostPort(host, port), nil
 }
 
-// sessionCount returns the last known count and false when counting fails, so the node announces itself draining.
+// sessionCount returns the last known count when counting fails or is slow, and false from the second failed round
+// in a row, so the node announces itself draining.
 func (a *Announcer) sessionCount(ctx context.Context) (int, bool) {
 	ctx, cancel := context.WithTimeout(ctx, countTimeout)
 	defer cancel()
@@ -163,16 +166,19 @@ func (a *Announcer) sessionCount(ctx context.Context) (int, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil {
-		if !a.countFail {
-			slog.Warn("counting sessions failed; announcing draining until it works again", "count", a.lastCount, "error", err)
+		a.countFailures++
+		switch a.countFailures {
+		case 1:
+			slog.Warn("counting sessions failed; announcing the last count", "count", a.lastCount, "error", err)
+		case countFailuresToDrain:
+			slog.Warn("counting sessions failed again; announcing draining until it works again", "error", err)
 		}
-		a.countFail = true
-		return a.lastCount, false
+		return a.lastCount, a.countFailures < countFailuresToDrain
 	}
-	if a.countFail {
+	if a.countFailures > 0 {
 		slog.Info("counting sessions works again")
 	}
-	a.countFail, a.lastCount = false, n
+	a.countFailures, a.lastCount = 0, n
 	return n, true
 }
 
