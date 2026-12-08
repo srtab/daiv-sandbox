@@ -75,7 +75,17 @@ func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.
 	return &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}, activity: map[string]time.Time{}, now: time.Now}
 }
 
+// touch stamps only a session that already has an entry, so deleted and unknown ids never
+// get one; Create and Ensure admit a session through adopt.
 func (m *Manager) touch(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.activity[id]; ok {
+		m.activity[id] = m.now()
+	}
+}
+
+func (m *Manager) adopt(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.activity[id] = m.now()
@@ -120,6 +130,7 @@ func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (stri
 		m.discard(ctx, id, cid)
 		return "", err
 	}
+	m.adopt(id)
 	return id, nil
 }
 
@@ -203,6 +214,14 @@ func (m *Manager) discard(ctx context.Context, id, cid string) {
 
 // Ensure resumes a paused sandbox and starts a stopped one; its init files persist across restarts.
 func (m *Manager) Ensure(ctx context.Context, id string) error {
+	if err := m.ensure(ctx, id); err != nil {
+		return err
+	}
+	m.adopt(id)
+	return nil
+}
+
+func (m *Manager) ensure(ctx context.Context, id string) error {
 	cid, err := m.resolve(id)
 	if err != nil {
 		return err
@@ -252,6 +271,7 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	if err := m.d.Remove(ctx, cid, true); err != nil {
 		return notFound(err)
 	}
+	m.forgetActivity(id)
 	if m.store == nil {
 		return nil
 	}

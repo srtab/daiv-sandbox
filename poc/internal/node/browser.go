@@ -406,7 +406,9 @@ func (m *Manager) untrackTunnel(id string, key uint64) {
 	if len(m.tunnels[id]) == 0 {
 		delete(m.tunnels, id)
 	}
-	m.activity[id] = m.now()
+	if _, ok := m.activity[id]; ok {
+		m.activity[id] = m.now()
+	}
 }
 
 func (m *Manager) hasTunnels(id string) bool {

@@ -812,3 +812,21 @@ func TestTunnelCountsAsActivity(t *testing.T) {
 	}
 	wantSeen(t, a.m, id, closed)
 }
+
+func TestRemoveLeavesNoTunnelActivity(t *testing.T) {
+	a, id := cdpRig(t)
+	c := a.openCDP(id)
+	cdpEcho(t, c, []byte("open"))
+	a.expect(http.StatusNoContent, "DELETE", "/session/"+id+"/?force=true", nil)
+	wantClose(t, c, websocket.StatusNormalClosure)
+	c.CloseNow()
+	for deadline := time.Now().Add(2 * time.Second); a.m.hasTunnels(id); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the tunnel is still tracked after the remove")
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	if _, ok := a.m.lastSeen(id); ok {
+		t.Fatal("a tunnel closed by Remove brought the activity entry back")
+	}
+}

@@ -919,3 +919,41 @@ func TestFailedLockStampsNothing(t *testing.T) {
 	a.expect(409, "GET", "/session/"+id+"/", nil)
 	wantSeen(t, a.m, id, before)
 }
+
+func TestDeleteForgetsActivity(t *testing.T) {
+	a, _ := clockedAPI(t)
+	id := a.createSession(api.StartSessionRequest{})
+	if _, ok := a.m.lastSeen(id); !ok {
+		t.Fatal("a created session has no activity")
+	}
+	a.expect(204, "DELETE", "/session/"+id+"/?force=true", nil)
+	if _, ok := a.m.lastSeen(id); ok {
+		t.Fatal("lastSeen still reports a removed session")
+	}
+}
+
+func TestStopKeepsActivity(t *testing.T) {
+	a, _ := clockedAPI(t)
+	id := a.createSession(api.StartSessionRequest{})
+	a.expect(204, "DELETE", "/session/"+id+"/", nil)
+	if _, ok := a.m.lastSeen(id); !ok {
+		t.Fatal("stopping a session dropped its activity")
+	}
+}
+
+func TestUnknownSessionLeavesNoActivity(t *testing.T) {
+	a, _ := clockedAPI(t)
+	for name, id := range map[string]string{
+		"well-formed": sessionid.Format("node-a", randomContainerID()),
+		"malformed":   "not-an-id",
+	} {
+		a.expect(404, "POST", "/session/"+id+"/fs/ls", api.FsLsRequest{Path: "/workspace/repo"})
+		a.expect(404, "GET", "/session/"+id+"/", nil)
+		if _, ok := a.m.lastSeen(id); ok {
+			t.Fatalf("%s: a 404 left an activity entry", name)
+		}
+	}
+	if n := len(a.m.activity); n != 0 {
+		t.Fatalf("%d activity entries for unknown ids", n)
+	}
+}
