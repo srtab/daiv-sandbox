@@ -273,9 +273,9 @@ class Smoke:
                 frames = Frames(sock, rest)
                 frames.send(0x2, CDP_PROBE)
                 devtools_status = frames.http_status()
+                frames.send(0x8, (1000).to_bytes(2, "big"))
                 if devtools_status != 200:
                     raise CheckFailedError(f"devtools answered {devtools_status}")
-                frames.send(0x8, (1000).to_bytes(2, "big"))
         except TimeoutError as exc:
             raise CheckFailedError("timeout") from exc
         except OSError as exc:

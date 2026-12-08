@@ -279,6 +279,7 @@ def test_cdp_devtools_error_fails_with_its_status(fake_router):
 
     assert code == 1
     assert "FAIL cdp: devtools answered 404" in lines
+    assert fake_router.cdp_frames[-1] == (0x88, (1000).to_bytes(2, "big"))
     assert closed_after_failure(fake_router, lines)
 
 
