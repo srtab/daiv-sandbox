@@ -54,6 +54,12 @@ func (b *syncBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
+func (b *syncBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
+}
+
 func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -279,6 +285,29 @@ func TestAccessLogSkipsHealth(t *testing.T) {
 	serve(obs.AccessLog(ok), "GET", "/-/health/")
 	if buf.Len() != 0 {
 		t.Errorf("health logged: %q", buf.String())
+	}
+}
+
+func TestAccessLogQuietPathsLogAtDebugUnlessTheyFail(t *testing.T) {
+	buf, _ := setup(t, obs.Options{Level: slog.LevelDebug})
+	status := http.StatusNoContent
+	h := obs.AccessLogQuiet(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }), "/-/nodes/announce")
+	serve(h, "POST", "/-/nodes/announce")
+	if out := buf.String(); !strings.Contains(out, "level=DEBUG") || !strings.Contains(out, "status=204") {
+		t.Errorf("want DEBUG line: %q", out)
+	}
+	buf.Reset()
+	serve(h, "POST", "/session/")
+	if !strings.Contains(buf.String(), "level=INFO") {
+		t.Errorf("other path: want INFO line: %q", buf.String())
+	}
+	for _, code := range []int{http.StatusForbidden, http.StatusUnprocessableEntity} {
+		buf.Reset()
+		status = code
+		serve(h, "POST", "/-/nodes/announce")
+		if out := buf.String(); strings.Contains(out, "level=DEBUG") || !strings.Contains(out, fmt.Sprintf("status=%d", code)) {
+			t.Errorf("status %d: want a non-debug line: %q", code, out)
+		}
 	}
 }
 

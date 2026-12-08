@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,7 +63,10 @@ func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 // AccessLog logs one line per request: method, path, status, duration, session and query keys (never values).
-func AccessLog(next http.Handler) http.Handler {
+func AccessLog(next http.Handler) http.Handler { return AccessLogQuiet(next) }
+
+// AccessLogQuiet is AccessLog, but a request to one of quiet that succeeds (status below 400) logs at Debug.
+func AccessLogQuiet(next http.Handler, quiet ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
@@ -96,6 +100,10 @@ func AccessLog(next http.Handler) http.Handler {
 					Message: r.Method + " " + r.URL.Path,
 					Data:    map[string]interface{}{"status": status},
 				})
+				return
+			}
+			if status < http.StatusBadRequest && slices.Contains(quiet, r.URL.Path) {
+				slog.Debug("request", attrs...)
 				return
 			}
 			slog.Info("request", attrs...)
