@@ -1,0 +1,7 @@
+envelopes=3
+error_events=3
+api_key=0
+node_key=0
+s2_canary=0
+bearer_r=0
+authorization=0

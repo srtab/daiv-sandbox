@@ -1,0 +1,14 @@
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+ok health 1ms
+ok nodes 0ms node-a=live(poc-ebf8d42) clock_warning="runsc reads the TSC, but the host clocksource is \"hpet\"; sandbox timers may fire early or late" node-b=live(poc-ebf8d42) clock_warning="runsc reads the TSC, but the host clocksource is \"hpet\"; sandbox timers may fire early or late"
+ok legacy_id 0ms
+ok create 5641ms
+ok seed 5ms
+ok run 16ms
+ok read 2ms
+ok egress 334ms
+ok browser_start 1960ms
+ok cdp 102ms
+ok browser_stop 1060ms
+ok close 68ms
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
