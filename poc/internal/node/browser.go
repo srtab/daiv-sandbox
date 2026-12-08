@@ -406,6 +406,13 @@ func (m *Manager) untrackTunnel(id string, key uint64) {
 	if len(m.tunnels[id]) == 0 {
 		delete(m.tunnels, id)
 	}
+	m.activity[id] = m.now()
+}
+
+func (m *Manager) hasTunnels(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.tunnels[id]) > 0
 }
 
 func (m *Manager) closeTunnels(id string) {

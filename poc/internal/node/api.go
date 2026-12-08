@@ -34,10 +34,9 @@ const (
 var seedKinds = []string{"repo", "skills", "repos"}
 
 type handler struct {
-	m     *Manager
-	cfg   Config
-	locks Locks
-	mux   *http.ServeMux
+	m   *Manager
+	cfg Config
+	mux *http.ServeMux
 }
 
 func NewHandler(m *Manager, cfg Config) http.Handler { return newHandler(m, cfg) }
@@ -225,9 +224,13 @@ func pydanticBool(r *http.Request, name string) (bool, error) {
 // restarts a stopped sandbox first, as today's _get_container does on access.
 func (h *handler) session(w http.ResponseWriter, r *http.Request, warm bool, notFound string, fn func(ctx context.Context, id string) error) {
 	ctx, id := r.Context(), r.PathValue("id")
-	release, err := h.locks.Acquire(ctx, id, h.cfg.LockWait)
+	release, err := h.m.locks.Acquire(ctx, id, h.cfg.LockWait)
 	if err == nil {
-		defer release()
+		h.m.touch(id)
+		defer func() {
+			h.m.touch(id)
+			release()
+		}()
 		if warm {
 			if err = h.m.Ensure(ctx, id); err != nil {
 				err = sessionFault{"restarted", err}

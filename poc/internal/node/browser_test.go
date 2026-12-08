@@ -791,3 +791,24 @@ func TestCloseSessionEndsCDPTunnels(t *testing.T) {
 		}
 	})
 }
+
+func TestTunnelCountsAsActivity(t *testing.T) {
+	a, id := cdpRig(t)
+	clock := &testClock{t: time.Unix(1_700_000_000, 0)}
+	a.m.now = clock.Now
+	c := a.openCDP(id)
+	cdpEcho(t, c, []byte("open"))
+	if !a.m.hasTunnels(id) {
+		t.Fatal("no tunnel is tracked while the CDP connection is open")
+	}
+	closed := clock.Advance(time.Hour)
+	if err := c.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatalf("close handshake: %v", err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); a.m.hasTunnels(id); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the tunnel is still tracked after the client closed")
+		}
+	}
+	wantSeen(t, a.m, id, closed)
+}

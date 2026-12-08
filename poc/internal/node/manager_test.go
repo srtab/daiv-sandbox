@@ -830,3 +830,92 @@ func TestRemove(t *testing.T) {
 		t.Fatalf("second Remove = %v", err)
 	}
 }
+
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *testClock) Advance(d time.Duration) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+	return c.t
+}
+
+func clockedAPI(t *testing.T) (*apiRig, *testClock) {
+	t.Helper()
+	cfg := testConfig()
+	cfg.LockWait = 100 * time.Millisecond
+	m, f := newTestManager(t, cfg)
+	clock := &testClock{t: time.Unix(1_700_000_000, 0)}
+	m.now = clock.Now
+	return serveAPI(t, m, f), clock
+}
+
+func wantSeen(t *testing.T, m *Manager, id string, want time.Time) {
+	t.Helper()
+	if got, ok := m.lastSeen(id); !ok || !got.Equal(want) {
+		t.Fatalf("lastSeen(%s) = %v, %v; want %v", id, got, ok, want)
+	}
+}
+
+func TestSessionRequestStampsActivity(t *testing.T) {
+	a, clock := clockedAPI(t)
+	id := a.createSession(api.StartSessionRequest{})
+	a.m.forgetActivity(id)
+	if _, ok := a.m.lastSeen(id); ok {
+		t.Fatal("forgetActivity left a stamp")
+	}
+	now := clock.Advance(time.Minute)
+	a.expect(200, "POST", "/session/"+id+"/fs/ls", api.FsLsRequest{Path: "/workspace/repo"})
+	wantSeen(t, a.m, id, now)
+}
+
+func TestReleaseStampsActivity(t *testing.T) {
+	a, clock := clockedAPI(t)
+	id := a.createSession(api.StartSessionRequest{})
+	acquired := clock.Now()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.send("POST", "/session/"+id+"/", api.RunRequest{Commands: []string{"sleep 0.3"}})
+	}()
+	time.Sleep(100 * time.Millisecond)
+	ended := clock.Advance(time.Hour)
+	<-done
+	wantSeen(t, a.m, id, ended)
+	if ended.Equal(acquired) {
+		t.Fatal("the clock did not move")
+	}
+}
+
+func TestExecGetStampsActivity(t *testing.T) {
+	a, clock := clockedAPI(t)
+	id := a.createSession(api.StartSessionRequest{})
+	started := decode[api.ExecStartResponse](t, a.expect(200, "POST", "/session/"+id+"/exec/", api.ExecStartRequest{Command: "true"}))
+	now := clock.Advance(time.Minute)
+	a.expect(200, "GET", "/session/"+id+"/exec/"+started.ExecID, nil)
+	wantSeen(t, a.m, id, now)
+}
+
+func TestFailedLockStampsNothing(t *testing.T) {
+	a, clock := clockedAPI(t)
+	id := a.createSession(api.StartSessionRequest{})
+	before := clock.Now()
+	a.m.touch(id)
+	release, err := a.m.locks.Acquire(testCtx(t), id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	clock.Advance(time.Hour)
+	a.expect(409, "GET", "/session/"+id+"/", nil)
+	wantSeen(t, a.m, id, before)
+}

@@ -321,7 +321,7 @@ func TestStatusContract(t *testing.T) {
 	})
 
 	t.Run("busy", func(t *testing.T) {
-		release, err := a.h.locks.Acquire(testCtx(t), id, 0)
+		release, err := a.h.m.locks.Acquire(testCtx(t), id, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -937,7 +937,7 @@ func TestBrowserEndpointStatuses(t *testing.T) {
 		}
 	})
 	t.Run("busy", func(t *testing.T) {
-		release, err := a.h.locks.Acquire(testCtx(t), id, 0)
+		release, err := a.h.m.locks.Acquire(testCtx(t), id, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

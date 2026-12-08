@@ -51,12 +51,14 @@ func (e egressError) Error() string   { return e.err.Error() }
 func (e egressError) Unwrap() []error { return []error{ErrInvalidEgress, e.err} }
 
 // Manager owns this node's sandboxes and one link per running sandbox. It takes no session
-// locks: callers hold Locks around every call on a session.
+// locks itself: callers hold locks around every call on a session.
 type Manager struct {
 	cfg   Config
 	d     driver.Driver
 	store *egress.Store
 	proxy *egress.Proxy
+	locks Locks
+	now   func() time.Time
 
 	mu            sync.Mutex
 	slots         map[string]*slot
@@ -64,12 +66,32 @@ type Manager struct {
 	browserStarts map[string]api.BrowserStartResponse
 	tunnels       map[string]map[uint64]context.CancelFunc
 	tunnelSeq     uint64
+	activity      map[string]time.Time
 
 	browserAvailable atomic.Bool
 }
 
 func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.Proxy) *Manager {
-	return &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}}
+	return &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}, activity: map[string]time.Time{}, now: time.Now}
+}
+
+func (m *Manager) touch(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.activity[id] = m.now()
+}
+
+func (m *Manager) lastSeen(id string) (time.Time, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.activity[id]
+	return t, ok
+}
+
+func (m *Manager) forgetActivity(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.activity, id)
 }
 
 func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (string, error) {
