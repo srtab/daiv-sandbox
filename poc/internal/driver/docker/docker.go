@@ -58,6 +58,7 @@ const (
 	cleanupTimeout   = 30 * time.Second
 	apiTimeout       = 15 * time.Second
 
+	maxStderrLogBytes  = 1024
 	defaultCallTimeout = 60 * time.Second
 	defaultPullTimeout = 900 * time.Second
 
@@ -103,7 +104,11 @@ func New(o Options) (*Driver, error) {
 }
 
 func (d *Driver) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, d.callTimeout)
+	t := d.callTimeout
+	if t <= 0 {
+		t = defaultCallTimeout
+	}
+	return context.WithTimeout(ctx, t)
 }
 
 func (d *Driver) Close() error {
@@ -304,7 +309,11 @@ func (d *Driver) ImagePresent(ctx context.Context, ref string) (bool, error) {
 }
 
 func (d *Driver) PullImage(ctx context.Context, ref string) error {
-	ctx, cancel := context.WithTimeout(ctx, d.pullTimeout)
+	pt := d.pullTimeout
+	if pt <= 0 {
+		pt = defaultPullTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, pt)
 	defer cancel()
 	encoded, helperOnly, err := d.auth.registryAuth(ref)
 	if err != nil {
@@ -623,7 +632,11 @@ type stderrLog struct {
 }
 
 func (s *stderrLog) Write(p []byte) (int, error) {
-	slog.Warn("agent attach stderr", "container", s.id, "stderr", string(bytes.TrimSpace(p)))
+	line := bytes.TrimSpace(p)
+	if len(line) > maxStderrLogBytes {
+		line = line[:maxStderrLogBytes]
+	}
+	slog.Info("agent attach stderr", "container", s.id, "stderr", string(line))
 	return s.tail.Write(p)
 }
 
@@ -931,6 +944,8 @@ func (d *Driver) CopyFiles(ctx context.Context, id string, files []driver.InitFi
 }
 
 func (d *Driver) PathExists(ctx context.Context, id, p string) (bool, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, "")
 	if err != nil {
 		return false, err

@@ -39,7 +39,7 @@ func unresponsiveDaemon(t *testing.T) *client.Client {
 }
 
 func TestUnresponsiveDaemonIsUnavailable(t *testing.T) {
-	d := &Driver{c: unresponsiveDaemon(t), apiTimeout: 100 * time.Millisecond}
+	d := &Driver{c: unresponsiveDaemon(t), apiTimeout: 100 * time.Millisecond, callTimeout: time.Hour}
 	calls := map[string]func(context.Context) error{
 		"Inspect": func(ctx context.Context) error { _, err := d.Inspect(ctx, "abc"); return err },
 		"Start":   func(ctx context.Context) error { return d.Start(ctx, "abc") },
@@ -183,6 +183,7 @@ func TestHungDockerCallIsBoundedByCallTimeout(t *testing.T) {
 		"RemoveBrowser": func(ctx context.Context) error { return d.RemoveBrowser(ctx, "brw") },
 		"UpdateBrowser": func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1) },
 		"CopyFiles":     func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
+		"PathExists":    func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -197,5 +198,17 @@ func TestHungDockerCallIsBoundedByCallTimeout(t *testing.T) {
 				t.Fatal("not bounded by the call timeout")
 			}
 		})
+	}
+}
+
+func TestZeroTimeoutsFallBackToDefaults(t *testing.T) {
+	d := &Driver{}
+	ctx, cancel := d.callCtx(context.Background())
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		t.Fatalf("zero callTimeout expired immediately: %v", err)
+	}
+	if dl, _ := ctx.Deadline(); time.Until(dl) < 30*time.Second {
+		t.Errorf("deadline in %v, want about %v", time.Until(dl), defaultCallTimeout)
 	}
 }
