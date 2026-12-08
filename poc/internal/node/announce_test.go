@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -352,4 +353,97 @@ func (l *logRecorder) lines() []string {
 		out = append(out, r.line)
 	}
 	return out
+}
+
+func TestDefaultAdvertiseURL(t *testing.T) {
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "r:"+port)
+	cfg.AdvertiseURL, cfg.Listen = "", ":8000"
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
+	a.localAddr = func(router string) (string, error) { return "10.1.2.3", nil }
+	a.AnnounceOnce(testCtx(t))
+	if p := s.got(); len(p) != 1 || p[0].URL != "http://10.1.2.3:8000" {
+		t.Fatalf("posts %+v", p)
+	}
+
+	cfg.Routers = []string{"127.0.0.1:9000"}
+	got, err := NewAnnouncer(m, cfg, staticLookup(nil), http.DefaultClient).advertiseURL()
+	if err != nil || got != "http://127.0.0.1:8000" {
+		t.Fatalf("real derivation = %q, %v", got, err)
+	}
+}
+
+func TestAnnounceStartsOnceRouterNameResolves(t *testing.T) {
+	logs := &logRecorder{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logs))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "tasks.sandbox:"+port)
+	cfg.AdvertiseURL, cfg.Listen = "", ":8000"
+	m, _ := newTestManager(t, cfg)
+	var mu sync.Mutex
+	resolves := false
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"tasks.sandbox": {host}}), http.DefaultClient)
+	a.localAddr = func(string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !resolves {
+			return "", errors.New("no such host")
+		}
+		return "10.1.2.3", nil
+	}
+	for range 3 {
+		a.AnnounceOnce(testCtx(t))
+	}
+	if len(s.got()) != 0 || logs.count(slog.LevelWarn) != 1 {
+		t.Fatalf("posts %d warns %d, want 0 and 1", len(s.got()), logs.count(slog.LevelWarn))
+	}
+	mu.Lock()
+	resolves = true
+	mu.Unlock()
+	a.AnnounceOnce(testCtx(t))
+	a.AnnounceOnce(testCtx(t))
+	posts := s.got()
+	if len(posts) != 2 || posts[0].URL != "http://10.1.2.3:8000" {
+		t.Fatalf("posts %+v", posts)
+	}
+	if logs.count(slog.LevelInfo) != 1 {
+		t.Fatalf("infos = %d, want 1", logs.count(slog.LevelInfo))
+	}
+}
+
+func TestAnnounceKeepsLastCountWhenCountFails(t *testing.T) {
+	logs := &logRecorder{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logs))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "r:"+port)
+	m, f := newTestManager(t, cfg)
+	create(t, m, api.StartSessionRequest{})
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
+	a.AnnounceOnce(testCtx(t))
+
+	f.set(func(f *fakeDriver) { f.listErr = map[string]error{"List": errors.New("docker down")} })
+	a.AnnounceOnce(testCtx(t))
+	a.AnnounceOnce(testCtx(t))
+	f.set(func(f *fakeDriver) { f.listErr = nil })
+	a.AnnounceOnce(testCtx(t))
+
+	posts := s.got()
+	if len(posts) != 4 {
+		t.Fatalf("posts = %d, want 4", len(posts))
+	}
+	for i, p := range posts {
+		if p.Sessions != 1 {
+			t.Fatalf("post %d sessions = %d, want 1", i, p.Sessions)
+		}
+	}
+	if logs.count(slog.LevelWarn) != 1 || !logs.has("counting sessions works again") {
+		t.Fatalf("warns %d, recovery %v", logs.count(slog.LevelWarn), logs.has("counting sessions works again"))
+	}
 }

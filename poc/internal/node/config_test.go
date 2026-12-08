@@ -300,23 +300,25 @@ func TestConfigAnnounceDefaults(t *testing.T) {
 	}
 }
 
-func TestDefaultAdvertiseURL(t *testing.T) {
+func TestConfigDoesNotResolveRouters(t *testing.T) {
 	setEnv(t, map[string]string{
-		"POC_NODE": "node-a", "POC_API_KEY": "k", "POC_ROUTERS": "127.0.0.1:9000", "POC_LISTEN": ":8000",
+		"POC_NODE": "node-a", "POC_API_KEY": "k", "POC_ROUTERS": "no-such-host.invalid:9000",
 	})
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.AdvertiseURL != "http://127.0.0.1:8000" {
-		t.Fatalf("advertise url %q", cfg.AdvertiseURL)
+	if cfg.AdvertiseURL != "" {
+		t.Fatalf("advertise url %q derived at load", cfg.AdvertiseURL)
 	}
+}
 
+func TestConfigAnnounceOverrides(t *testing.T) {
 	setEnv(t, map[string]string{
 		"POC_NODE": "node-a", "POC_API_KEY": "k", "POC_ROUTERS": "a:1, b:2", "POC_ADVERTISE_URL": "http://n1:8000",
 		"POC_ANNOUNCE_INTERVAL_SECONDS": "2",
 	})
-	cfg, err = LoadConfig()
+	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}

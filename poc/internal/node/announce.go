@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,8 +25,14 @@ type Announcer struct {
 	lookup func(ctx context.Context, host string) ([]string, error)
 	client *http.Client
 
-	mu      sync.Mutex
-	failing map[string]bool
+	localAddr func(router string) (string, error)
+
+	mu            sync.Mutex
+	failing       map[string]bool
+	advertise     string
+	advertiseFail bool
+	lastCount     int
+	countFail     bool
 }
 
 func NewAnnouncer(m *Manager, cfg Config, lookup func(ctx context.Context, host string) ([]string, error), client *http.Client) *Announcer {
@@ -35,7 +42,7 @@ func NewAnnouncer(m *Manager, cfg Config, lookup func(ctx context.Context, host 
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return &Announcer{m: m, cfg: cfg, lookup: lookup, client: client, failing: map[string]bool{}}
+	return &Announcer{m: m, cfg: cfg, lookup: lookup, client: client, localAddr: localAddrToward, failing: map[string]bool{}}
 }
 
 // Run announces at once, then every interval and whenever the drain flag changes, until ctx ends.
@@ -59,13 +66,13 @@ func (a *Announcer) AnnounceOnce(ctx context.Context) { a.announce(ctx, false) }
 func (a *Announcer) FinalDrain(ctx context.Context) { a.announce(ctx, true) }
 
 func (a *Announcer) announce(ctx context.Context, forceDrain bool) {
-	sessions, err := a.m.Count(ctx)
-	if err != nil && !forceDrain {
-		slog.Warn("announce skipped: counting sessions failed", "error", err)
+	advertise, err := a.advertiseURL()
+	if err != nil {
 		return
 	}
+	sessions := a.sessionCount(ctx)
 	body, err := json.Marshal(api.NodeAnnouncement{
-		Name: a.cfg.Node, URL: a.cfg.AdvertiseURL, Sessions: sessions, Version: obs.Version,
+		Name: a.cfg.Node, URL: advertise, Sessions: sessions, Version: obs.Version,
 		Draining: forceDrain || a.m.Draining(), ClockWarning: a.cfg.ClockWarning,
 	})
 	if err != nil {
@@ -99,6 +106,67 @@ func (a *Announcer) announce(ctx context.Context, forceDrain bool) {
 		}
 	}
 	wg.Wait()
+}
+
+// advertiseURL derives the default URL on first use and retries each round until it succeeds.
+func (a *Announcer) advertiseURL() (string, error) {
+	if a.cfg.AdvertiseURL != "" {
+		return a.cfg.AdvertiseURL, nil
+	}
+	a.mu.Lock()
+	cached, failed := a.advertise, a.advertiseFail
+	a.mu.Unlock()
+	if cached != "" {
+		return cached, nil
+	}
+	u, err := a.deriveAdvertiseURL()
+	a.mu.Lock()
+	a.advertiseFail = err != nil
+	if err == nil {
+		a.advertise = u
+	}
+	a.mu.Unlock()
+	switch {
+	case err != nil && !failed:
+		slog.Warn("announce skipped: cannot derive the advertise URL; set POC_ADVERTISE_URL", "error", err)
+	case err == nil && failed:
+		slog.Info("advertise URL derived", "url", u)
+	}
+	return u, err
+}
+
+func (a *Announcer) deriveAdvertiseURL() (string, error) {
+	if len(a.cfg.Routers) == 0 {
+		return "", errors.New("no routers configured")
+	}
+	_, port, err := net.SplitHostPort(a.cfg.Listen)
+	if err != nil {
+		return "", err
+	}
+	host, err := a.localAddr(a.cfg.Routers[0])
+	if err != nil {
+		return "", err
+	}
+	return "http://" + net.JoinHostPort(host, port), nil
+}
+
+// sessionCount falls back to the last known count so a Docker hiccup does not make the node look stale.
+func (a *Announcer) sessionCount(ctx context.Context) int {
+	n, err := a.m.Count(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err != nil {
+		if !a.countFail {
+			slog.Warn("counting sessions failed; announcing the last known count", "count", a.lastCount, "error", err)
+		}
+		a.countFail = true
+		return a.lastCount
+	}
+	if a.countFail {
+		slog.Info("counting sessions works again")
+	}
+	a.countFail, a.lastCount = false, n
+	return n
 }
 
 func (a *Announcer) post(ctx context.Context, target string, body []byte) error {

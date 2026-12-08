@@ -148,33 +148,17 @@ func validateAnnounce(r *envcfg.Reader, c *Config) {
 		}
 		return
 	}
-	if len(c.Routers) == 0 {
-		return
-	}
-	u, err := defaultAdvertiseURL(c.Routers[0], c.Listen)
-	if err != nil {
-		r.Fail("POC_ADVERTISE_URL is not set and cannot be derived: %v", err)
-		return
-	}
-	c.AdvertiseURL = u
 }
 
-// defaultAdvertiseURL uses the local address of a UDP "connection" to the router, which sends no packet.
-func defaultAdvertiseURL(router, listen string) (string, error) {
-	_, port, err := net.SplitHostPort(listen)
-	if err != nil {
-		return "", err
-	}
+// localAddrToward uses a UDP "connection" to the router, which sends no packet.
+func localAddrToward(router string) (string, error) {
 	conn, err := net.Dial("udp", router)
 	if err != nil {
 		return "", err
 	}
 	defer conn.Close()
 	host, _, err := net.SplitHostPort(conn.LocalAddr().String())
-	if err != nil {
-		return "", err
-	}
-	return "http://" + net.JoinHostPort(host, port), nil
+	return host, err
 }
 
 func defaultDockerConfig() string {
