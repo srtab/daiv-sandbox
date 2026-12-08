@@ -107,28 +107,49 @@ func (h *sentryHandler) Handle(ctx context.Context, r slog.Record) error {
 func (h *sentryHandler) capture(r slog.Record) {
 	fields := map[string]interface{}{}
 	var session string
-	collect := func(a slog.Attr) {
-		fields[a.Key] = a.Value.Resolve().Any()
-		if a.Key == SessionKey {
-			session = a.Value.String()
+	var collect func(prefix string, a slog.Attr)
+	collect = func(prefix string, a slog.Attr) {
+		v := a.Value.Resolve()
+		key := prefix + a.Key
+		if v.Kind() == slog.KindGroup {
+			for _, g := range v.Group() {
+				collect(key+".", g)
+			}
+			return
+		}
+		fields[key] = plainValue(v)
+		if key == SessionKey {
+			session = v.String()
 		}
 	}
 	for _, a := range h.attrs {
-		collect(a)
+		collect("", a)
 	}
 	r.Attrs(func(a slog.Attr) bool {
 		for _, q := range qualify(h.groups, []slog.Attr{a}) {
-			collect(q)
+			collect("", q)
 		}
 		return true
 	})
-	sentry.WithScope(func(scope *sentry.Scope) {
+	hub := sentry.CurrentHub().Clone()
+	hub.WithScope(func(scope *sentry.Scope) {
 		if session != "" {
 			scope.SetTag(SessionKey, session)
 		}
 		scope.SetContext("log", fields)
-		sentry.CaptureEvent(&sentry.Event{Level: sentry.LevelError, Message: r.Message})
+		hub.CaptureEvent(&sentry.Event{Level: sentry.LevelError, Message: r.Message})
 	})
+}
+
+func plainValue(v slog.Value) any {
+	switch x := v.Any().(type) {
+	case error:
+		return x.Error()
+	case fmt.Stringer:
+		return x.String()
+	default:
+		return x
+	}
 }
 
 func qualify(groups []string, attrs []slog.Attr) []slog.Attr {

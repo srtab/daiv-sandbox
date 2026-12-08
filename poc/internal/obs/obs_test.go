@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
@@ -391,5 +392,57 @@ func TestSecretFromEnv(t *testing.T) {
 	t.Setenv("NAME_FILE", filepath.Join(dir, "missing"))
 	if _, err := obs.SecretFromEnv("NAME"); err == nil {
 		t.Error("unreadable file must fail")
+	}
+}
+
+func TestErrorValuesAndGroupsReachSentry(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	slog.Error("failed", "err", fmt.Errorf("wrap: %w", errors.New("root cause")), slog.Group("g", "k", "v"))
+	evs := tr.captured()
+	if len(evs) != 1 {
+		t.Fatalf("got %d events", len(evs))
+	}
+	b, _ := json.Marshal(evs[0].Contexts["log"])
+	for _, want := range []string{"wrap: root cause", `"g.k":"v"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %q in %s", want, b)
+		}
+	}
+}
+
+func TestPanicErrorValueReachesSentry(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	_ = obs.Safe("job", func() error { panic(errors.New("oops")) })
+	evs := tr.captured()
+	if len(evs) != 1 {
+		t.Fatalf("got %d events", len(evs))
+	}
+	if b, _ := json.Marshal(evs[0].Contexts["log"]); !strings.Contains(string(b), "oops") {
+		t.Errorf("panic text missing: %s", b)
+	}
+}
+
+func TestConcurrentErrorsKeepTheirOwnSession(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	const n = 50
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id := fmt.Sprintf("s%d", i)
+			slog.Error("m-"+id, obs.SessionKey, id)
+		}()
+	}
+	wg.Wait()
+	evs := tr.captured()
+	if len(evs) != n {
+		t.Fatalf("got %d events", len(evs))
+	}
+	for _, e := range evs {
+		id := strings.TrimPrefix(e.Message, "m-")
+		if e.Tags["session"] != id || e.Contexts["log"]["session"] != id {
+			t.Errorf("event %q carries tag %q / context %v", e.Message, e.Tags["session"], e.Contexts["log"]["session"])
+		}
 	}
 }

@@ -8,7 +8,7 @@ import (
 )
 
 func logPanic(name string, v any, extra ...any) {
-	args := append([]any{"name", name, "panic", v, "stack", string(debug.Stack())}, extra...)
+	args := append([]any{"name", name, "panic", fmt.Sprint(v), "stack", string(debug.Stack())}, extra...)
 	slog.Error("goroutine panicked", args...)
 }
 
