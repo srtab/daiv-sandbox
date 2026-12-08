@@ -399,7 +399,8 @@ def test_router_restart_routes_after_announce(api, new_session, docker):
     docker("restart", container("router-1"))
     until(lambda: healthy(POC_URL), 60, "router-1 to answer")
 
-    assert api.get(f"/session/{sid}/").status_code in (503, 204)
+    with httpx.Client(base_url=POC_URL, headers={"X-API-Key": api_key()}, timeout=30) as fresh:
+        assert fresh.get(f"/session/{sid}/").status_code in (503, 204)
     until(lambda: api.get(f"/session/{sid}/").status_code == 204, 10, "the session to route after an announcement")
 
 
@@ -407,7 +408,11 @@ def test_draining_node_gets_no_new_sessions(api, node_a, new_session):
     existing = new_session(client=node_a)
     assert node_a.post("/-/node/drain").status_code == 204
     try:
-        until(lambda: router_nodes(api)["node-a"]["state"] == "draining", 15, "the router to see node-a draining")
+        until(
+            lambda: router_nodes(api).get("node-a", {}).get("state") == "draining",
+            15,
+            "the router to see node-a draining",
+        )
         placed = [new_session().partition(".")[0] for _ in range(4)]
         assert placed == ["node-b"] * 4
         assert api.get(f"/session/{existing}/").status_code == 204
