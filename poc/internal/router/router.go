@@ -26,7 +26,6 @@ const (
 	defaultForgetSeconds   = 86400
 	envLocal               = "local"
 	envProduction          = "production"
-	AnnouncePath           = "/-/nodes/announce"
 	nodesPath              = "/-/nodes/"
 	maxAnnounceBody        = 1 << 20
 	noNode                 = "No sandbox node is available"
@@ -64,6 +63,9 @@ func LoadConfig() (Config, error) {
 	}
 	if cfg.Environment != envProduction && cfg.Environment != envLocal {
 		r.Fail("POC_ENVIRONMENT must be %q or %q, got %q", envLocal, envProduction, cfg.Environment)
+	}
+	if cfg.ForgetAfter <= liveIntervals*cfg.AnnounceInterval {
+		r.Fail("POC_NODE_FORGET_SECONDS must be more than %d times POC_ANNOUNCE_INTERVAL_SECONDS", liveIntervals)
 	}
 	if cfg.ClientKey == "" || cfg.NodeKey == "" {
 		r.Fail("POC_API_KEY and POC_NODE_API_KEY are required")
@@ -116,7 +118,7 @@ func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	case r.Method == http.MethodGet && (path == "/-/version/" || path == "/-/capabilities/"):
 		rt.anyNode(w, r)
-	case r.Method == http.MethodPost && path == AnnouncePath:
+	case r.Method == http.MethodPost && path == api.AnnouncePath:
 		rt.announce(w, r)
 	case r.Method == http.MethodGet && path == nodesPath:
 		if rt.authorized(w, r) {

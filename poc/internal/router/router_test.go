@@ -60,6 +60,12 @@ func newFakeNode(t *testing.T, name string, sessions int) *fakeNode {
 	return n
 }
 
+func (n *fakeNode) seen() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.keys)
+}
+
 type fakeClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -203,10 +209,10 @@ func TestAnnounceReplacesURL(t *testing.T) {
 		t.Fatalf("got %d", code)
 	}
 	r.announce(t, moved)
-	before := len(old.keys)
+	before := old.seen()
 	do(t, "GET", r.URL+"/session/node-a."+hexID+"/", nil, clientKey)
-	if len(old.keys) != before || len(moved.keys) != 1 {
-		t.Fatalf("old saw %d (was %d), new saw %d", len(old.keys), before, len(moved.keys))
+	if old.seen() != before || moved.seen() != 1 {
+		t.Fatalf("old saw %d (was %d), new saw %d", old.seen(), before, moved.seen())
 	}
 }
 
@@ -286,6 +292,12 @@ func TestDrainingNodeGetsNoNewSessions(t *testing.T) {
 	if state != "draining" {
 		t.Fatalf("state %q", state)
 	}
+	r.clock.Advance(16 * time.Second)
+	for _, n := range nodeListing(t, r) {
+		if n["name"] == "node-a" && n["state"] != "stale" {
+			t.Fatalf("draining node that stopped announcing: state %q, want stale", n["state"])
+		}
+	}
 }
 
 func TestNoLiveNodeAnswers503(t *testing.T) {
@@ -320,6 +332,60 @@ func TestWarmupAnswers503ForUnknownNode(t *testing.T) {
 	code, body := do(t, "GET", r.URL+"/session/"+id+"/", nil, clientKey)
 	if code != 503 || !strings.Contains(body, "Session '"+id+"' could not be reached") {
 		t.Fatalf("got %d %s", code, body)
+	}
+}
+
+func TestWarmupAnswers503ForUnknownNodeTeardown(t *testing.T) {
+	r := newBareRouter(t)
+	r.clock.Advance(10 * time.Second)
+	id := "node-z." + hexID
+	for _, path := range []string{"/session/" + id + "/browser/", "/session/" + id + "/"} {
+		code, body := do(t, "DELETE", r.URL+path, nil, clientKey)
+		if code != 503 || !strings.Contains(body, "could not be reached") {
+			t.Fatalf("DELETE %s: got %d %s", path, code, body)
+		}
+	}
+}
+
+func TestWarmupSessionRoutesOnceItsNodeAnnounces(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newBareRouter(t)
+	r.clock.Advance(4 * time.Second)
+	path := "/session/node-a." + hexID + "/"
+	if code, _ := do(t, "GET", r.URL+path, nil, clientKey); code != 503 {
+		t.Fatalf("before the announce: got %d, want 503", code)
+	}
+	r.announce(t, a)
+	if code, body := do(t, "GET", r.URL+path, nil, clientKey); code != 200 || !strings.Contains(body, `"node-a"`) {
+		t.Fatalf("after the announce: got %d %s", code, body)
+	}
+}
+
+func TestLoadConfigForgetMustExceedLiveWindow(t *testing.T) {
+	for _, forget := range []string{"15", "14", "1"} {
+		setRouterEnv(t, map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n", "POC_NODE_FORGET_SECONDS": forget})
+		if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "POC_NODE_FORGET_SECONDS") {
+			t.Errorf("forget %s with interval 5: err = %v", forget, err)
+		}
+	}
+	setRouterEnv(t, map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n", "POC_NODE_FORGET_SECONDS": "16"})
+	if _, err := LoadConfig(); err != nil {
+		t.Errorf("forget 16: %v", err)
+	}
+}
+
+func TestNodesListingCarriesClockWarning(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newRouter(t, a)
+	if got := nodeListing(t, r); got[0]["clock_warning"] != nil {
+		t.Fatalf("no warning expected: %v", got)
+	}
+	body := fmt.Sprintf(`{"name":"node-a","url":%q,"sessions":0,"version":"v","draining":false,"clock_warning":"slow clock"}`, a.URL)
+	if code, resp := r.announceRaw(body, nodeKey); code != http.StatusNoContent {
+		t.Fatalf("announce: %d %s", code, resp)
+	}
+	if got := nodeListing(t, r); got[0]["clock_warning"] != "slow clock" {
+		t.Fatalf("got %v", got)
 	}
 }
 

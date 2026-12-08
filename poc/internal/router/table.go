@@ -37,6 +37,8 @@ type nodeInfo struct {
 	Draining bool      `json:"draining"`
 	State    string    `json:"state"`
 	LastSeen time.Time `json:"last_seen"`
+
+	ClockWarning string `json:"clock_warning,omitempty"`
 }
 
 type table struct {
@@ -123,7 +125,7 @@ func (t *table) list() []nodeInfo {
 	for name, n := range t.nodes {
 		out = append(out, nodeInfo{
 			Name: name, URL: n.url.String(), Sessions: n.sessions, Version: n.version, Draining: n.draining,
-			State: t.state(n), LastSeen: n.lastSeen,
+			State: t.state(n), LastSeen: n.lastSeen, ClockWarning: n.clockWarning,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -132,10 +134,10 @@ func (t *table) list() []nodeInfo {
 
 func (t *table) state(n *nodeState) string {
 	switch {
-	case n.draining:
-		return stateDraining
 	case t.now().Sub(n.lastSeen) > liveIntervals*t.interval:
 		return stateStale
+	case n.draining:
+		return stateDraining
 	}
 	return stateLive
 }

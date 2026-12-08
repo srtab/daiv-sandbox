@@ -236,6 +236,9 @@ func nonNil(s []string) []string {
 	return s
 }
 
+// AnnouncePath is the router endpoint nodes POST their NodeAnnouncement to.
+const AnnouncePath = "/-/nodes/announce"
+
 // NodeAnnouncement is what a node POSTs to every router's /-/nodes/announce.
 type NodeAnnouncement struct {
 	Name         string `json:"name"`
