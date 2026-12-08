@@ -41,7 +41,7 @@ jobs:
           python-version-file: ".python-version"
 
       - name: Run the POC checks
-        run: make -C poc lint unit test docker-free check-deploy
+        run: make -C poc lint unit test docker-free check-deploy check-docs
 
       - name: Lint the POC Python
         run: |
@@ -86,7 +86,11 @@ jobs:
       - name: Build and check the images
         run: make -C poc images check-images
 
-      - name: Run the smoke e2e
+      # The deploy smoke creates its session from this image; a pull inside create could outlast its 120 s timeout.
+      - name: Pull the smoke's base image
+        run: docker pull python:3.14-slim-trixie
+
+      - name: Run test_smoke.py and the deploy smoke script (test_deploy_smoke.py), on runc
         run: POC_RUNTIME=runc make -C poc up e2e K=smoke
 
       - name: Tear down
