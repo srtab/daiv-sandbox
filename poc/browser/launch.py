@@ -22,6 +22,7 @@ DEVTOOLS_PORT = 39222
 RELAY_PORT = 39223
 TIMEOUT_EXIT = 5
 NOT_RUNNING_EXIT = 3
+REQUEST_TIMEOUT = 5
 WEB_SCHEMES = ("http://", "https://")
 EXECUTABLE_STATE = (
     "DNR Extension Rules",
@@ -93,17 +94,34 @@ def chromium_argv(extension: str, urls: list[str]) -> list[str]:
     ]
 
 
-def open_remaining(urls: list[str], opener=_OPENER) -> list[str]:
-    """Open each URL in a new tab through DevTools; headless Chromium takes only one URL on its command line."""
+def url_host(url: str) -> str:
+    try:
+        return urllib.parse.urlsplit(url).hostname or "?"
+    except ValueError:
+        return "?"
+
+
+def open_remaining(urls: list[str], opener=_OPENER, deadline: float | None = None, clock=time.monotonic) -> list[str]:
+    """Open each URL in a new tab through DevTools; headless Chromium takes only one URL on its command line.
+
+    A failed URL is skipped, and only its tab number and host are reported since saved URLs can carry tokens.
+    Nothing is opened once ``deadline`` has passed."""
     opened = []
-    for url in urls:
+    for index, url in enumerate(urls, start=1):
+        timeout = REQUEST_TIMEOUT
+        if deadline is not None:
+            remaining = deadline - clock()
+            if remaining <= 0:
+                print(f"out of time: skipped {len(urls) - index + 1} tab(s)", file=sys.stderr)
+                break
+            timeout = min(timeout, remaining)
         request = urllib.request.Request(
             f"http://127.0.0.1:{DEVTOOLS_PORT}/json/new?{urllib.parse.quote(url, safe='')}", method="PUT"
         )
         try:
-            opener.open(request, timeout=5).close()
-        except (OSError, ValueError) as exc:
-            print(f"could not reopen {url}: {exc}", file=sys.stderr)
+            opener.open(request, timeout=timeout).close()
+        except Exception as exc:  # noqa: BLE001
+            print(f"could not reopen tab {index} ({url_host(url)}): {type(exc).__name__}", file=sys.stderr)
             continue
         opened.append(url)
     return opened
@@ -233,7 +251,7 @@ def main() -> int:
     if version is None:
         print("Chromium did not open its DevTools port in time", file=sys.stderr)
         return TIMEOUT_EXIT
-    report(version, urls[:1] + open_remaining(urls[1:]), tabs, args.extension)
+    report(version, urls[:1] + open_remaining(urls[1:], deadline=deadline), tabs, args.extension)
     return 0
 
 

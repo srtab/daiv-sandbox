@@ -1,3 +1,4 @@
+import http.client
 import importlib.util
 import io
 import urllib.parse
@@ -14,14 +15,17 @@ BASE = "http://127.0.0.1:39222/json/new?"
 
 
 class Opener:
-    def __init__(self, fail: set[str] | None = None):
+    def __init__(self, fail: set[str] | None = None, error: Exception | None = None):
         self.requests: list[tuple[str, str]] = []
+        self.timeouts: list[float] = []
         self.fail = fail or set()
+        self.error = error or OSError("refused")
 
     def open(self, request, timeout=None):
         url = urllib.parse.unquote(request.full_url.removeprefix(BASE))
+        self.timeouts.append(timeout)
         if url in self.fail:
-            raise OSError("refused")
+            raise self.error
         self.requests.append((request.get_method(), request.full_url))
         return io.BytesIO()
 
@@ -55,4 +59,35 @@ def test_open_remaining_quotes_urls(url):
 def test_open_remaining_skips_failures(capsys):
     urls = ["https://a.test/", "https://b.test/", "https://c.test/"]
     assert launch.open_remaining(urls, Opener(fail={urls[1]})) == [urls[0], urls[2]]
-    assert urls[1] in capsys.readouterr().err
+    assert "tab 2 (b.test)" in capsys.readouterr().err
+
+
+def test_open_remaining_skips_http_exceptions(capsys):
+    urls = ["https://a.test/", "https://b.test/"]
+    opener = Opener(fail={urls[0]}, error=http.client.BadStatusLine("x"))
+    assert launch.open_remaining(urls, opener) == [urls[1]]
+
+
+def test_open_remaining_logs_no_query_string(capsys):
+    url = "https://a.test/p?token=s3cret#frag"
+    launch.open_remaining([url], Opener(fail={url}))
+    err = capsys.readouterr().err
+    assert "s3cret" not in err
+    assert "token" not in err
+    assert "a.test" in err
+
+
+def test_open_remaining_honours_the_deadline(capsys):
+    now = [100.0]
+    urls = ["https://a.test/", "https://b.test/", "https://c.test/"]
+
+    class SlowOpener(Opener):
+        def open(self, request, timeout=None):
+            now[0] += 3
+            return super().open(request, timeout)
+
+    opener = SlowOpener()
+    opened = launch.open_remaining(urls, opener, deadline=104.0, clock=lambda: now[0])
+    assert opened == urls[:2]
+    assert opener.timeouts == [4.0, 1.0]
+    assert "skipped 1 tab" in capsys.readouterr().err
