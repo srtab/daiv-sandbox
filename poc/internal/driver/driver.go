@@ -97,5 +97,6 @@ type State struct {
 	ID, Node        string
 	Running, Paused bool
 	FinishedAt      time.Time // zero when unknown; only Inspect fills it
+	Created         time.Time // zero when unknown
 	Workspace       string
 }

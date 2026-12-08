@@ -335,10 +335,16 @@ func TestSandboxSettings(t *testing.T) {
 	}
 
 	want := driver.State{ID: id, Node: testNode, Running: true, Workspace: ws}
-	if st, err := testDriver.Inspect(ctx, id); err != nil || st != want {
+	st, err := testDriver.Inspect(ctx, id)
+	st.Created = time.Time{}
+	if err != nil || st != want {
 		t.Errorf("Inspect = %+v, %v; want %+v", st, err, want)
 	}
-	if list, err := testDriver.List(ctx, testNode); err != nil || !slices.Contains(list, want) {
+	list, err := testDriver.List(ctx, testNode)
+	for i := range list {
+		list[i].Created = time.Time{}
+	}
+	if err != nil || !slices.Contains(list, want) {
 		t.Errorf("List = %+v, %v; want it to contain %+v", list, err, want)
 	}
 	if list, err := testDriver.List(ctx, "other-"+testNode); err != nil || len(list) != 0 {
@@ -663,6 +669,9 @@ func TestInspectReportsFinishedAtAndWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if d := time.Since(st.Created); d < -time.Minute || d > time.Minute {
+		t.Errorf("Created = %v, want within a minute of now", st.Created)
+	}
 	if !st.FinishedAt.IsZero() {
 		t.Errorf("running sandbox FinishedAt = %v, want zero", st.FinishedAt)
 	}
@@ -697,6 +706,9 @@ func TestListReportsWorkspace(t *testing.T) {
 			if st.Workspace == "" || st.Workspace != want.Workspace {
 				t.Errorf("List Workspace = %q, want %q", st.Workspace, want.Workspace)
 			}
+			if d := time.Since(st.Created); d < -time.Minute || d > time.Minute {
+				t.Errorf("List Created = %v, want within a minute of now", st.Created)
+			}
 			return
 		}
 	}
@@ -730,12 +742,24 @@ func TestListAndRemoveWorkspaces(t *testing.T) {
 	ws := st.Workspace
 	t.Cleanup(func() { removeVolume(ws) })
 
+	foreign := ws + "-other-node"
+	if _, err := testDriver.c.VolumeCreate(ctx, volume.CreateOptions{
+		Name:   foreign,
+		Labels: map[string]string{labelKind: kindWorkspace, labelNode: testNode + "-other"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { removeVolume(foreign) })
+
 	list, err := testDriver.ListWorkspaces(ctx, testNode)
 	if err != nil {
 		t.Fatal(err)
 	}
 	found := false
 	for _, w := range list {
+		if w.Name == foreign {
+			t.Errorf("ListWorkspaces(%s) returned another node's volume %s", testNode, foreign)
+		}
 		if w.Name == ws {
 			found = true
 			if w.CreatedAt.IsZero() {

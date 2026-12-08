@@ -76,6 +76,7 @@ type fakeContainer struct {
 	egress  string // the egress listener, or a browser's SOCKS listener
 	running bool
 	paused  bool
+	created time.Time
 	agent   *agent.Agent
 	stop    func()
 	conns   []net.Conn
@@ -141,7 +142,8 @@ func (f *fakeDriver) Create(_ context.Context, s driver.SandboxSpec) (string, er
 	f.initCopies += len(s.InitFiles)
 	ws := "daiv-poc-ws-" + id[:16]
 	f.volumes[ws] = time.Now()
-	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run, files: fileMap(s.InitFiles), workspace: ws}
+	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run, files: fileMap(s.InitFiles), workspace: ws,
+		created: time.Now()}
 	f.created = append(f.created, id)
 	return id, nil
 }
@@ -292,7 +294,7 @@ func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error)
 	}
 	return driver.State{
 		ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused,
-		FinishedAt: c.finishedAt, Workspace: c.workspace,
+		FinishedAt: c.finishedAt, Workspace: c.workspace, Created: c.created,
 	}, nil
 }
 
@@ -307,6 +309,7 @@ func (f *fakeDriver) List(_ context.Context, node string) ([]driver.State, error
 		if c.spec.Node == node {
 			out = append(out, driver.State{
 				ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused, Workspace: c.workspace,
+				Created: c.created,
 			})
 		}
 	}
@@ -742,6 +745,12 @@ func (f *fakeDriver) setFinished(id string, t time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.containers[id].finishedAt = t
+}
+
+func (f *fakeDriver) setCreated(id string, t time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.containers[id].created = t
 }
 
 func (f *fakeDriver) addVolume(name string, created time.Time) {

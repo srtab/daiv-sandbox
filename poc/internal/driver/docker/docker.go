@@ -428,7 +428,7 @@ func (d *Driver) Inspect(ctx context.Context, id string) (driver.State, error) {
 	if err != nil {
 		return driver.State{}, err
 	}
-	st := driver.State{ID: c.ID, Node: c.Config.Labels[labelNode]}
+	st := driver.State{ID: c.ID, Node: c.Config.Labels[labelNode], Created: parseDockerTime(c.Created)}
 	if c.State != nil {
 		st.Running, st.Paused = c.State.Running, c.State.Paused
 		st.FinishedAt = parseDockerTime(c.State.FinishedAt)
@@ -467,6 +467,7 @@ func (d *Driver) List(ctx context.Context, node string) ([]driver.State, error) 
 			Running:   c.State == container.StateRunning || paused,
 			Paused:    paused,
 			Workspace: c.Labels[labelWorkspace],
+			Created:   time.Unix(c.Created, 0),
 		})
 	}
 	return out, nil

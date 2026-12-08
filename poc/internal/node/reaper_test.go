@@ -64,6 +64,17 @@ func (l *logRecorder) reaper(level slog.Level) []logRecord {
 	return out
 }
 
+func (l *logRecorder) count(level slog.Level) (n int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.records {
+		if r.level == level {
+			n++
+		}
+	}
+	return n
+}
+
 func (l *logRecorder) reaperSweeps(level slog.Level) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -115,9 +126,10 @@ func (r *reapRig) sandbox(node string) (id, cid string) {
 	return sessionid.Format(node, cid), cid
 }
 
-// stopped is a node-a sandbox that finished ago before the clock; 0 leaves its finish time unknown.
+// stopped is a node-a sandbox created long ago that finished ago before the clock; 0 leaves its finish time unknown.
 func (r *reapRig) stopped(ago time.Duration) (id, cid string) {
 	id, cid = r.sandbox("node-a")
+	r.f.setCreated(cid, r.clock.Now().Add(-48*time.Hour))
 	if ago > 0 {
 		r.f.setFinished(cid, r.clock.Now().Add(-ago))
 	}
@@ -274,6 +286,31 @@ func TestReapCapZeroRemovesAllStopped(t *testing.T) {
 	r.reap(ReapResult{Capped: 2})
 	if !r.gone(hour) || !r.gone(unknown) || r.gone(live) {
 		t.Fatalf("removed: 1 h %v, unknown %v, running %v", r.gone(hour), r.gone(unknown), r.gone(live))
+	}
+}
+
+func TestReapCapZeroKeepsYoungNeverStartedSandbox(t *testing.T) {
+	r := newReapRig(t)
+	r.m.cfg.MaxStopped = 0
+	_, cid := r.sandbox("node-a")
+	r.f.setCreated(cid, r.clock.Now().Add(-time.Minute))
+	r.reap(ReapResult{})
+	if r.gone(cid) {
+		t.Fatal("a sandbox between create and start was removed")
+	}
+	if n := r.logs.count(slog.LevelError); n != 0 {
+		t.Fatalf("%d error logs, want none", n)
+	}
+}
+
+func TestReapKeepsNeverStartedSandboxOfUnknownAge(t *testing.T) {
+	r := newReapRig(t)
+	r.m.cfg.MaxStopped = 0
+	_, cid := r.sandbox("node-a")
+	r.f.setCreated(cid, time.Time{})
+	r.reap(ReapResult{})
+	if r.gone(cid) {
+		t.Fatal("a never-started sandbox of unknown age was removed")
 	}
 }
 
@@ -747,4 +784,41 @@ func TestReapFailuresAfterShutdownAreNotErrors(t *testing.T) {
 	cancel()
 	r.m.Reap(ctx)
 	r.wantNoErrors()
+}
+
+func TestDiscardOfGoneSandboxIsNotAnError(t *testing.T) {
+	r := newReapRig(t)
+	id, cid := r.sandbox("node-a")
+	if err := r.f.Remove(r.ctx, cid, true); err != nil {
+		t.Fatal(err)
+	}
+	r.m.discard(r.ctx, id, cid)
+	if n := r.logs.count(slog.LevelError); n != 0 {
+		t.Fatalf("%d error logs for a sandbox that was already gone", n)
+	}
+}
+
+func TestDiscardLogsRealRemoveFailureAsError(t *testing.T) {
+	r := newReapRig(t)
+	id, cid := r.sandbox("node-a")
+	r.f.removeErr = map[string]error{cid: errors.New("boom")}
+	r.m.discard(r.ctx, id, cid)
+	if n := r.logs.count(slog.LevelError); n != 1 {
+		t.Fatalf("%d error logs, want 1", n)
+	}
+}
+
+func TestReapCancelledSweepIsNotLoggedAsBusy(t *testing.T) {
+	r := newReapRig(t)
+	id, _ := r.stopped(7 * time.Hour)
+	ctx, cancel := context.WithCancel(r.ctx)
+	cancel()
+	if r.m.removeGuarded(ctx, id, "stopped past grace", func(driver.State) bool { return true }) {
+		t.Fatal("removed on a cancelled context")
+	}
+	for _, rec := range r.logs.records {
+		if strings.Contains(rec.msg, "busy") {
+			t.Fatalf("logged %q for a cancelled sweep", rec.msg)
+		}
+	}
 }

@@ -28,8 +28,8 @@ type sweep struct {
 }
 
 type stoppedSandbox struct {
-	id       string
-	finished time.Time
+	id                string
+	finished, created time.Time
 }
 
 // RunReaper sweeps every ReaperInterval, the first one an interval after the call, until ctx ends.
@@ -47,7 +47,8 @@ func (m *Manager) RunReaper(ctx context.Context) {
 			return
 		}
 		var r ReapResult
-		if err := obs.Safe("reaper sweep", func() error { r = m.sweepFn(ctx); return nil }); err != nil || ctx.Err() != nil {
+		sweepOnce := func() error { r = m.sweepFn(ctx); return nil }
+		if err := obs.Safe("reaper sweep", sweepOnce); err != nil || ctx.Err() != nil {
 			continue
 		}
 		logSweep(r)
@@ -63,7 +64,8 @@ func logSweep(r ReapResult) {
 		"browsers", r.Browsers, "volumes", r.Volumes, "policies", r.Policies)
 }
 
-// reapFailed logs a failed step as an Error, or as Debug once ctx is done: a sweep cut short by shutdown is no incident.
+// reapFailed logs a failed step as an Error, or as Debug once ctx is done: a sweep cut short by
+// shutdown is no incident.
 func reapFailed(ctx context.Context, msg string, args ...any) {
 	level := slog.LevelError
 	if ctx.Err() != nil {
@@ -136,17 +138,23 @@ func (m *Manager) finishTimes(ctx context.Context, ids []string) []stoppedSandbo
 		case err != nil:
 			reapFailed(ctx, "reaper: inspecting the sandbox failed", obs.SessionKey, id, "error", err)
 		case !st.Running:
-			out = append(out, stoppedSandbox{id, st.FinishedAt})
+			out = append(out, stoppedSandbox{id, st.FinishedAt, st.Created})
 		}
 	}
 	return out
 }
 
-func (m *Manager) reapPastGrace(ctx context.Context, now time.Time, stopped []stoppedSandbox) (n int, kept []stoppedSandbox) {
+// reapPastGrace leaves a sandbox that never started and is younger than the grace, as one still being
+// created is; it takes no part in the cap either.
+func (m *Manager) reapPastGrace(
+	ctx context.Context, now time.Time, stopped []stoppedSandbox,
+) (n int, kept []stoppedSandbox) {
 	for _, s := range stopped {
-		if s.finished.IsZero() || now.Sub(s.finished) < m.cfg.SessionGrace {
+		switch {
+		case s.finished.IsZero() && (s.created.IsZero() || now.Sub(s.created) < m.cfg.SessionGrace):
+		case s.finished.IsZero() || now.Sub(s.finished) < m.cfg.SessionGrace:
 			kept = append(kept, s)
-		} else if m.removeGuarded(ctx, s.id, "stopped past grace", stoppedAt(s.finished)) {
+		case m.removeGuarded(ctx, s.id, "stopped past grace", stoppedAt(s.finished)):
 			n++
 		}
 	}
@@ -253,7 +261,11 @@ func stoppedAt(finished time.Time) func(driver.State) bool {
 // lock; the lock is taken without waiting, so a busy session is left to the next sweep.
 func (m *Manager) removeGuarded(ctx context.Context, id, reason string, check func(driver.State) bool) bool {
 	release, err := m.locks.Acquire(ctx, id, 0)
-	if err != nil {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		slog.Debug("reaper: sweep cancelled; skipped", obs.SessionKey, id, "reason", reason)
+		return false
+	case err != nil:
 		slog.Debug("reaper: session busy; skipped", obs.SessionKey, id, "reason", reason, "error", err)
 		return false
 	}
