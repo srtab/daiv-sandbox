@@ -25,7 +25,7 @@ export DOCKER_GID POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TA
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL POC_REAPER_ENABLED POC_REAPER_INTERVAL_SECONDS \
 	POC_SESSION_GRACE_SECONDS POC_MAX_STOPPED_SESSIONS POC_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint check-deploy fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e contract ca
+.PHONY: get build test unit lint check-deploy fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make -C poc get PKG=<module>@<version>" >&2; exit 2; }
@@ -101,6 +101,9 @@ down:
 
 e2e:
 	cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "$(K)"
+
+smoke:
+	@SMOKE_URL=$(or $(POC_URL),http://localhost:9001) SMOKE_API_KEY="$${POC_API_KEY:-$$(cat .secrets/api-key)}" python3 -I deploy/smoke.py
 
 # Runs in the user's DAIV checkout, which must stay unchanged: no venv sync, bytecode, pytest cache or coverage file.
 contract:
