@@ -2,7 +2,6 @@ package node
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -150,18 +149,15 @@ func writeDetail(w http.ResponseWriter, status int, detail string) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	b, err := json.Marshal(v)
+	if err != nil {
 		slog.Error("encoding a response failed", "status", status, "error", err)
 		status = http.StatusInternalServerError
-		b.Reset()
-		b.WriteString(`{"detail":"Internal Server Error"}` + "\n")
+		b = []byte(`{"detail":"Internal Server Error"}`)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(b.Bytes())
+	_, _ = w.Write(append(b, '\n'))
 }
 
 // decodeBody reads a JSON object into v, which already holds the field defaults.

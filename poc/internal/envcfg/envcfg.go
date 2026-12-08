@@ -38,6 +38,19 @@ func (r *Reader) Int(name string, def, lo, hi int64) int64 {
 	return n
 }
 
+func (r *Reader) Int32(name string, def, lo, hi int32) int {
+	v := os.Getenv(name)
+	if v == "" {
+		return int(def)
+	}
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil || n < int64(lo) || n > int64(hi) {
+		r.Fail("%s must be an integer in [%d, %d], got %q", name, lo, hi, v)
+		return int(def)
+	}
+	return int(n)
+}
+
 func (r *Reader) Seconds(name string, def float64) time.Duration {
 	v := os.Getenv(name)
 	if v == "" {

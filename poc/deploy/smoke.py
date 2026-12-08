@@ -257,7 +257,9 @@ class Smoke:
         try:
             sock: socket.socket = socket.create_connection((host, port), timeout=self.timeout)
             if tls:
-                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+                ctx = ssl.create_default_context()
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                sock = ctx.wrap_socket(sock, server_hostname=host)
             with sock:
                 sock.sendall(head.encode())
                 response = b""

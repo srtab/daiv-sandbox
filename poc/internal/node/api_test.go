@@ -954,3 +954,20 @@ func TestBrowserEndpointStatuses(t *testing.T) {
 		want(t, status, raw, 403, "Invalid API Key")
 	})
 }
+
+func TestWriteJSONEscapesHTML(t *testing.T) {
+	const detail = `pull "<img src=x>" & fail`
+	rec := httptest.NewRecorder()
+	writeDetail(rec, http.StatusBadRequest, detail)
+	body := rec.Body.String()
+	if strings.ContainsAny(body, "<>&") || !strings.HasSuffix(body, "\n") {
+		t.Fatalf("body = %q, want <, > and & escaped and a trailing newline", body)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q", ct)
+	}
+	var got api.ErrorMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Detail != detail {
+		t.Fatalf("decoded = %+v, %v; want detail %q", got, err, detail)
+	}
+}
