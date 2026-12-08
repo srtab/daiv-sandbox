@@ -33,5 +33,8 @@ The target leaves the DAIV checkout as it found it: `uv run --no-sync`, `PYTHOND
 One test per client method the POC serves: `get_capabilities`, `start_session` (with and without egress),
 `seed_session` (including the already-seeded 409 the client swallows), `fs_ls`, `fs_read`, `fs_grep`, `fs_glob`,
 `fs_write`, `fs_edit`, `run_commands` (with `timeout`), `session_exists`, `close_session` (`force` false and true) and
-`update_egress`. Error paths: bad API key 403, unknown session 404, deny-default egress without rules 422, all
+`update_egress`, `get_capabilities` with `browser=True` (waiting up to 120 s for the node's browser-image probe),
+`start_browser` and `stop_browser` (first start `empty`, a repeat start without the archive, plain and forced stop, stop
+again empty) and `browser_cdp_url` through `BrowserTunnel` (`/json/version` and `Browser.getVersion` over its WebSocket).
+Error paths: stop on an unknown session answers empty, start on one 404, bad API key 403, unknown session 404, deny-default egress without rules 422, all
 permanent to `is_transient_sandbox_error`; a held lock 409 and a Docker fault 503, both transient.

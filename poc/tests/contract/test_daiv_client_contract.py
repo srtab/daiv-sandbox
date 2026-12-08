@@ -16,6 +16,7 @@ import subprocess
 import tarfile
 import time
 import uuid
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -25,6 +26,8 @@ import pytest
 from core.sandbox import client as sandbox_client
 from core.sandbox.client import DAIVSandboxClient, is_transient_sandbox_error
 from core.sandbox.schemas import (
+    BrowserStartRequest,
+    BrowserStopResponse,
     EgressConfigRequest,
     EgressPolicy,
     EgressRule,
@@ -41,7 +44,9 @@ from core.sandbox.schemas import (
     SandboxCapabilities,
     StartSessionRequest,
 )
+from core.sandbox.tunnel import BrowserTunnel
 from pydantic import SecretStr
+from websockets.asyncio.client import connect
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -55,6 +60,8 @@ IMAGE = "python:3.14-slim-trixie"
 CURL_IMAGE = "poc-bench-sandbox"
 UPSTREAM = "upstream.poc.test"
 LOCK_WAIT = 30
+PROBE_WAIT = 120
+DEVTOOLS_WAIT = 30
 SESSION_ID = re.compile(r"node-[ab]\.[0-9a-f]{64}")
 FAULT_CONTAINER = "poc-docker-fault-1"
 FAULT_DOCKER_HOST = "unix:///run/poc-docker/docker.sock"
@@ -102,6 +109,18 @@ def tar_gz(files: dict[str, bytes], dirs: tuple[str, ...] = ()) -> bytes:
             info.size, info.mode = len(data), 0o644
             tar.addfile(info, io.BytesIO(data))
     return buf.getvalue()
+
+
+def extension() -> tuple[bytes, str]:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", json.dumps({"manifest_version": 3, "name": "daiv-contract", "version": "1.0"}))
+    archive = buf.getvalue()
+    return archive, hashlib.sha256(archive).hexdigest()
+
+
+def browser_request(digest: str) -> BrowserStartRequest:
+    return BrowserStartRequest(memory_bytes=512 << 20, cpus=1.0, extension_sha256=digest)
 
 
 def egress(token: str) -> EgressConfigRequest:
@@ -186,7 +205,11 @@ async def sessions(client: DAIVSandboxClient) -> AsyncIterator[Sessions]:
 
 
 async def test_get_capabilities(client: DAIVSandboxClient) -> None:
-    assert await client.get_capabilities() == SandboxCapabilities(browser=False)
+    async def probed() -> bool:
+        return (await client.get_capabilities()).browser
+
+    await until(probed, PROBE_WAIT, "the browser image probe")
+    assert await client.get_capabilities() == SandboxCapabilities(browser=True)
 
 
 async def test_start_session_without_egress(client: DAIVSandboxClient, sessions: Sessions) -> None:
@@ -247,6 +270,65 @@ async def test_seed_session(client: DAIVSandboxClient, sessions: Sessions, caplo
     assert "already seeded" in caplog.text
     readme = await client.fs_read(session_id, FsReadRequest(path=f"{REPO}/README.md"))
     assert readme.content == "# Contract\nhello world\nlast line"
+
+
+async def test_browser_start_stop(client: DAIVSandboxClient, sessions: Sessions) -> None:
+    session_id = await sessions.start()
+    archive, digest = extension()
+
+    first = await client.start_browser(session_id, browser_request(digest), archive)
+    assert (first.started, first.profile, first.restored_urls) == (True, "empty", [])
+    assert first.devtools_port > 0
+    assert first.browser_ws_path.startswith("/devtools/browser/")
+
+    again = await client.start_browser(session_id, browser_request(digest), None)
+    assert (again.started, again.profile) == (False, "empty")
+
+    stopped = await client.stop_browser(session_id)
+    assert isinstance(stopped, BrowserStopResponse)
+    assert isinstance(stopped.saved_urls, list)
+    forced = await client.stop_browser(session_id, force=True)
+    assert isinstance(forced.saved_urls, list)
+    assert await client.stop_browser(session_id) == BrowserStopResponse()
+
+
+async def test_browser_tunnel_reaches_devtools(client: DAIVSandboxClient, sessions: Sessions) -> None:
+    session_id = await sessions.start()
+    archive, digest = extension()
+    await client.start_browser(session_id, browser_request(digest), archive)
+
+    tunnel = await BrowserTunnel(client, session_id).aopen()
+    try:
+        port = int(tunnel.http_url.rpartition(":")[2])
+        async with httpx.AsyncClient(trust_env=False, timeout=DEVTOOLS_WAIT) as http:
+            version = await http.get(f"{tunnel.http_url}/json/version")
+        assert version.status_code == 200
+        ws_url = httpx.URL(version.json()["webSocketDebuggerUrl"])
+        assert ws_url.port == port
+
+        async with connect(str(ws_url), proxy=None, open_timeout=DEVTOOLS_WAIT) as websocket:
+            await websocket.send(json.dumps({"id": 1, "method": "Browser.getVersion"}))
+            reply = json.loads(await asyncio.wait_for(websocket.recv(), DEVTOOLS_WAIT))
+        assert reply["id"] == 1
+        assert reply["result"]["product"]
+    finally:
+        await tunnel.aclose()
+
+
+@pytest.mark.parametrize("session_id", [f"node-z.{'0' * 64}", f"node-a.{'0' * 64}"], ids=["no-node", "node-a"])
+async def test_stop_browser_unknown_session_is_empty(client: DAIVSandboxClient, session_id: str) -> None:
+    assert await client.stop_browser(session_id) == BrowserStopResponse()
+    assert await client.stop_browser(session_id, force=True) == BrowserStopResponse()
+
+
+@pytest.mark.parametrize("session_id", [f"node-z.{'0' * 64}", f"node-a.{'0' * 64}"], ids=["no-node", "node-a"])
+async def test_start_browser_unknown_session_is_404(client: DAIVSandboxClient, session_id: str) -> None:
+    archive, digest = extension()
+
+    error = await raises_status(client.start_browser(session_id, browser_request(digest), archive))
+
+    assert error.response.status_code == 404
+    assert not is_transient_sandbox_error(error)
 
 
 async def test_fs_ls(client: DAIVSandboxClient, sessions: Sessions) -> None:
