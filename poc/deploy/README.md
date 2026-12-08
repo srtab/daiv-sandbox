@@ -12,11 +12,9 @@ Settings and the `DAIV_SANDBOX_*` mapping are in `env.example`. The one-time swi
 
 ## Secrets
 
-All are external. Create the new one before deploying:
-
-```bash
-openssl rand -hex 32 | docker secret create daiv_sandbox_node_api_key -
-```
+All are external, and come from the vault like every other secret of the stack: daiv-stack's deploy creates the ones
+listed in `docker_secrets` (`group_vars/all/vars.yml`), with values from `group_vars/all/vault.yml`. The new one is
+added there before the cutover (CUTOVER.md step 1).
 
 - `daiv_sandbox_api_key`: the key DAIV sends. Only the router mounts it.
 - `daiv_sandbox_node_api_key`: the node key. The router reads it as `POC_NODE_API_KEY`, sandboxd as `POC_API_KEY`;
@@ -77,17 +75,32 @@ container.
 
 Swarm secrets are immutable, and a deploy rolls each service on its own schedule, so for about a minute some
 services hold the new key and others the old one, and calls between them answer `403`. Rotate with DAIV drained.
+The node key is `daiv_sandbox_node_api_key`; the client key, the one DAIV sends, is `daiv_sandbox_api_key`. Below,
+`<key>` is the one being rotated.
 
-1. Drain DAIV, as in the cutover: `docker service scale <stack>_worker=0 <stack>_scheduler=0`.
-2. Create the new secret under a new name:
+1. Add the new secret under a new name, `<key>_2`, through the vault. A daiv-stack commit adds it, and is deployed by
+   the pipeline before DAIV is drained; nothing mounts it yet. In a daiv-stack checkout:
 
    ```bash
-   openssl rand -hex 32 | docker secret create daiv_sandbox_node_api_key_2 -
+   openssl rand -hex 32 | ansible-vault encrypt_string --ask-vault-pass --stdin-name vault_<key>_2
    ```
 
-3. In the stack files, point every entry of the key at the new secret with `source:`, and keep the old name as
-   `target:` so the file inside the containers keeps its path. Declare the new secret. For the node key, in
-   `stack.yml`:
+   The output goes into `group_vars/all/vault.yml`, and `docker_secrets` in `group_vars/all/vars.yml` gains:
+
+   ```yaml
+   - name: <key>_2
+     data: "{{ vault_<key>_2 }}"
+   ```
+
+   **Check:** `docker secret ls --filter name=<key>_2 -q` prints one id.
+
+   From here to step 6, hold daiv-stack's merges and deploys as in CUTOVER.md step 2: a stack deploy in between
+   scales `worker` and `scheduler` back and returns the services to the old key.
+
+2. Drain DAIV: `docker service scale <stack>_worker=0 <stack>_scheduler=0`.
+3. Prepare this edit of the stack files; step 6 commits it. Point every entry of the key at the new secret with
+   `source:`, and keep the old name as `target:` so the file inside the containers keeps its path. Declare the new
+   secret. For the node key, in `stack.yml`:
 
    ```yaml
    services:
@@ -142,7 +155,15 @@ services hold the new key and others the old one, and calls between them answer 
 
 5. Scale DAIV back to the counts in `daiv-stack/stack.yml`:
    `docker service scale <stack>_worker=4 <stack>_scheduler=1`.
-6. Remove the old secret (`docker secret rm daiv_sandbox_node_api_key`) and its declarations in the stack files.
+6. Remove the old key. A daiv-stack commit carries the edit of step 3, removes the old secret's declarations from the
+   stack files, and removes its entry from `docker_secrets` and its `vault_<key>` variable from the vault. Deploy it,
+   then end the hold. The deploy never removes a secret, so remove the old one by hand:
+
+   ```bash
+   docker secret rm <key>
+   ```
+
+   **Check:** `docker secret ls --filter name=<key> -q` prints one id, the `_2` one.
 
 ## Encryption
 
