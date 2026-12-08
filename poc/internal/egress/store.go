@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -89,6 +90,10 @@ func (s *Store) Set(sessionID string, cfg api.EgressConfigRequest) error {
 func (s *Store) Get(sessionID string) (*policy.Evaluator, bool) {
 	e, ok := (*s.m.Load())[sessionID]
 	return e.ev, ok
+}
+
+func (s *Store) IDs() []string {
+	return slices.Sorted(maps.Keys(*s.m.Load()))
 }
 
 func (s *Store) Delete(sessionID string) error {

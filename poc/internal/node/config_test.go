@@ -20,6 +20,8 @@ var configEnv = []string{
 	"POC_SENTRY_TRACES_SAMPLE_RATE", "POC_SENTRY_SEND_DEFAULT_PII",
 	"POC_DOCKER_TIMEOUT_SECONDS", "POC_IMAGE_PULL_TIMEOUT_SECONDS", "POC_STOP_TIMEOUT_SECONDS",
 	"POC_DOCKER_CONFIG", "DOCKER_CONFIG",
+	"POC_REAPER_ENABLED", "POC_REAPER_INTERVAL_SECONDS", "POC_SESSION_GRACE_SECONDS", "POC_MAX_STOPPED_SESSIONS",
+	"POC_RUNNING_SESSION_MAX_IDLE_SECONDS",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -46,7 +48,8 @@ func TestLoadConfig(t *testing.T) {
 		BrowserImage: "ghcr.io/srtab/daiv-sandbox-browser:0.6.0", BrowserStartTimeout: 20 * time.Second,
 		BrowserPidsLimit: 576, LogLevel: slog.LevelInfo, Environment: EnvProduction,
 		DockerTimeout: 60 * time.Second, ImagePullTimeout: 900 * time.Second, StopTimeout: 2 * time.Second,
-		DockerConfig: "/h/.docker/config.json",
+		DockerConfig: "/h/.docker/config.json", ReaperEnabled: true, ReaperInterval: 600 * time.Second,
+		SessionGrace: 21600 * time.Second, MaxStopped: 30, RunningMaxIdle: 14400 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)
@@ -62,7 +65,8 @@ func TestLoadConfig(t *testing.T) {
 		"POC_BROWSER_PIDS_LIMIT": "256", "POC_LOG_LEVEL": "debug", "POC_SENTRY_DSN": "https://k@o.example/1",
 		"POC_ENVIRONMENT": "local", "POC_SENTRY_TRACES_SAMPLE_RATE": "0.25", "POC_SENTRY_SEND_DEFAULT_PII": "true",
 		"POC_DOCKER_TIMEOUT_SECONDS": "30", "POC_IMAGE_PULL_TIMEOUT_SECONDS": "120", "POC_STOP_TIMEOUT_SECONDS": "5",
-		"POC_DOCKER_CONFIG": "/cfg.json",
+		"POC_DOCKER_CONFIG": "/cfg.json", "POC_REAPER_ENABLED": "0", "POC_REAPER_INTERVAL_SECONDS": "60",
+		"POC_SESSION_GRACE_SECONDS": "0", "POC_MAX_STOPPED_SESSIONS": "0", "POC_RUNNING_SESSION_MAX_IDLE_SECONDS": "0",
 	})
 	cfg, err = LoadConfig()
 	if err != nil {
@@ -77,6 +81,7 @@ func TestLoadConfig(t *testing.T) {
 		LogLevel: slog.LevelDebug, SentryDSN: "https://k@o.example/1", Environment: EnvLocal,
 		SentryTracesSampleRate: 0.25, SentrySendDefaultPII: true,
 		DockerTimeout: 30 * time.Second, ImagePullTimeout: 120 * time.Second, StopTimeout: 5 * time.Second, DockerConfig: "/cfg.json",
+		ReaperInterval: 60 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("overrides:\n got %+v\nwant %+v", cfg, want)
@@ -251,5 +256,33 @@ func TestConfigDockerConfigDefault(t *testing.T) {
 				t.Fatalf("DockerConfig = %q, want %q", cfg.DockerConfig, tc.want)
 			}
 		})
+	}
+}
+
+func TestConfigReaperDefaults(t *testing.T) {
+	setEnv(t, validEnv(nil))
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.ReaperEnabled || cfg.ReaperInterval != 600*time.Second || cfg.SessionGrace != 21600*time.Second ||
+		cfg.MaxStopped != 30 || cfg.RunningMaxIdle != 14400*time.Second {
+		t.Fatalf("got enabled %v, interval %v, grace %v, cap %d, idle %v",
+			cfg.ReaperEnabled, cfg.ReaperInterval, cfg.SessionGrace, cfg.MaxStopped, cfg.RunningMaxIdle)
+	}
+}
+
+func TestConfigReaperRejectsBadValues(t *testing.T) {
+	for name, value := range map[string]string{
+		"POC_REAPER_INTERVAL_SECONDS":          "0",
+		"POC_SESSION_GRACE_SECONDS":            "-1",
+		"POC_MAX_STOPPED_SESSIONS":             "-1",
+		"POC_RUNNING_SESSION_MAX_IDLE_SECONDS": "-1",
+		"POC_REAPER_ENABLED":                   "maybe",
+	} {
+		setEnv(t, validEnv(map[string]string{name: value}))
+		if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%q: err = %v, want one naming it", name, value, err)
+		}
 	}
 }

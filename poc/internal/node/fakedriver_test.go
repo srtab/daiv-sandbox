@@ -55,6 +55,11 @@ type fakeDriver struct {
 	// The agent's yamux send loop takes dropMu; stopLocked holds mu while that loop drains.
 	dropMu    sync.Mutex
 	dropReply string
+
+	// Reaper seams: afterList runs once, after the next List has taken its snapshot; both hooks run outside mu.
+	afterList     func()
+	beforeInspect func(id string)
+	removeErr     map[string]error
 }
 
 type fakeContainer struct {
@@ -255,6 +260,9 @@ func (f *fakeDriver) Remove(_ context.Context, id string, withWorkspace bool) er
 	if err != nil {
 		return err
 	}
+	if err := f.removeErr[c.id]; err != nil {
+		return err
+	}
 	f.stopLocked(c)
 	delete(f.containers, c.id)
 	if withWorkspace {
@@ -270,6 +278,12 @@ func (f *fakeDriver) Remove(_ context.Context, id string, withWorkspace bool) er
 
 func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error) {
 	f.mu.Lock()
+	hook := f.beforeInspect
+	f.mu.Unlock()
+	if hook != nil {
+		hook(id)
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, err := f.lookup(id)
 	if err != nil {
@@ -283,7 +297,6 @@ func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error)
 
 func (f *fakeDriver) List(_ context.Context, node string) ([]driver.State, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	var out []driver.State
 	for _, c := range f.containers {
 		if c.spec.Node == node {
@@ -291,6 +304,12 @@ func (f *fakeDriver) List(_ context.Context, node string) ([]driver.State, error
 				ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused, Workspace: c.workspace,
 			})
 		}
+	}
+	hook := f.afterList
+	f.afterList = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
 	}
 	return out, nil
 }

@@ -244,3 +244,24 @@ func TestStoreConcurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreIDs(t *testing.T) {
+	s, err := OpenStore(filepath.Join(t.TempDir(), "egress.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := s.IDs(); len(ids) != 0 {
+		t.Fatalf("empty store IDs = %v", ids)
+	}
+	for _, id := range []string{"b", "c", "a"} {
+		if err := s.Set(id, injectConfig("gitlab.com", id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Delete("c"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.IDs(); !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Fatalf("IDs = %v, want [a b]", got)
+	}
+}

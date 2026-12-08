@@ -39,6 +39,10 @@ type Config struct {
 	DockerTimeout, ImagePullTimeout, StopTimeout time.Duration
 	DockerConfig                                 string
 
+	ReaperEnabled                                bool
+	ReaperInterval, SessionGrace, RunningMaxIdle time.Duration
+	MaxStopped                                   int
+
 	// Set by sandboxd after EnsureAgent, never read from the environment.
 	AgentVolume string
 	AgentBinary []byte
@@ -83,10 +87,16 @@ func LoadConfig() (Config, error) {
 		StopTimeout:      r.seconds("POC_STOP_TIMEOUT_SECONDS", 2),
 		DockerConfig:     r.str("POC_DOCKER_CONFIG", defaultDockerConfig()),
 
+		ReaperEnabled:  r.boolean("POC_REAPER_ENABLED", true),
+		ReaperInterval: r.positiveSeconds("POC_REAPER_INTERVAL_SECONDS", 600),
+		SessionGrace:   r.seconds("POC_SESSION_GRACE_SECONDS", 21600),
+		MaxStopped:     int(r.int("POC_MAX_STOPPED_SESSIONS", 30, 0, math.MaxInt32)),
+		RunningMaxIdle: r.seconds("POC_RUNNING_SESSION_MAX_IDLE_SECONDS", 14400),
+
 		SentryDSN:              r.secret("POC_SENTRY_DSN"),
 		Environment:            r.str("POC_ENVIRONMENT", EnvProduction),
 		SentryTracesSampleRate: r.rate("POC_SENTRY_TRACES_SAMPLE_RATE"),
-		SentrySendDefaultPII:   r.boolean("POC_SENTRY_SEND_DEFAULT_PII"),
+		SentrySendDefaultPII:   r.boolean("POC_SENTRY_SEND_DEFAULT_PII", false),
 	}
 	c.LogLevel = r.level("POC_LOG_LEVEL")
 	if c.Environment != EnvProduction && c.Environment != EnvLocal {
@@ -205,14 +215,15 @@ func (r *envReader) rate(name string) float64 {
 	return f
 }
 
-func (r *envReader) boolean(name string) bool {
+func (r *envReader) boolean(name string, def bool) bool {
 	v := os.Getenv(name)
 	if v == "" {
-		return false
+		return def
 	}
 	b, err := strconv.ParseBool(v)
 	if err != nil {
 		r.fail("%s must be true or false, got %q", name, v)
+		return def
 	}
 	return b
 }
