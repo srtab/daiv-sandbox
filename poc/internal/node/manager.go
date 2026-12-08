@@ -42,6 +42,8 @@ var (
 	ErrEgressUnavailable = errors.New("egress requires the egress proxy, which is not configured on this deployment")
 	ErrNoEgress          = errors.New("Session has no egress proxy; nothing to refresh")
 	ErrInvalidEgress     = errors.New("invalid egress config")
+
+	errPolicyKept = errors.New("node: the sandbox was removed, but its egress policy was not deleted")
 )
 
 // egressError keeps the validation message as is while matching ErrInvalidEgress.
@@ -275,7 +277,10 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	if m.store == nil {
 		return nil
 	}
-	return m.store.Delete(id)
+	if err := m.store.Delete(id); err != nil {
+		return fmt.Errorf("%w: %w", errPolicyKept, err)
+	}
+	return nil
 }
 
 func (m *Manager) SetEgress(ctx context.Context, id string, cfg api.EgressConfigRequest) error {

@@ -4,20 +4,23 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/srtab/daiv-sandbox/poc/internal/driver"
+	"github.com/srtab/daiv-sandbox/poc/internal/egress"
 	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 	"github.com/srtab/daiv-sandbox/poc/internal/sessionid"
 )
 
 type logRecord struct {
-	level   slog.Level
-	msg     string
-	session string
+	level           slog.Level
+	msg             string
+	session, reason string
 }
 
 type logRecorder struct {
@@ -32,8 +35,11 @@ func (l *logRecorder) WithGroup(string) slog.Handler            { return l }
 func (l *logRecorder) Handle(_ context.Context, r slog.Record) error {
 	rec := logRecord{level: r.Level, msg: r.Message}
 	r.Attrs(func(a slog.Attr) bool {
-		if a.Key == obs.SessionKey {
+		switch a.Key {
+		case obs.SessionKey:
 			rec.session = a.Value.String()
+		case "reason":
+			rec.reason = a.Value.String()
 		}
 		return true
 	})
@@ -56,26 +62,33 @@ func (l *logRecorder) reaper(level slog.Level) []logRecord {
 }
 
 type reapRig struct {
-	t     *testing.T
-	m     *Manager
-	f     *fakeDriver
-	clock *testClock
-	logs  *logRecorder
-	ctx   context.Context
+	t        *testing.T
+	m        *Manager
+	f        *fakeDriver
+	clock    *testClock
+	logs     *logRecorder
+	ctx      context.Context
+	storeDir string
 }
 
 func newReapRig(t *testing.T) *reapRig {
 	t.Helper()
 	cfg := testConfig()
 	cfg.SessionGrace, cfg.MaxStopped, cfg.RunningMaxIdle = 6*time.Hour, 2, 4*time.Hour
-	m, f := newTestManager(t, cfg)
+	storeDir := t.TempDir()
+	store, err := egress.OpenStore(filepath.Join(storeDir, "egress.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeDriver(t)
+	m := NewManager(cfg, f, store, nil)
 	clock := &testClock{t: time.Now()}
 	m.now = clock.Now
 	logs := &logRecorder{}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(logs))
 	t.Cleanup(func() { slog.SetDefault(prev) })
-	return &reapRig{t: t, m: m, f: f, clock: clock, logs: logs, ctx: testCtx(t)}
+	return &reapRig{t: t, m: m, f: f, clock: clock, logs: logs, ctx: testCtx(t), storeDir: storeDir}
 }
 
 func (r *reapRig) sandbox(node string) (id, cid string) {
@@ -149,6 +162,34 @@ func (r *reapRig) reap(want ReapResult) {
 	if got := r.m.Reap(r.ctx); got != want {
 		r.t.Fatalf("Reap = %+v, want %+v", got, want)
 	}
+}
+
+// underLock runs fn once, when the reaper inspects cid while it holds the session's lock.
+func (r *reapRig) underLock(id, cid string, fn func()) {
+	var once sync.Once
+	r.f.set(func(f *fakeDriver) {
+		f.beforeInspect = func(got string) {
+			if got != cid {
+				return
+			}
+			if release, err := r.m.locks.Acquire(r.ctx, id, 0); err == nil {
+				release()
+				return
+			}
+			once.Do(fn)
+		}
+	})
+}
+
+func (r *reapRig) wantSkipped(id string) {
+	r.t.Helper()
+	r.wantNoErrors()
+	for _, rec := range r.logs.reaper(slog.LevelInfo) {
+		if rec.session == id && strings.Contains(rec.msg, "skipped") {
+			return
+		}
+	}
+	r.t.Fatalf("no Info line for skipping %s: %+v", id, r.logs.reaper(slog.LevelInfo))
 }
 
 func (r *reapRig) wantNoErrors() {
@@ -303,25 +344,142 @@ func TestReapSkipsBusySession(t *testing.T) {
 func TestReapSkipsSandboxWarmedUnderLock(t *testing.T) {
 	r := newReapRig(t)
 	id, cid := r.stopped(7 * time.Hour)
-	r.f.set(func(f *fakeDriver) {
-		f.beforeInspect = func(got string) {
-			if got != cid {
-				return
-			}
-			if release, err := r.m.locks.Acquire(r.ctx, id, 0); err == nil {
-				release()
-				return
-			}
-			if err := r.f.Start(r.ctx, cid); err != nil {
-				t.Error(err)
-			}
+	r.underLock(id, cid, func() {
+		if err := r.f.Start(r.ctx, cid); err != nil {
+			t.Error(err)
 		}
 	})
 	r.reap(ReapResult{})
 	if c := r.f.container(cid); c == nil || !c.running {
 		t.Fatal("the sandbox warmed under the lock was removed")
 	}
+	r.wantSkipped(id)
+}
+
+func TestReapSkipsSandboxStoppedAgainUnderLock(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cap      int
+		finished []time.Duration // the first is the sandbox the step picks
+	}{
+		"past grace":   {cap: 2, finished: []time.Duration{7 * time.Hour}},
+		"over the cap": {cap: 1, finished: []time.Duration{3 * time.Hour, time.Hour}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newReapRig(t)
+			r.m.cfg.MaxStopped = tc.cap
+			var cids []string
+			for _, ago := range tc.finished {
+				_, cid := r.stopped(ago)
+				cids = append(cids, cid)
+			}
+			id := sessionid.Format("node-a", cids[0])
+			r.underLock(id, cids[0], func() {
+				if err := r.f.Start(r.ctx, cids[0]); err != nil {
+					t.Error(err)
+				}
+				if err := r.f.Stop(r.ctx, cids[0], 0); err != nil {
+					t.Error(err)
+				}
+			})
+			r.reap(ReapResult{})
+			for _, cid := range cids {
+				if r.gone(cid) {
+					t.Fatalf("%s removed, though the sandbox picked was stopped again with a new finish time", cid)
+				}
+			}
+			r.wantSkipped(id)
+		})
+	}
+}
+
+func TestReapSkipsSessionActiveUnderLock(t *testing.T) {
+	for name, activate := range map[string]func(m *Manager, id string){
+		"touched": func(m *Manager, id string) { m.touch(id) },
+		"tunnel":  func(m *Manager, id string) { m.trackTunnel(id, func() {}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newReapRig(t)
+			id, cid := r.running(5 * time.Hour)
+			r.underLock(id, cid, func() { activate(r.m, id) })
+			r.reap(ReapResult{})
+			if r.gone(cid) {
+				t.Fatal("a session that became active under the lock was removed")
+			}
+			r.wantSkipped(id)
+		})
+	}
+}
+
+func TestReapCountsSandboxGoneUnderLock(t *testing.T) {
+	r := newReapRig(t)
+	id, cid := r.stopped(7 * time.Hour)
+	r.m.adopt(id)
+	r.underLock(id, cid, func() {
+		if err := r.f.Remove(r.ctx, cid, true); err != nil {
+			t.Error(err)
+		}
+	})
+	r.reap(ReapResult{Stopped: 1})
+	if _, ok := r.m.lastSeen(id); ok {
+		t.Fatal("a session gone under the lock kept its activity")
+	}
+	infos := r.logs.reaper(slog.LevelInfo)
+	if len(infos) != 1 || infos[0].msg != "reaper: removed" || infos[0].session != id ||
+		!strings.Contains(infos[0].reason, "already gone") {
+		t.Fatalf("Info lines = %+v", infos)
+	}
 	r.wantNoErrors()
+}
+
+func TestReapListingFailureEndsSweep(t *testing.T) {
+	for _, listing := range []string{"ListBrowsers", "ListWorkspaces", "List"} {
+		t.Run(listing, func(t *testing.T) {
+			r := newReapRig(t)
+			_, stoppedCID := r.stopped(7 * time.Hour)
+			orphan := sessionid.Format("node-a", randomContainerID())
+			r.browser("node-a", orphan)
+			r.policy(orphan)
+			r.m.adopt(orphan)
+			r.f.addVolume("daiv-poc-ws-orphan", r.clock.Now().Add(-7*time.Hour))
+			r.f.set(func(f *fakeDriver) { f.listErr = map[string]error{listing: errors.New("injected listing failure")} })
+			r.reap(ReapResult{})
+			_, seen := r.m.lastSeen(orphan)
+			if r.gone(stoppedCID) || r.f.browserOf(orphan) == nil || !r.hasPolicy(orphan) ||
+				!r.hasVolume("daiv-poc-ws-orphan") || !seen {
+				t.Fatalf("removed after a failed listing: sandbox %v, browser %v, policy %v, volume %v, activity %v",
+					r.gone(stoppedCID), r.f.browserOf(orphan) == nil, !r.hasPolicy(orphan),
+					!r.hasVolume("daiv-poc-ws-orphan"), !seen)
+			}
+			if errs := r.logs.reaper(slog.LevelError); len(errs) != 1 {
+				t.Fatalf("Error lines = %+v, want one", errs)
+			}
+		})
+	}
+}
+
+func TestReapCountsSandboxWhosePolicyDeleteFailed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	r := newReapRig(t)
+	id, cid := r.stopped(7 * time.Hour)
+	r.policy(id)
+	if err := os.Chmod(r.storeDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(r.storeDir, 0o700) })
+	r.reap(ReapResult{Stopped: 1})
+	if !r.gone(cid) || !r.hasPolicy(id) {
+		t.Fatalf("sandbox removed %v, policy kept %v; want true, true", r.gone(cid), r.hasPolicy(id))
+	}
+	errs := r.logs.reaper(slog.LevelError)
+	if len(errs) != 1 || errs[0].session != id || !strings.Contains(errs[0].msg, "egress policy") {
+		t.Fatalf("Error lines = %+v, want one naming the egress policy", errs)
+	}
+	if err := os.Chmod(r.storeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.reap(ReapResult{Policies: 1})
 }
 
 func TestReapRemovesOrphanBrowser(t *testing.T) {

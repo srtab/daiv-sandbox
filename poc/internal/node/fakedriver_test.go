@@ -60,6 +60,7 @@ type fakeDriver struct {
 	afterList     func()
 	beforeInspect func(id string)
 	removeErr     map[string]error
+	listErr       map[string]error // by method: List, ListBrowsers or ListWorkspaces
 }
 
 type fakeContainer struct {
@@ -297,6 +298,10 @@ func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error)
 
 func (f *fakeDriver) List(_ context.Context, node string) ([]driver.State, error) {
 	f.mu.Lock()
+	if err := f.listErr["List"]; err != nil {
+		f.mu.Unlock()
+		return nil, err
+	}
 	var out []driver.State
 	for _, c := range f.containers {
 		if c.spec.Node == node {
@@ -700,6 +705,9 @@ func (f *fakeDriver) journal() []string {
 func (f *fakeDriver) ListBrowsers(_ context.Context, node string) ([]driver.BrowserRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.listErr["ListBrowsers"]; err != nil {
+		return nil, err
+	}
 	var out []driver.BrowserRef
 	for _, c := range f.containers {
 		if b := c.browser; b != nil && b.Node == node {
@@ -712,6 +720,9 @@ func (f *fakeDriver) ListBrowsers(_ context.Context, node string) ([]driver.Brow
 func (f *fakeDriver) ListWorkspaces(_ context.Context, _ string) ([]driver.Workspace, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.listErr["ListWorkspaces"]; err != nil {
+		return nil, err
+	}
 	var out []driver.Workspace
 	for name, created := range f.volumes {
 		out = append(out, driver.Workspace{Name: name, CreatedAt: created})

@@ -106,7 +106,7 @@ func (m *Manager) reapPastGrace(ctx context.Context, now time.Time, stopped []st
 	for _, s := range stopped {
 		if s.finished.IsZero() || now.Sub(s.finished) < m.cfg.SessionGrace {
 			kept = append(kept, s)
-		} else if m.removeGuarded(ctx, s.id, "stopped past grace", stillStopped) {
+		} else if m.removeGuarded(ctx, s.id, "stopped past grace", stoppedAt(s.finished)) {
 			n++
 		}
 	}
@@ -125,7 +125,7 @@ func (m *Manager) reapOverCap(ctx context.Context, stopped []stoppedSandbox) (n 
 		return a.finished.Compare(b.finished)
 	})
 	for _, s := range stopped[:max(0, len(stopped)-m.cfg.MaxStopped)] {
-		if m.removeGuarded(ctx, s.id, "stopped over the cap", stillStopped) {
+		if m.removeGuarded(ctx, s.id, "stopped over the cap", stoppedAt(s.finished)) {
 			n++
 		}
 	}
@@ -203,7 +203,11 @@ func (m *Manager) reapOrphanPolicies(s sweep) (n int) {
 	return n
 }
 
-func stillStopped(st driver.State) bool { return !st.Running }
+// stoppedAt pins a stopped sandbox's removal to the finish time it was decided on: one warmed and
+// stopped again since then finished later, and is no longer the one the step chose.
+func stoppedAt(finished time.Time) func(driver.State) bool {
+	return func(st driver.State) bool { return !st.Running && st.FinishedAt.Equal(finished) }
+}
 
 // removeGuarded removes a session, with its browser, only if check still holds under the session's
 // lock; the lock is taken without waiting, so a busy session is left to the next sweep.
@@ -217,8 +221,7 @@ func (m *Manager) removeGuarded(ctx context.Context, id, reason string, check fu
 	st, err := m.state(ctx, id)
 	switch {
 	case errors.Is(err, ErrSessionNotFound):
-		m.forgetActivity(id)
-		return true
+		return m.reaped(id, reason+", already gone")
 	case err != nil:
 		slog.Error("reaper: inspecting the sandbox failed", obs.SessionKey, id, "reason", reason, "error", err)
 		return false
@@ -229,10 +232,20 @@ func (m *Manager) removeGuarded(ctx context.Context, id, reason string, check fu
 	if _, err := m.StopBrowser(ctx, id, true); err != nil {
 		slog.Error("reaper: removing the browser failed", obs.SessionKey, id, "reason", reason, "error", err)
 	}
-	if err := m.Remove(ctx, id); err != nil && !errors.Is(err, ErrSessionNotFound) {
+	switch err := m.Remove(ctx, id); {
+	case errors.Is(err, ErrSessionNotFound):
+		reason += ", already gone"
+	case errors.Is(err, errPolicyKept):
+		slog.Error("reaper: removed the sandbox, but deleting its egress policy failed",
+			obs.SessionKey, id, "reason", reason, "error", err)
+	case err != nil:
 		slog.Error("reaper: removing the sandbox failed", obs.SessionKey, id, "reason", reason, "error", err)
 		return false
 	}
+	return m.reaped(id, reason)
+}
+
+func (m *Manager) reaped(id, reason string) bool {
 	m.forgetActivity(id)
 	slog.Info("reaper: removed", obs.SessionKey, id, "reason", reason)
 	return true
