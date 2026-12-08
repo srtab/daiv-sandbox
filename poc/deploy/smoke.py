@@ -1,6 +1,6 @@
 """Smoke check of the whole session path through the router; stdlib only, run inside DAIV's app container.
 
-python - < smoke.py        (SMOKE_URL, SMOKE_API_KEY, SMOKE_BASE_IMAGE, SMOKE_EGRESS_HOST, SMOKE_TIMEOUT_SECONDS)
+python -I - < smoke.py     (SMOKE_URL, SMOKE_API_KEY, SMOKE_BASE_IMAGE, SMOKE_EGRESS_HOST, SMOKE_TIMEOUT_SECONDS)
 """
 
 from __future__ import annotations

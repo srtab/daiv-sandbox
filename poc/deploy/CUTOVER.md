@@ -7,7 +7,7 @@ ends with a **Check:** line, the command and the output that means it worked. Do
 Production is the Swarm stack `daiv`, deployed as user `daiv` from `/home/daiv`. Today it runs on one host, `dip-daiv`
 (daiv-stack's `inventory.ini`). `worker` and `scheduler` run 4 and 1 replicas. Settings are in
 [`env.example`](env.example); host and key operations are in the [README](README.md). `docker` commands need a user
-with Docker access on the host; only deploys must run as `daiv`.
+with Docker access on the host; only deploys, and pulls that need `daiv`'s registry logins, must run as `daiv`.
 
 Sessions from either side are lost on each switch. DAIV starts new ones, because an unknown session id answers 404
 on both sides.
@@ -23,26 +23,27 @@ daiv-stack's `docker-deploy` Ansible role (v6.0.0, `requirements.yml`) deploys `
    script exports `ENVIRONMENT=production`, changes to `/home/daiv` and runs
    `docker stack deploy -c stack.yml daiv --with-registry-auth --prune`.
 
-So each state change below (drain, switch, resume, and each rollback step) is one commit on daiv-stack's `master`,
-deployed in one of two ways:
+So each state change below (drain, switch, resume, and each rollback step) is one merge request (MR) merged into
+daiv-stack's `master`; its pre-commit hook `no-commit-to-branch` blocks direct commits. Each is deployed in one of
+two ways:
 
 - **The pipeline.** In GitLab, CI/CD → Pipelines → Run pipeline on `master`, with the variable
   `ENVIRONMENT=production`, as daiv-stack's README describes.
   - `.gitlab-ci.yml` passes `auto_build_deploy: "true"` to the shared template in `dipops/gitlab-ci-templates`,
     which is not in daiv-stack.
-  - **Operator check:** whether a merge into `master` also deploys production by itself. If it does, merging a
-    commit is its deploy.
-- **By hand**, only when the pipeline is not available, and only for a commit whose one deployed change is in
+  - **Operator check:** whether a merge into `master` also deploys production by itself. If it does, merging an
+    MR is its deploy.
+- **By hand**, only when the pipeline is not available, and only for an MR whose one deployed change is in
   `stack.yml`. This path creates no secret and copies no `env_files` or `configs`. On the host:
 
   ```bash
-  sudo install -o daiv -g daiv -m 0644 <the committed stack.yml> /home/daiv/stack.yml
+  sudo install -o daiv -g daiv -m 0644 <the merged stack.yml> /home/daiv/stack.yml
   sudo -iu daiv sh /home/daiv/bin/deploy.sh
   ```
 
 **Check, after every deploy:** the pipeline's deploy job, or `deploy.sh`, succeeded, and on the host
-`sudo sha256sum /home/daiv/stack.yml` prints the same hash as `git show <commit>:stack.yml | sha256sum` in a
-daiv-stack checkout.
+`sudo sha256sum /home/daiv/stack.yml` prints the same hash as `git show <the MR's merge commit>:stack.yml |
+sha256sum` in a daiv-stack checkout.
 
 Never run `docker stack deploy` by hand as another user or from another directory:
 
@@ -54,8 +55,8 @@ Never run `docker stack deploy` by hand as another user or from another director
   - If that file exists without the login, nothing fails until the first DAIV job on a private session image.
 - The relative paths (`./skills`, `env_files/...`, `configs/...`) resolve from the current directory, and only
   `/home/daiv` holds the copies the role made.
-- A deploy that is not on `master` is undone by the next pipeline run. Its `--prune` removes `sandboxd` and `dialer`,
-  a silent rollback, or it restarts `worker` and `scheduler` mid-cutover.
+- A deploy of a `stack.yml` that is not merged into `master` is undone by the next pipeline run. Its `--prune`
+  removes `sandboxd` and `dialer`, a silent rollback, or it restarts `worker` and `scheduler` mid-cutover.
 
 ## 1. Before the day
 
@@ -72,7 +73,7 @@ Never run `docker stack deploy` by hand as another user or from another director
 
   **Check:** each variable of that file is either set in `stack.yml` or listed there as "not needed".
 
-- The node key comes from the vault, like every other secret. A daiv-stack commit adds it, and is deployed by the
+- The node key comes from the vault, like every other secret. A daiv-stack MR adds it, and is deployed by the
   pipeline (the hand path creates no secret). Nothing mounts it yet. In a daiv-stack checkout:
 
   ```bash
@@ -145,18 +146,21 @@ Never run `docker stack deploy` by hand as another user or from another director
 
 ## 2. Hold and drain
 
-1. Hold daiv-stack for the window. Until step 5 ends (or step 7, on a rollback), only the cutover's commits are
+1. Hold daiv-stack for the window. Until step 5 ends (or step 7, on a rollback), only the cutover's MRs are
    merged into `master`, and nothing else deploys.
    - Renovate's merge requests are merged into `master` by the `DipOps` account. In GitLab, cancel auto-merge on every
      open Renovate merge request of daiv-stack, or close it.
-   - The drain commit also sets `"enabled": false` in `renovate.json`, Renovate's switch for one repository.
+   - The drain MR also sets `"enabled": false` in `renovate.json`, Renovate's switch for one repository.
      **Operator check:** Renovate's settings come from the shared preset `local>dipops/tools/renovate-bot`, which is
      not in daiv-stack. Confirm with its owner that this pauses Renovate for daiv-stack.
    - No scheduled pipeline of daiv-stack runs in the window. **Operator check:** schedules live in the GitLab
-     project's pipeline schedules, not in the repository.
-   - Everyone else who merges into daiv-stack knows about the hold.
+     project's pipeline schedules, not in the repository. Deactivate any active one for the window; the hold's end
+     reactivates it.
+   - Nothing is merged into daiv-sandbox's `main` either. Each deploy resolves `:main` again, so a merge there would
+     move the router, sandboxd and dialer onto a build the smoke never saw.
+   - Everyone else who merges into daiv-stack or daiv-sandbox knows about the hold.
 
-   **Check:** GitLab lists no open daiv-stack merge request with auto-merge set, and no active pipeline schedule.
+   **Check:** GitLab lists no open daiv-stack MR with auto-merge set, and no active pipeline schedule.
 
 2. Pin DAIV's image for the window. Each `docker stack deploy` resolves every image tag again (its default,
    `--resolve-image always`). If `ghcr.io/srtab/daiv:main` moved, `app`, `worker` and `scheduler` would roll to a new
@@ -168,7 +172,7 @@ Never run `docker stack deploy` by hand as another user or from another director
 
    **Check:** it prints the same `ghcr.io/srtab/daiv:main@sha256:<digest>` three times.
 
-3. The drain commit, on daiv-stack's `master`:
+3. The drain MR, merged into daiv-stack's `master`:
    - `worker` and `scheduler` at `replicas: 0` (from 4 and 1);
    - `image:` of `app`, `worker` and `scheduler` set to the pinned value from 2.2;
    - `"enabled": false` in `renovate.json`.
@@ -182,14 +186,15 @@ Never run `docker stack deploy` by hand as another user or from another director
   tasks take a few seconds to stop.
 - `docker service inspect daiv_app daiv_worker daiv_scheduler -f '{{.Spec.TaskTemplate.ContainerSpec.Image}}'` prints
   the pinned value three times.
+- Step 2.1's check still holds: Renovate could have set auto-merge on an MR since.
 
 ## 3. Switch
 
 1. On each host, pull the images on the day, after the last merge to `main`:
 
    ```bash
-   docker pull ghcr.io/srtab/daiv-sandbox-next-browser:main
-   docker pull python:3.14-slim-trixie
+   sudo -iu daiv docker pull ghcr.io/srtab/daiv-sandbox-next-browser:main
+   sudo -iu daiv docker pull python:3.14-slim-trixie
    ```
 
    - sandboxd starts the browser by the `:sha-<short>` tag of its own build. That image's layers match `:main` only if
@@ -205,7 +210,7 @@ Never run `docker stack deploy` by hand as another user or from another director
    docker image inspect ghcr.io/srtab/daiv-sandbox-next-browser:main python:3.14-slim-trixie -f '{{.Id}}'
    ```
 
-2. The switch commit, on daiv-stack's `master`. Starting from the drain commit, it makes exactly these additions:
+2. The switch MR, merged into daiv-stack's `master`. Starting from the drain MR, it makes exactly these additions:
    - in `services:`, the three services of `poc/deploy/stack.yml` (`sandbox`, the router, then `sandboxd` and
      `dialer`) in place of today's `sandbox`;
    - in `networks:`, `egress` (`driver: overlay`), beside `internal` and `daiv`;
@@ -220,35 +225,38 @@ Never run `docker stack deploy` by hand as another user or from another director
 
    `worker` and `scheduler` stay at `replicas: 0`, and the pin stays. DAIV's `SANDBOX_URL` stays
    `http://sandbox:8000`. `env_files/all/sandbox.env` is no longer used; keep it for a rollback. If `internal` is
-   encrypted now, the commit also sets `driver_opts: {encrypted: "true"}` on it.
+   encrypted now, the MR also sets `driver_opts: {encrypted: "true"}` on it.
 
-   **Check, before committing:** in the daiv-stack checkout, both commands exit 0 and print nothing. Neither notices
-   an undeclared network or volume, so compare the file with the list above.
+   **Check, before merging:** in the MR's branch, both commands exit 0 and print nothing. Neither notices an
+   undeclared network or volume, so compare the file with the list above.
 
    ```bash
    ENVIRONMENT=production docker stack config -c stack.yml > /dev/null
    uv run yamllint -d '{rules: {key-duplicates: enable}}' stack.yml
    ```
 
-3. Deploy it. To encrypt `internal` now, use these steps instead:
+3. Merge it and deploy it. To encrypt `internal` now, use these steps instead:
    1. `sudo -iu daiv docker stack rm daiv`.
    2. Repeat `docker network ls -q -f name=daiv_internal` until it prints nothing.
-   3. Deploy the switch commit.
+   3. Merge the switch MR and deploy it.
 
    The cost is a full DAIV outage, from the `stack rm` until the deploy converges. It takes `app`, `db`, `redis` and
    the MCP bridges down, keeping the named volumes (`db-volume`, `redis-volume` and the others).
 
 **Check:**
 
-- `docker service inspect daiv_sandbox -f '{{.UpdateStatus.State}}'` prints `completed`. Repeat until it does:
-  `start-first` with `delay: 60s` keeps today's tasks beside the new routers for a minute or more. `rollback_started`,
-  `rollback_completed` or `paused` means the update failed: go to step 7.
+- `docker service inspect daiv_sandbox -f '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{else}}created{{end}}'` prints
+  `completed`, or `created` on the encrypt-now path only, where the service is new and was never updated. Repeat
+  until it does: `start-first` with `delay: 60s` keeps today's tasks beside the new routers for a minute or more.
+  `rollback_started`, `rollback_completed`, `rollback_paused` or `paused` means the update failed: go to step 7.
 - `docker service ps daiv_sandbox -f desired-state=running --format '{{.Image}} {{.CurrentState}}'` lists only
   `ghcr.io/srtab/daiv-sandbox-router:main` lines, each `Running`.
 - `docker service ls -f name=daiv_` shows `daiv_sandbox` at 2/2, `daiv_sandboxd` and `daiv_dialer` at one per host,
   and `daiv_worker` and `daiv_scheduler` at 0/0.
 - If `internal` was encrypted now, `docker network inspect daiv_internal -f '{{index .Options "encrypted"}}'` prints
   `true`.
+- `docker service inspect daiv_sandbox daiv_sandboxd daiv_dialer -f '{{.Spec.TaskTemplate.ContainerSpec.Image}}'`
+  prints three `ghcr.io/srtab/daiv-sandbox-<router|sandboxd|dialer>:main@sha256:<digest>` values. Record them.
 
 ## 4. Smoke check
 
@@ -288,7 +296,7 @@ while :; do
 done
 ```
 
-In a second terminal, on the host, restart the routers. A forced update changes no setting, so it needs no commit:
+In a second terminal, on the host, restart the routers. A forced update changes no setting, so it needs no MR:
 
 ```bash
 docker service update --detach=false --force daiv_sandbox
@@ -300,12 +308,12 @@ Then stop the loop with Ctrl-C and close the session:
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE -H "X-API-Key: $k" "http://sandbox:8000/session/$sid/?force=true"
 ```
 
-**Check:** the loop prints `204` throughout, or waits or prints `503` during the routers' warm-up, but never `404`.
-The close prints `204`.
+**Check:** the loop never prints `404`. Besides `204`, it may wait, or print `503` during the routers' warm-up, or
+`000` (connection refused or reset) while an old router task stops. The close prints `204`.
 
 ## 5. Resume
 
-The resume commit, on daiv-stack's `master`, sets `worker` and `scheduler` back to `replicas: 4` and `1`. The pin
+The resume MR, merged into daiv-stack's `master`, sets `worker` and `scheduler` back to `replicas: 4` and `1`. The pin
 and the Renovate hold stay. Deploy it.
 
 **Check:**
@@ -314,12 +322,14 @@ and the Renovate hold stay. Deploy it.
 - `docker service ls -f name=daiv_` shows `daiv_worker` at 4/4 and `daiv_scheduler` at 1/1.
 - A DAIV job that uses a sandbox completes, and so does a chat turn.
 - Sentry shows no new error from `sandboxd` or `router`.
+- The router, sandboxd and dialer images print the digests recorded in step 3 (same command).
 
-The chat window ends here. Then end the hold. A commit puts `ghcr.io/srtab/daiv:main` back as the image of `app`,
+The chat window ends here. Then end the hold. An MR puts `ghcr.io/srtab/daiv:main` back as the image of `app`,
 `worker` and `scheduler`, and removes `"enabled": false` from `renovate.json`. Deploy it; DAIV moves to the current
-`:main` if it moved.
+`:main` if it moved. Reactivate any pipeline schedule deactivated in step 2.
 
-**Check:** `docker service ls -f name=daiv_` shows every service at its full replica count.
+**Check:** `docker service ls -f name=daiv_` shows every service at its full replica count, and the router,
+sandboxd and dialer images still print the digests recorded in step 3. Then daiv-sandbox's `main` may move again.
 
 ## 6. Clean up today's resources
 
@@ -361,18 +371,17 @@ On every host where today's service ran. Today's resources carry the label `daiv
 
 ## 7. Roll back
 
-Use this on any failed check of steps 3 to 5. A rollback reverts the cutover's commits on daiv-stack's `master`, one
-deploy at a time, and keeps the drain until the POC's resources are gone.
+Use this on any failed check of steps 3 to 5. A rollback reverts the cutover's MRs on daiv-stack's `master`, one
+deploy at a time, and keeps the drain until the POC's resources are gone. Revert an MR with GitLab's Revert on the
+merged MR, or with `git revert -m 1 <merge>` on a branch and an MR of its own; merge the revert and deploy it.
 
-1. If the resume commit was deployed, revert it (`git revert <resume>`) and deploy, so that `worker` and `scheduler`
-   are at 0 again.
+1. If the resume MR was deployed, revert it and deploy, so that `worker` and `scheduler` are at 0 again.
 
    **Check:** step 2's first two checks: the replicas print `0` twice, and no `worker` or `scheduler` container runs
    on any host.
 
-2. Revert the switch commit (`git revert <switch>`) and deploy. The deploy's `--prune` removes `sandboxd` and
-   `dialer`, and `sandbox` returns to today's image. If `internal` was encrypted in step 3, it stays encrypted; that
-   is harmless.
+2. Revert the switch MR and deploy. The deploy's `--prune` removes `sandboxd` and `dialer`, and `sandbox` returns to
+   today's image. If `internal` was encrypted in step 3, it stays encrypted; that is harmless.
 
    **Check:**
    - `docker service inspect daiv_sandbox -f '{{.UpdateStatus.State}}'` prints `completed`. Repeat until it does.
@@ -392,8 +401,8 @@ deploy at a time, and keeps the drain until the POC's resources are gone.
    **Check:** `docker ps -aq --filter label=daiv.poc.kind` and `docker volume ls -q --filter label=daiv.poc.kind`
    print nothing.
 
-4. Revert the drain commit (`git revert <drain>`) and deploy. This brings `worker` and `scheduler` back, and ends the
-   pin and the Renovate hold.
+4. Revert the drain MR and deploy. This brings `worker` and `scheduler` back, and ends the pin and the Renovate
+   hold. Reactivate any pipeline schedule deactivated in step 2; daiv-sandbox's `main` may move again.
 
    **Check:**
    - `docker service inspect daiv_worker daiv_scheduler -f '{{.Spec.Mode.Replicated.Replicas}}'` prints `4` and `1`.

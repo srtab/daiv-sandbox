@@ -78,7 +78,7 @@ services hold the new key and others the old one, and calls between them answer 
 The node key is `daiv_sandbox_node_api_key`; the client key, the one DAIV sends, is `daiv_sandbox_api_key`. Below,
 `<key>` is the one being rotated.
 
-1. Add the new secret under a new name, `<key>_2`, through the vault. A daiv-stack commit adds it, and is deployed by
+1. Add the new secret under a new name, `<key>_2`, through the vault. A daiv-stack MR adds it, and is deployed by
    the pipeline before DAIV is drained; nothing mounts it yet. In a daiv-stack checkout:
 
    ```bash
@@ -98,7 +98,7 @@ The node key is `daiv_sandbox_node_api_key`; the client key, the one DAIV sends,
    scales `worker` and `scheduler` back and returns the services to the old key.
 
 2. Drain DAIV: `docker service scale <stack>_worker=0 <stack>_scheduler=0`.
-3. Prepare this edit of the stack files; step 6 commits it. Point every entry of the key at the new secret with
+3. Prepare this edit of the stack files; step 6 merges it. Point every entry of the key at the new secret with
    `source:`, and keep the old name as `target:` so the file inside the containers keeps its path. Declare the new
    secret. For the node key, in `stack.yml`:
 
@@ -155,7 +155,7 @@ The node key is `daiv_sandbox_node_api_key`; the client key, the one DAIV sends,
 
 5. Scale DAIV back to the counts in `daiv-stack/stack.yml`:
    `docker service scale <stack>_worker=4 <stack>_scheduler=1`.
-6. Remove the old key. A daiv-stack commit carries the edit of step 3, removes the old secret's declarations from the
+6. Remove the old key. A daiv-stack MR carries the edit of step 3, removes the old secret's declarations from the
    stack files, and removes its entry from `docker_secrets` and its `vault_<key>` variable from the vault. Deploy it,
    then end the hold. The deploy never removes a secret, so remove the old one by hand:
 
