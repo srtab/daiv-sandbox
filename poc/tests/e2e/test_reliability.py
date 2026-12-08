@@ -360,6 +360,7 @@ def test_r5_docker_fault_is_503(api, node_a, new_session, docker, docker_fault, 
 
 
 def test_r6_node_loss(api, api2, node_a, new_session, docker):
+    wait_nodes(api, api2, live={"node-a", "node-b"})
     on: dict[str, str] = {}
     for _ in range(6):
         sid = new_session()
@@ -375,7 +376,7 @@ def test_r6_node_loss(api, api2, node_a, new_session, docker):
         return client.post(f"/session/{sid}/fs/ls", json={"path": "/workspace/repo"}).status_code
 
     with node_down(docker, "node-b", "stop"):
-        wait_nodes(api, api2, draining={"node-b"})
+        wait_nodes(api, api2, draining={"node-b"}, stale={"node-b"})
         for router in (api, api2):
             resp = router.post(f"/session/{on['node-b']}/fs/ls", json={"path": "/workspace/repo"})
             assert resp.status_code == 503, resp.text

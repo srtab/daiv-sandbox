@@ -99,8 +99,14 @@ def node_a() -> Iterator[httpx.Client]:
 
 
 def wait_nodes(*routers: httpx.Client, timeout: float = 30, **states: set[str]) -> None:
-    """Polls GET /-/nodes/ on each router until every named node is in its state, e.g. live={"node-a", "node-b"}."""
-    want = {name: state for state, names in states.items() for name in names}
+    """Polls GET /-/nodes/ on each router until every named node is in its state, e.g. live={"node-a", "node-b"}.
+
+    A node named under several states may be in any of them.
+    """
+    want: dict[str, set[str]] = {}
+    for state, names in states.items():
+        for name in names:
+            want.setdefault(name, set()).add(state)
     deadline = time.monotonic() + timeout
     for router in routers:
         while True:
@@ -110,7 +116,7 @@ def wait_nodes(*routers: httpx.Client, timeout: float = 30, **states: set[str]) 
                 got = {n["name"]: n["state"] for n in resp.json()} if resp.status_code == 200 else {}
             except (httpx.TransportError, ValueError) as exc:
                 last, got = repr(exc), {}
-            if all(got.get(name) == state for name, state in want.items()):
+            if all(got.get(name) in accepted for name, accepted in want.items()):
                 break
             if time.monotonic() >= deadline:
                 pytest.fail(f"{router.base_url} did not list {want} within {timeout} s; last listing: {last}")
