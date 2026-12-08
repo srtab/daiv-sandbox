@@ -20,6 +20,7 @@ from websockets.sync.client import ClientConnection, connect
 
 READ_CHUNK = 64 << 10
 ERROR_PAGE = "chrome-error://chromewebdata/"
+ABORTED = "net::ERR_ABORTED"
 
 
 class CdpError(RuntimeError):
@@ -193,14 +194,14 @@ class Cdp:
         return target
 
     def navigate(self, target: str, url: str) -> dict:
-        """Navigate and wait for the new document; returns Page.navigate's result (`errorText` on failure)."""
+        """Navigate and wait for the new document; returns Page.navigate's result (`errorText` on failure).
+
+        An aborted navigation leaves the previous document in place, with no error page to wait for.
+        """
         result = self.call("Page.navigate", {"url": url}, target=target)
-        for _ in range(3):
-            if result.get("errorText") != "net::ERR_ABORTED":
-                break
-            time.sleep(0.5)
-            result = self.call("Page.navigate", {"url": url}, target=target)
-        self.wait_for_document(target, ERROR_PAGE if result.get("errorText") else url)
+        error = result.get("errorText")
+        if error != ABORTED:
+            self.wait_for_document(target, ERROR_PAGE if error else url)
         return result
 
     def wait_for_document(self, target: str, url: str, timeout: float = 30) -> None:
