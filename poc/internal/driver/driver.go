@@ -46,6 +46,19 @@ type Driver interface {
 	PathExists(ctx context.Context, id, path string) (bool, error)
 	ImagePresent(ctx context.Context, ref string) (bool, error)
 	PullImage(ctx context.Context, ref string) error
+
+	ListBrowsers(ctx context.Context, node string) ([]BrowserRef, error)
+	ListWorkspaces(ctx context.Context, node string) ([]Workspace, error)
+	RemoveWorkspace(ctx context.Context, name string) error
+}
+
+type BrowserRef struct {
+	ID, SessionID string
+}
+
+type Workspace struct {
+	Name      string
+	CreatedAt time.Time
 }
 
 type BrowserSpec struct {
@@ -83,4 +96,6 @@ type InitFile struct {
 type State struct {
 	ID, Node        string
 	Running, Paused bool
+	FinishedAt      time.Time // zero when unknown; only Inspect fills it
+	Workspace       string
 }

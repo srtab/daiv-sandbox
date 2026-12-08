@@ -334,7 +334,7 @@ func TestSandboxSettings(t *testing.T) {
 		t.Errorf("workspace volume labels %v", vol.Labels)
 	}
 
-	want := driver.State{ID: id, Node: testNode, Running: true}
+	want := driver.State{ID: id, Node: testNode, Running: true, Workspace: ws}
 	if st, err := testDriver.Inspect(ctx, id); err != nil || st != want {
 		t.Errorf("Inspect = %+v, %v; want %+v", st, err, want)
 	}
@@ -654,4 +654,109 @@ func TestEnsureAgentConcurrent(t *testing.T) {
 		t.Errorf("agent binary content differs: %s", got)
 	}
 	attach(t, id)
+}
+
+func TestInspectReportsFinishedAtAndWorkspace(t *testing.T) {
+	ctx := testCtx(t)
+	id := start(t, newSpec())
+	st, err := testDriver.Inspect(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.FinishedAt.IsZero() {
+		t.Errorf("running sandbox FinishedAt = %v, want zero", st.FinishedAt)
+	}
+	if !strings.HasPrefix(st.Workspace, workspacePrefix) {
+		t.Errorf("Workspace = %q, want %q prefix", st.Workspace, workspacePrefix)
+	}
+	if err := testDriver.Stop(ctx, id, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	st, err = testDriver.Inspect(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(st.FinishedAt); d < -time.Minute || d > time.Minute {
+		t.Errorf("FinishedAt = %v, want within a minute of now", st.FinishedAt)
+	}
+}
+
+func TestListReportsWorkspace(t *testing.T) {
+	ctx := testCtx(t)
+	id := create(t, newSpec())
+	want, err := testDriver.Inspect(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states, err := testDriver.List(ctx, testNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range states {
+		if st.ID == id {
+			if st.Workspace == "" || st.Workspace != want.Workspace {
+				t.Errorf("List Workspace = %q, want %q", st.Workspace, want.Workspace)
+			}
+			return
+		}
+	}
+	t.Fatalf("sandbox %s not listed", id)
+}
+
+func TestListBrowsersByNode(t *testing.T) {
+	ctx := testCtx(t)
+	other := newBrowserSpec()
+	other.Node = testNode + "-other"
+	mine := newBrowserSpec()
+	id := createBrowser(t, mine)
+	createBrowser(t, other)
+
+	refs, err := testDriver.ListBrowsers(ctx, testNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].ID != id || refs[0].SessionID != mine.SessionID {
+		t.Fatalf("ListBrowsers = %+v, want only {%s %s}", refs, id, mine.SessionID)
+	}
+}
+
+func TestListAndRemoveWorkspaces(t *testing.T) {
+	ctx := testCtx(t)
+	id := create(t, newSpec())
+	st, err := testDriver.Inspect(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := st.Workspace
+	t.Cleanup(func() { removeVolume(ws) })
+
+	list, err := testDriver.ListWorkspaces(ctx, testNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, w := range list {
+		if w.Name == ws {
+			found = true
+			if w.CreatedAt.IsZero() {
+				t.Error("CreatedAt is zero")
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("workspace %s not listed: %+v", ws, list)
+	}
+
+	if err := testDriver.Remove(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := testDriver.RemoveWorkspace(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testDriver.c.VolumeInspect(ctx, ws); !cerrdefs.IsNotFound(err) {
+		t.Errorf("workspace %s still there: %v", ws, err)
+	}
+	if err := testDriver.RemoveWorkspace(ctx, ws); err != nil {
+		t.Errorf("second RemoveWorkspace = %v, want nil", err)
+	}
 }

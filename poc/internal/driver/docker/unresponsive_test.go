@@ -41,9 +41,11 @@ func unresponsiveDaemon(t *testing.T) *client.Client {
 func TestUnresponsiveDaemonIsUnavailable(t *testing.T) {
 	d := &Driver{c: unresponsiveDaemon(t), apiTimeout: 100 * time.Millisecond, callTimeout: time.Hour}
 	calls := map[string]func(context.Context) error{
-		"Inspect": func(ctx context.Context) error { _, err := d.Inspect(ctx, "abc"); return err },
-		"Start":   func(ctx context.Context) error { return d.Start(ctx, "abc") },
-		"List":    func(ctx context.Context) error { _, err := d.List(ctx, "node-a"); return err },
+		"Inspect":        func(ctx context.Context) error { _, err := d.Inspect(ctx, "abc"); return err },
+		"Start":          func(ctx context.Context) error { return d.Start(ctx, "abc") },
+		"List":           func(ctx context.Context) error { _, err := d.List(ctx, "node-a"); return err },
+		"ListBrowsers":   func(ctx context.Context) error { _, err := d.ListBrowsers(ctx, "node-a"); return err },
+		"ListWorkspaces": func(ctx context.Context) error { _, err := d.ListWorkspaces(ctx, "node-a"); return err },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -178,12 +180,13 @@ func TestHungDockerCallIsBoundedByCallTimeout(t *testing.T) {
 			_, err := d.CreateBrowser(ctx, driver.BrowserSpec{Image: "img"})
 			return err
 		},
-		"StartBrowser":  func(ctx context.Context) error { return d.StartBrowser(ctx, "brw") },
-		"StopBrowser":   func(ctx context.Context) error { return d.StopBrowser(ctx, "brw", time.Second) },
-		"RemoveBrowser": func(ctx context.Context) error { return d.RemoveBrowser(ctx, "brw") },
-		"UpdateBrowser": func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1) },
-		"CopyFiles":     func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
-		"PathExists":    func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
+		"StartBrowser":    func(ctx context.Context) error { return d.StartBrowser(ctx, "brw") },
+		"StopBrowser":     func(ctx context.Context) error { return d.StopBrowser(ctx, "brw", time.Second) },
+		"RemoveBrowser":   func(ctx context.Context) error { return d.RemoveBrowser(ctx, "brw") },
+		"UpdateBrowser":   func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1) },
+		"CopyFiles":       func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
+		"PathExists":      func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
+		"RemoveWorkspace": func(ctx context.Context) error { return d.RemoveWorkspace(ctx, "ws") },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {

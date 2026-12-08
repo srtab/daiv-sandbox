@@ -30,6 +30,7 @@ type fakeDriver struct {
 
 	mu         sync.Mutex
 	containers map[string]*fakeContainer
+	volumes    map[string]time.Time // workspace volume name -> creation time
 	aliases    map[string]string
 	created    []string
 
@@ -78,12 +79,15 @@ type fakeContainer struct {
 	extension string
 	tabs      []string
 	oomKilled bool
+
+	workspace  string
+	finishedAt time.Time
 }
 
 var _ driver.Driver = (*fakeDriver)(nil)
 
 func newFakeDriver(t *testing.T) *fakeDriver {
-	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{}}
+	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{}, volumes: map[string]time.Time{}}
 }
 
 func randomContainerID() string {
@@ -129,7 +133,9 @@ func (f *fakeDriver) Create(_ context.Context, s driver.SandboxSpec) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.initCopies += len(s.InitFiles)
-	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run, files: fileMap(s.InitFiles)}
+	ws := "daiv-poc-ws-" + id[:16]
+	f.volumes[ws] = time.Now()
+	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run, files: fileMap(s.InitFiles), workspace: ws}
 	f.created = append(f.created, id)
 	return id, nil
 }
@@ -222,6 +228,9 @@ func (f *fakeDriver) stopLocked(c *fakeContainer) {
 		conn.Close()
 	}
 	c.conns = nil
+	if c.running {
+		c.finishedAt = time.Now()
+	}
 	c.running, c.paused, c.launched = false, false, false
 }
 
@@ -238,7 +247,7 @@ func (f *fakeDriver) Stop(_ context.Context, id string, timeout time.Duration) e
 	return nil
 }
 
-func (f *fakeDriver) Remove(_ context.Context, id string, _ bool) error {
+func (f *fakeDriver) Remove(_ context.Context, id string, withWorkspace bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ops = append(f.ops, "Remove")
@@ -248,6 +257,9 @@ func (f *fakeDriver) Remove(_ context.Context, id string, _ bool) error {
 	}
 	f.stopLocked(c)
 	delete(f.containers, c.id)
+	if withWorkspace {
+		delete(f.volumes, c.workspace)
+	}
 	for name, real := range f.aliases {
 		if real == c.id {
 			delete(f.aliases, name)
@@ -263,7 +275,10 @@ func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error)
 	if err != nil {
 		return driver.State{}, err
 	}
-	return driver.State{ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused}, nil
+	return driver.State{
+		ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused,
+		FinishedAt: c.finishedAt, Workspace: c.workspace,
+	}, nil
 }
 
 func (f *fakeDriver) List(_ context.Context, node string) ([]driver.State, error) {
@@ -272,7 +287,9 @@ func (f *fakeDriver) List(_ context.Context, node string) ([]driver.State, error
 	var out []driver.State
 	for _, c := range f.containers {
 		if c.spec.Node == node {
-			out = append(out, driver.State{ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused})
+			out = append(out, driver.State{
+				ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused, Workspace: c.workspace,
+			})
 		}
 	}
 	return out, nil
@@ -659,4 +676,46 @@ func (f *fakeDriver) journal() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.ops)
+}
+
+func (f *fakeDriver) ListBrowsers(_ context.Context, node string) ([]driver.BrowserRef, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []driver.BrowserRef
+	for _, c := range f.containers {
+		if b := c.browser; b != nil && b.Node == node {
+			out = append(out, driver.BrowserRef{ID: c.id, SessionID: b.SessionID})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeDriver) ListWorkspaces(_ context.Context, _ string) ([]driver.Workspace, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []driver.Workspace
+	for name, created := range f.volumes {
+		out = append(out, driver.Workspace{Name: name, CreatedAt: created})
+	}
+	return out, nil
+}
+
+func (f *fakeDriver) RemoveWorkspace(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ops = append(f.ops, "RemoveWorkspace "+name)
+	delete(f.volumes, name)
+	return nil
+}
+
+func (f *fakeDriver) setFinished(id string, t time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.containers[id].finishedAt = t
+}
+
+func (f *fakeDriver) addVolume(name string, created time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.volumes[name] = created
 }

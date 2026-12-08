@@ -431,8 +431,18 @@ func (d *Driver) Inspect(ctx context.Context, id string) (driver.State, error) {
 	st := driver.State{ID: c.ID, Node: c.Config.Labels[labelNode]}
 	if c.State != nil {
 		st.Running, st.Paused = c.State.Running, c.State.Paused
+		st.FinishedAt = parseDockerTime(c.State.FinishedAt)
 	}
+	st.Workspace = c.Config.Labels[labelWorkspace]
 	return st, nil
+}
+
+func parseDockerTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil || t.Year() <= 1 {
+		return time.Time{}
+	}
+	return t
 }
 
 func (d *Driver) List(ctx context.Context, node string) ([]driver.State, error) {
@@ -452,10 +462,11 @@ func (d *Driver) List(ctx context.Context, node string) ([]driver.State, error) 
 	for _, c := range cs {
 		paused := c.State == container.StatePaused
 		out = append(out, driver.State{
-			ID:      c.ID,
-			Node:    c.Labels[labelNode],
-			Running: c.State == container.StateRunning || paused,
-			Paused:  paused,
+			ID:        c.ID,
+			Node:      c.Labels[labelNode],
+			Running:   c.State == container.StateRunning || paused,
+			Paused:    paused,
+			Workspace: c.Labels[labelWorkspace],
 		})
 	}
 	return out, nil
@@ -865,6 +876,53 @@ func (d *Driver) FindBrowser(ctx context.Context, node, sessionID string) (drive
 		st.MemoryBytes, st.NanoCPUs = c.HostConfig.Memory, c.HostConfig.NanoCPUs
 	}
 	return st, nil
+}
+
+func (d *Driver) ListBrowsers(ctx context.Context, node string) ([]driver.BrowserRef, error) {
+	ctx, cancel := context.WithTimeout(ctx, d.apiTimeout)
+	defer cancel()
+	cs, err := d.c.ContainerList(ctx, container.ListOptions{
+		All: true,
+		Filters: filters.NewArgs(
+			filters.Arg("label", labelKind+"="+kindBrowser),
+			filters.Arg("label", labelNode+"="+node),
+		),
+	})
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	out := make([]driver.BrowserRef, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, driver.BrowserRef{ID: c.ID, SessionID: c.Labels[labelSession]})
+	}
+	return out, nil
+}
+
+func (d *Driver) ListWorkspaces(ctx context.Context, node string) ([]driver.Workspace, error) {
+	ctx, cancel := context.WithTimeout(ctx, d.apiTimeout)
+	defer cancel()
+	resp, err := d.c.VolumeList(ctx, volume.ListOptions{Filters: filters.NewArgs(
+		filters.Arg("label", labelKind+"="+kindWorkspace),
+		filters.Arg("label", labelNode+"="+node),
+	)})
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	out := make([]driver.Workspace, 0, len(resp.Volumes))
+	for _, v := range resp.Volumes {
+		created, _ := time.Parse(time.RFC3339Nano, v.CreatedAt)
+		out = append(out, driver.Workspace{Name: v.Name, CreatedAt: created})
+	}
+	return out, nil
+}
+
+func (d *Driver) RemoveWorkspace(ctx context.Context, name string) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	if err := d.c.VolumeRemove(ctx, name, false); err != nil && !cerrdefs.IsNotFound(err) {
+		return unavailable(err)
+	}
+	return nil
 }
 
 func (d *Driver) StartBrowser(ctx context.Context, id string) error {
