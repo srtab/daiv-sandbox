@@ -207,7 +207,10 @@ func (m *Manager) discard(ctx context.Context, id, cid string) {
 	defer cancel()
 	m.dropTimers(id)
 	m.forget(id)
-	if err := m.d.Remove(ctx, cid, true); err != nil {
+	switch err := m.d.Remove(ctx, cid, true); {
+	case errors.Is(err, driver.ErrNotFound):
+		slog.Info("the failed sandbox was already gone", obs.SessionKey, id)
+	case err != nil:
 		slog.Error("removing a failed sandbox failed", obs.SessionKey, id, "error", err)
 	}
 	if m.store != nil {
