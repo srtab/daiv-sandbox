@@ -61,6 +61,7 @@ type fakeDriver struct {
 	beforeInspect func(id string)
 	removeErr     map[string]error
 	listErr       map[string]error // by method: List, ListBrowsers or ListWorkspaces
+	listHangs     bool
 }
 
 type fakeContainer struct {
@@ -298,8 +299,13 @@ func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error)
 	}, nil
 }
 
-func (f *fakeDriver) List(_ context.Context, node string) ([]driver.State, error) {
+func (f *fakeDriver) List(ctx context.Context, node string) ([]driver.State, error) {
 	f.mu.Lock()
+	if f.listHangs {
+		f.mu.Unlock()
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if err := f.listErr["List"]; err != nil {
 		f.mu.Unlock()
 		return nil, err

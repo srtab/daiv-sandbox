@@ -36,6 +36,7 @@ const (
 	callTimeout    = 10 * time.Minute
 	execOutputMax  = agent.OutputCap + 4096
 	maxNanoCPUs    = 1 << 62
+	drainFile      = "draining"
 )
 
 var (
@@ -55,8 +56,6 @@ func (e egressError) Unwrap() []error { return []error{ErrInvalidEgress, e.err} 
 
 // Manager owns this node's sandboxes and one link per running sandbox. It takes no session
 // locks itself: callers hold locks around every call on a session.
-const drainFile = "draining"
-
 type Manager struct {
 	cfg     Config
 	d       driver.Driver

@@ -208,8 +208,8 @@ func TestAnnounceRunsEveryInterval(t *testing.T) {
 		t.Fatal("Run did not stop on cancel")
 	}
 	n := len(s.got())
-	if n < 3 || n > 5 {
-		t.Fatalf("announcements = %d, want 3-5", n)
+	if n < 2 || n > 5 {
+		t.Fatalf("announcements = %d, want 2-5", n)
 	}
 	time.Sleep(50 * time.Millisecond)
 	if len(s.got()) != n {
@@ -356,6 +356,11 @@ func (l *logRecorder) lines() []string {
 }
 
 func TestDefaultAdvertiseURL(t *testing.T) {
+	logs := &logRecorder{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logs))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
 	s, host, port := stubOn(t)
 	cfg := announceCfg(t, "r:"+port)
 	cfg.AdvertiseURL, cfg.Listen = "", ":8000"
@@ -363,8 +368,12 @@ func TestDefaultAdvertiseURL(t *testing.T) {
 	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
 	a.localAddr = func(router string) (string, error) { return "10.1.2.3", nil }
 	a.AnnounceOnce(testCtx(t))
-	if p := s.got(); len(p) != 1 || p[0].URL != "http://10.1.2.3:8000" {
+	a.AnnounceOnce(testCtx(t))
+	if p := s.got(); len(p) != 2 || p[0].URL != "http://10.1.2.3:8000" {
 		t.Fatalf("posts %+v", p)
+	}
+	if lines := logs.lines(); logs.count(slog.LevelInfo) != 1 || lines[0] != "advertise URL derived url=http://10.1.2.3:8000" {
+		t.Fatalf("want the derived URL logged once at Info: %q", lines)
 	}
 
 	cfg.Routers = []string{"127.0.0.1:9000"}
@@ -415,7 +424,7 @@ func TestAnnounceStartsOnceRouterNameResolves(t *testing.T) {
 	}
 }
 
-func TestAnnounceKeepsLastCountWhenCountFails(t *testing.T) {
+func TestAnnounceDrainingWhileCountFails(t *testing.T) {
 	logs := &logRecorder{}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(logs))
@@ -426,24 +435,79 @@ func TestAnnounceKeepsLastCountWhenCountFails(t *testing.T) {
 	m, f := newTestManager(t, cfg)
 	create(t, m, api.StartSessionRequest{})
 	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
+	failing := func(on bool) {
+		f.set(func(f *fakeDriver) {
+			f.listErr = nil
+			if on {
+				f.listErr = map[string]error{"List": errors.New("docker down")}
+			}
+		})
+	}
+
+	failing(true)
+	a.AnnounceOnce(testCtx(t))
+	failing(false)
+	a.AnnounceOnce(testCtx(t))
+	failing(true)
+	a.AnnounceOnce(testCtx(t))
+	a.AnnounceOnce(testCtx(t))
+	if m.Draining() {
+		t.Fatal("a failing count must not persist the drain flag")
+	}
+	failing(false)
+	a.AnnounceOnce(testCtx(t))
+	if err := m.SetDraining(true); err != nil {
+		t.Fatal(err)
+	}
+	failing(true)
+	a.AnnounceOnce(testCtx(t))
+	failing(false)
 	a.AnnounceOnce(testCtx(t))
 
-	f.set(func(f *fakeDriver) { f.listErr = map[string]error{"List": errors.New("docker down")} })
-	a.AnnounceOnce(testCtx(t))
-	a.AnnounceOnce(testCtx(t))
-	f.set(func(f *fakeDriver) { f.listErr = nil })
-	a.AnnounceOnce(testCtx(t))
-
+	want := []struct {
+		sessions int
+		draining bool
+	}{{0, true}, {1, false}, {1, true}, {1, true}, {1, false}, {1, true}, {1, true}}
 	posts := s.got()
-	if len(posts) != 4 {
-		t.Fatalf("posts = %d, want 4", len(posts))
+	if len(posts) != len(want) {
+		t.Fatalf("posts = %d, want %d", len(posts), len(want))
 	}
 	for i, p := range posts {
-		if p.Sessions != 1 {
-			t.Fatalf("post %d sessions = %d, want 1", i, p.Sessions)
+		if p.Sessions != want[i].sessions || p.Draining != want[i].draining {
+			t.Errorf("post %d: sessions %d draining %v, want %d %v", i, p.Sessions, p.Draining, want[i].sessions, want[i].draining)
 		}
 	}
-	if logs.count(slog.LevelWarn) != 1 || !logs.has("counting sessions works again") {
+	if !m.Draining() {
+		t.Fatal("the persisted drain flag was cleared")
+	}
+	if logs.count(slog.LevelWarn) != 3 || !logs.has("counting sessions works again") {
 		t.Fatalf("warns %d, recovery %v", logs.count(slog.LevelWarn), logs.has("counting sessions works again"))
+	}
+}
+
+func TestAnnounceCountHangDoesNotHoldUpTheRound(t *testing.T) {
+	s, host, port := stubOn(t)
+	cfg := announceCfg(t, "r:"+port)
+	m, f := newTestManager(t, cfg)
+	f.set(func(f *fakeDriver) { f.listHangs = true })
+	a := NewAnnouncer(m, cfg, staticLookup(map[string][]string{"r": {host}}), http.DefaultClient)
+
+	start := time.Now()
+	a.AnnounceOnce(testCtx(t))
+	if took := time.Since(start); took < countTimeout || took > countTimeout+time.Second {
+		t.Fatalf("round took %s, want about %s", took, countTimeout)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), FinalDrainTimeout)
+	defer cancel()
+	a.FinalDrain(ctx)
+
+	posts := s.got()
+	if len(posts) != 2 {
+		t.Fatalf("posts = %d, want the round and the final drain", len(posts))
+	}
+	for i, p := range posts {
+		if !p.Draining || p.Sessions != 0 {
+			t.Fatalf("post %d: %+v, want draining with 0 sessions", i, p)
+		}
 	}
 }

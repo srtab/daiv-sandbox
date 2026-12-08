@@ -17,7 +17,12 @@ import (
 	"github.com/srtab/daiv-sandbox/poc/internal/obs"
 )
 
-const announceTimeout = 2 * time.Second
+const (
+	announceTimeout = 2 * time.Second
+	countTimeout    = 2 * time.Second
+
+	FinalDrainTimeout = countTimeout + announceTimeout
+)
 
 type Announcer struct {
 	m      *Manager
@@ -70,10 +75,10 @@ func (a *Announcer) announce(ctx context.Context, forceDrain bool) {
 	if err != nil {
 		return
 	}
-	sessions := a.sessionCount(ctx)
+	sessions, counted := a.sessionCount(ctx)
 	body, err := json.Marshal(api.NodeAnnouncement{
 		Name: a.cfg.Node, URL: advertise, Sessions: sessions, Version: obs.Version,
-		Draining: forceDrain || a.m.Draining(), ClockWarning: a.cfg.ClockWarning,
+		Draining: forceDrain || !counted || a.m.Draining(), ClockWarning: a.cfg.ClockWarning,
 	})
 	if err != nil {
 		slog.Warn("announce skipped: encoding failed", "error", err)
@@ -129,7 +134,7 @@ func (a *Announcer) advertiseURL() (string, error) {
 	switch {
 	case err != nil && !failed:
 		slog.Warn("announce skipped: cannot derive the advertise URL; set POC_ADVERTISE_URL", "error", err)
-	case err == nil && failed:
+	case err == nil:
 		slog.Info("advertise URL derived", "url", u)
 	}
 	return u, err
@@ -150,23 +155,25 @@ func (a *Announcer) deriveAdvertiseURL() (string, error) {
 	return "http://" + net.JoinHostPort(host, port), nil
 }
 
-// sessionCount falls back to the last known count so a Docker hiccup does not make the node look stale.
-func (a *Announcer) sessionCount(ctx context.Context) int {
+// sessionCount returns the last known count and false when counting fails, so the node announces itself draining.
+func (a *Announcer) sessionCount(ctx context.Context) (int, bool) {
+	ctx, cancel := context.WithTimeout(ctx, countTimeout)
+	defer cancel()
 	n, err := a.m.Count(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil {
 		if !a.countFail {
-			slog.Warn("counting sessions failed; announcing the last known count", "count", a.lastCount, "error", err)
+			slog.Warn("counting sessions failed; announcing draining until it works again", "count", a.lastCount, "error", err)
 		}
 		a.countFail = true
-		return a.lastCount
+		return a.lastCount, false
 	}
 	if a.countFail {
 		slog.Info("counting sessions works again")
 	}
 	a.countFail, a.lastCount = false, n
-	return n
+	return n, true
 }
 
 func (a *Announcer) post(ctx context.Context, target string, body []byte) error {

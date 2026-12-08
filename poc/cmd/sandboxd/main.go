@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,7 +28,6 @@ const (
 	agentFileName     = "daiv-agent"
 	readHeaderTimeout = 30 * time.Second
 	shutdownTimeout   = 30 * time.Second
-	finalDrainTimeout = 2 * time.Second
 	healthTimeout     = 3 * time.Second
 	drainTimeout      = 5 * time.Second
 )
@@ -122,7 +122,8 @@ func run(cfg node.Config) error {
 	if len(cfg.Routers) > 0 {
 		announcer = node.NewAnnouncer(m, cfg, nil, &http.Client{})
 		obs.Go("announce", func() { announcer.Run(ctx) })
-		slog.Info("announcing", "routers", cfg.Routers, "url", cfg.AdvertiseURL, "interval", cfg.AnnounceInterval)
+		slog.Info("announcing", "routers", cfg.Routers, "url", cmp.Or(cfg.AdvertiseURL, "derived on the first announcement"),
+			"interval", cfg.AnnounceInterval)
 	}
 	srv := &http.Server{
 		Addr:              cfg.Listen,
@@ -140,7 +141,7 @@ func run(cfg node.Config) error {
 	}
 	slog.Info("shutting down")
 	if announcer != nil {
-		fctx, fcancel := context.WithTimeout(context.Background(), finalDrainTimeout)
+		fctx, fcancel := context.WithTimeout(context.Background(), node.FinalDrainTimeout)
 		announcer.FinalDrain(fctx)
 		fcancel()
 	}
