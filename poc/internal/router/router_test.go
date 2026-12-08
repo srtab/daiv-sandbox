@@ -509,6 +509,36 @@ func TestWarmupWaitEndsWithTheRequestContext(t *testing.T) {
 	}
 }
 
+func TestWarmupWaitEndsWhenTheClientGoesAway(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
+	rt := newHandler(Config{ClientKey: clientKey, NodeKey: nodeKey}, clock)
+	returned := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(returned)
+		rt.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/session/node-z."+hexID+"/", nil)
+	req.Header.Set("X-API-Key", clientKey)
+	go func() {
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	clock.waitArmed(t, 1)
+	cancel()
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the parked request outlived its client")
+	}
+	if n := clock.armedCount(); n != 1 {
+		t.Fatalf("%d waits armed, want 1", n)
+	}
+}
+
 func TestLoadConfigForgetMustExceedLiveWindow(t *testing.T) {
 	for _, forget := range []string{"15", "14", "1"} {
 		setRouterEnv(t, map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n", "POC_NODE_FORGET_SECONDS": forget})
