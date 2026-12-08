@@ -1,13 +1,13 @@
-make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+make: Entering directory '<repo>/poc'
 cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k ""
-/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+<repo>/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
 The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
 
   warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
 ============================= test session starts ==============================
-platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/.venv/bin/python
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- <repo>/.venv/bin/python
 cachedir: .pytest_cache
-rootdir: /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30
+rootdir: <repo>
 configfile: pyproject.toml
 plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
@@ -102,17 +102,17 @@ poc/tests/e2e/test_smoke.py::test_today_compatible_harness PASSED        [100%]
 
 =============================== warnings summary ===============================
 poc/tests/e2e/test_browser.py::test_b4_localhost[no-egress]
-  /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/tests/e2e/test_browser.py:383: UserWarning: attempt 1 overlapped a crash of Chromium's network service; repeated
+  <repo>/poc/tests/e2e/test_browser.py:383: UserWarning: attempt 1 overlapped a crash of Chromium's network service; repeated
     despite_network_crashes(container, functools.partial(load, c, target, url))
 
 poc/tests/e2e/test_browser.py::test_b13_websockets
-  /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/tests/e2e/test_browser.py:584: UserWarning: Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake
+  <repo>/poc/tests/e2e/test_browser.py:584: UserWarning: Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake
     warnings.warn("Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake", stacklevel=1)
 
 poc/tests/e2e/test_browser.py::test_b13_websockets
-  /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/tests/e2e/test_browser.py:588: UserWarning: attempt 1 overlapped a crash of Chromium's network service; repeated
+  <repo>/poc/tests/e2e/test_browser.py:588: UserWarning: attempt 1 overlapped a crash of Chromium's network service; repeated
     other = despite_network_crashes(container, functools.partial(ws_echo, c, target, "B13-other-origin"))
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 ======= 84 passed, 1 skipped, 1 xfailed, 3 warnings in 959.15s (0:15:59) =======
-make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+make: Leaving directory '<repo>/poc'

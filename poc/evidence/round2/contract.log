@@ -1,10 +1,10 @@
-make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
-cd ~/work/personal/daiv && POC_URL=http://localhost:9001 PYTHONDONTWRITEBYTECODE=1 \
-	uv run --no-sync pytest -c pyproject.toml --rootdir . /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/tests/contract -p no:cacheprovider --no-cov -v -k ""
+make: Entering directory '<repo>/poc'
+cd <daiv> && POC_URL=http://localhost:9001 PYTHONDONTWRITEBYTECODE=1 \
+	uv run --no-sync pytest -c pyproject.toml --rootdir . <repo>/poc/tests/contract -p no:cacheprovider --no-cov -v -k ""
 ============================= test session starts ==============================
-platform linux -- Python 3.14.0, pytest-9.2.0, pluggy-1.7.0 -- /home/sfr/work/personal/daiv/.venv/bin/python
+platform linux -- Python 3.14.0, pytest-9.2.0, pluggy-1.7.0 -- <daiv>/.venv/bin/python
 django: version: 6.1.3, settings: daiv.settings.test (from env)
-rootdir: /home/sfr/work/personal/daiv
+rootdir: <daiv>
 configfile: pyproject.toml
 plugins: env-1.8.5, httpx-0.36.2, mock-3.17.0, django-4.14.0, platformdirs-4.14.5, anyio-4.16.0, langsmith-0.14.17, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
@@ -40,4 +40,4 @@ test_daiv_client_contract.py::test_held_lock_is_409_and_transient PASSED [ 96%]
 test_daiv_client_contract.py::test_docker_fault_is_503_and_transient PASSED [100%]
 
 ======================== 28 passed in 76.93s (0:01:16) =========================
-make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+make: Leaving directory '<repo>/poc'
