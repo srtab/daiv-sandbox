@@ -62,7 +62,9 @@ func run(cfg node.Config) error {
 	if err != nil {
 		return err
 	}
-	d, err := docker.New()
+	d, err := docker.New(docker.Options{
+		CallTimeout: cfg.DockerTimeout, PullTimeout: cfg.ImagePullTimeout, DockerConfig: cfg.DockerConfig,
+	})
 	if err != nil {
 		return err
 	}

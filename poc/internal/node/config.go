@@ -35,6 +35,9 @@ type Config struct {
 	BrowserStartTimeout time.Duration
 	BrowserPidsLimit    int64
 
+	DockerTimeout, ImagePullTimeout, StopTimeout time.Duration
+	DockerConfig                                 string
+
 	// Set by sandboxd after EnsureAgent, never read from the environment.
 	AgentVolume string
 	AgentBinary []byte
@@ -73,6 +76,10 @@ func LoadConfig() (Config, error) {
 		BrowserStartTimeout: r.positiveSeconds("POC_BROWSER_START_TIMEOUT_SECONDS", 20),
 		// poc/evidence/round2/browser-pids.json
 		BrowserPidsLimit: r.int("POC_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),
+
+		DockerTimeout:    r.positiveSeconds("POC_DOCKER_TIMEOUT_SECONDS", 60),
+		ImagePullTimeout: r.positiveSeconds("POC_IMAGE_PULL_TIMEOUT_SECONDS", 900),
+		StopTimeout:      r.seconds("POC_STOP_TIMEOUT_SECONDS", 2),
 
 		SentryDSN:              r.secret("POC_SENTRY_DSN"),
 		Environment:            r.str("POC_ENVIRONMENT", EnvProduction),

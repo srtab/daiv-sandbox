@@ -31,7 +31,6 @@ const (
 	sandboxHome    = "/home/daiv-sandbox"
 	caInstallPath  = "/usr/local/share/ca-certificates/daiv-egress.crt"
 	caBundlePath   = "/etc/ssl/certs/ca-certificates.crt"
-	stopTimeout    = 10 * time.Second
 	cleanupTimeout = 30 * time.Second
 	callTimeout    = 10 * time.Minute
 	execOutputMax  = agent.OutputCap + 4096
@@ -214,7 +213,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	}
 	m.dropTimers(id)
 	m.closeLink(id)
-	return notFound(m.d.Stop(ctx, cid, stopTimeout))
+	return notFound(m.d.Stop(ctx, cid, m.cfg.StopTimeout))
 }
 
 func (m *Manager) Remove(ctx context.Context, id string) error {

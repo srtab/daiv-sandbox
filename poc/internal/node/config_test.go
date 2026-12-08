@@ -18,6 +18,7 @@ var configEnv = []string{
 	"POC_BROWSER_IMAGE", "POC_BROWSER_START_TIMEOUT_SECONDS", "POC_BROWSER_PIDS_LIMIT",
 	"POC_API_KEY_FILE", "POC_LOG_LEVEL", "POC_SENTRY_DSN", "POC_SENTRY_DSN_FILE", "POC_ENVIRONMENT",
 	"POC_SENTRY_TRACES_SAMPLE_RATE", "POC_SENTRY_SEND_DEFAULT_PII",
+	"POC_DOCKER_TIMEOUT_SECONDS", "POC_IMAGE_PULL_TIMEOUT_SECONDS", "POC_STOP_TIMEOUT_SECONDS",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -42,6 +43,7 @@ func TestLoadConfig(t *testing.T) {
 		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
 		BrowserImage: "ghcr.io/srtab/daiv-sandbox-browser:0.6.0", BrowserStartTimeout: 20 * time.Second,
 		BrowserPidsLimit: 576, LogLevel: slog.LevelInfo, Environment: EnvProduction,
+		DockerTimeout: 60 * time.Second, ImagePullTimeout: 900 * time.Second, StopTimeout: 2 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)
@@ -56,6 +58,7 @@ func TestLoadConfig(t *testing.T) {
 		"POC_DEFAULT_CPUS": "0.5", "POC_BROWSER_IMAGE": "browser:dev", "POC_BROWSER_START_TIMEOUT_SECONDS": "2.5",
 		"POC_BROWSER_PIDS_LIMIT": "256", "POC_LOG_LEVEL": "debug", "POC_SENTRY_DSN": "https://k@o.example/1",
 		"POC_ENVIRONMENT": "local", "POC_SENTRY_TRACES_SAMPLE_RATE": "0.25", "POC_SENTRY_SEND_DEFAULT_PII": "true",
+		"POC_DOCKER_TIMEOUT_SECONDS": "30", "POC_IMAGE_PULL_TIMEOUT_SECONDS": "120", "POC_STOP_TIMEOUT_SECONDS": "5",
 	})
 	cfg, err = LoadConfig()
 	if err != nil {
@@ -69,6 +72,7 @@ func TestLoadConfig(t *testing.T) {
 		DefaultCpus: 0.5, BrowserImage: "browser:dev", BrowserStartTimeout: 2500 * time.Millisecond, BrowserPidsLimit: 256,
 		LogLevel: slog.LevelDebug, SentryDSN: "https://k@o.example/1", Environment: EnvLocal,
 		SentryTracesSampleRate: 0.25, SentrySendDefaultPII: true,
+		DockerTimeout: 30 * time.Second, ImagePullTimeout: 120 * time.Second, StopTimeout: 5 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("overrides:\n got %+v\nwant %+v", cfg, want)
@@ -102,6 +106,9 @@ func TestLoadConfig(t *testing.T) {
 		{"POC_SENTRY_TRACES_SAMPLE_RATE": "1.5"},
 		{"POC_SENTRY_TRACES_SAMPLE_RATE": "x"},
 		{"POC_SENTRY_SEND_DEFAULT_PII": "maybe"},
+		{"POC_DOCKER_TIMEOUT_SECONDS": "0"},
+		{"POC_IMAGE_PULL_TIMEOUT_SECONDS": "0"},
+		{"POC_STOP_TIMEOUT_SECONDS": "-1"},
 	} {
 		env := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
 		for k, v := range bad {
@@ -186,5 +193,27 @@ func TestConfigRejectsBadEnvironment(t *testing.T) {
 	_, err := LoadConfig()
 	if err == nil || !strings.Contains(err.Error(), "POC_ENVIRONMENT") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestConfigDockerTimeoutDefaults(t *testing.T) {
+	setEnv(t, validEnv(nil))
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DockerTimeout != 60*time.Second || cfg.ImagePullTimeout != 900*time.Second || cfg.StopTimeout != 2*time.Second {
+		t.Fatalf("got %v %v %v", cfg.DockerTimeout, cfg.ImagePullTimeout, cfg.StopTimeout)
+	}
+}
+
+func TestConfigStopTimeoutZeroAllowed(t *testing.T) {
+	setEnv(t, validEnv(map[string]string{"POC_STOP_TIMEOUT_SECONDS": "0"}))
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StopTimeout != 0 {
+		t.Fatalf("StopTimeout = %v, want 0", cfg.StopTimeout)
 	}
 }

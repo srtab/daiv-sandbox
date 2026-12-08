@@ -392,6 +392,21 @@ func TestCallWithBody(t *testing.T) {
 	}
 }
 
+func TestStopUsesConfiguredTimeout(t *testing.T) {
+	cfg := testConfig()
+	cfg.StopTimeout = 2 * time.Second
+	m, f := newTestManager(t, cfg)
+	id, _ := create(t, m, api.StartSessionRequest{})
+	if err := m.Stop(testCtx(t), id); err != nil {
+		t.Fatal(err)
+	}
+	var got []time.Duration
+	f.set(func(f *fakeDriver) { got = f.stopTimeouts })
+	if len(got) != 1 || got[0] != 2*time.Second {
+		t.Fatalf("Stop timeouts = %v, want [2s]", got)
+	}
+}
+
 func TestEnsureRestartsStopped(t *testing.T) {
 	m, f := newTestManager(t, testConfig())
 	id, cid := create(t, m, api.StartSessionRequest{})

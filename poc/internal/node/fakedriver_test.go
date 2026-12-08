@@ -25,7 +25,8 @@ import (
 // fakeDriver keeps sandboxes in memory; each one is an in-process agent whose WorkspaceRoot is
 // a temp dir, and Attach serves it over net.Pipe.
 type fakeDriver struct {
-	t *testing.T
+	stopTimeouts []time.Duration
+	t            *testing.T
 
 	mu         sync.Mutex
 	containers map[string]*fakeContainer
@@ -224,9 +225,10 @@ func (f *fakeDriver) stopLocked(c *fakeContainer) {
 	c.running, c.paused, c.launched = false, false, false
 }
 
-func (f *fakeDriver) Stop(_ context.Context, id string, _ time.Duration) error {
+func (f *fakeDriver) Stop(_ context.Context, id string, timeout time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.stopTimeouts = append(f.stopTimeouts, timeout)
 	f.ops = append(f.ops, "Stop")
 	c, err := f.lookup(id)
 	if err != nil {

@@ -51,7 +51,7 @@ func runTests(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if testDriver, err = New(); err != nil {
+	if testDriver, err = New(Options{}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

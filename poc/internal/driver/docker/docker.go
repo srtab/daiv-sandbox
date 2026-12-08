@@ -58,25 +58,45 @@ const (
 	cleanupTimeout   = 30 * time.Second
 	apiTimeout       = 15 * time.Second
 
+	defaultCallTimeout = 60 * time.Second
+	defaultPullTimeout = 900 * time.Second
+
 	// runsc's sentry and systrap stubs hold about 2.3 host pids per sandboxed process, so a host cap equal to
 	// the process cap lets a fork bomb crash the whole sandbox; RLIMIT_NPROC caps the processes inside instead.
 	runscHostPidsPerProcess = 4
 	runscHostPidsBase       = 256
 )
 
+type Options struct {
+	CallTimeout, PullTimeout time.Duration
+	DockerConfig             string
+}
+
 type Driver struct {
-	c          *client.Client
-	apiTimeout time.Duration
+	c                        *client.Client
+	apiTimeout               time.Duration
+	callTimeout, pullTimeout time.Duration
 }
 
 var _ driver.Driver = (*Driver)(nil)
 
-func New() (*Driver, error) {
+func New(o Options) (*Driver, error) {
 	c, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, err
 	}
-	return &Driver{c: c, apiTimeout: apiTimeout}, nil
+	d := &Driver{c: c, apiTimeout: apiTimeout, callTimeout: o.CallTimeout, pullTimeout: o.PullTimeout}
+	if d.callTimeout <= 0 {
+		d.callTimeout = defaultCallTimeout
+	}
+	if d.pullTimeout <= 0 {
+		d.pullTimeout = defaultPullTimeout
+	}
+	return d, nil
+}
+
+func (d *Driver) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, d.callTimeout)
 }
 
 func (d *Driver) Close() error {
@@ -96,13 +116,15 @@ func (d *Driver) EnsureAgent(ctx context.Context, version string, binaries map[s
 		}
 		files = append(files, driver.InitFile{Path: "/" + name, Mode: 0o555, Content: binaries[name]})
 	}
+	if err := d.ensureImage(ctx, helperImage); err != nil {
+		return "", err
+	}
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	vol := agentVolumePrefix + version
 	_, err := d.c.VolumeCreate(ctx, volume.CreateOptions{Name: vol, Labels: map[string]string{labelKind: kindAgent}})
 	if err != nil {
 		return "", unavailable(err)
-	}
-	if err := d.ensureImage(ctx, helperImage); err != nil {
-		return "", err
 	}
 	helper, err := d.createHelper(ctx, helperPrefix+version, vol)
 	if err != nil {
@@ -185,6 +207,8 @@ func (d *Driver) Create(ctx context.Context, s driver.SandboxSpec) (string, erro
 	if err := d.ensureImage(ctx, s.Image); err != nil {
 		return "", err
 	}
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	ws := workspacePrefix + randomHex(16)
 	_, err = d.c.VolumeCreate(ctx, volume.CreateOptions{
 		Name:   ws,
@@ -273,6 +297,8 @@ func (d *Driver) ImagePresent(ctx context.Context, ref string) (bool, error) {
 }
 
 func (d *Driver) PullImage(ctx context.Context, ref string) error {
+	ctx, cancel := context.WithTimeout(ctx, d.pullTimeout)
+	defer cancel()
 	rc, err := d.c.ImagePull(ctx, ref, image.PullOptions{})
 	if err != nil {
 		return unavailable(err)
@@ -301,6 +327,8 @@ func (d *Driver) PullImage(ctx context.Context, ref string) error {
 }
 
 func (d *Driver) Start(ctx context.Context, id string) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
@@ -309,6 +337,8 @@ func (d *Driver) Start(ctx context.Context, id string) error {
 }
 
 func (d *Driver) Stop(ctx context.Context, id string, timeout time.Duration) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
@@ -329,6 +359,8 @@ func (d *Driver) unpauseForKill(ctx context.Context, c container.InspectResponse
 }
 
 func (d *Driver) Pause(ctx context.Context, id string) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
@@ -337,6 +369,8 @@ func (d *Driver) Pause(ctx context.Context, id string) error {
 }
 
 func (d *Driver) Unpause(ctx context.Context, id string) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
@@ -345,6 +379,8 @@ func (d *Driver) Unpause(ctx context.Context, id string) error {
 }
 
 func (d *Driver) Remove(ctx context.Context, id string, withWorkspace bool) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindSandbox)
 	if err != nil {
 		return err
@@ -730,6 +766,8 @@ func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (strin
 			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
 		}
 	}
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	var mounts []mount.Mount
 	if s.AgentVolume != "" {
 		mounts = append(mounts, mount.Mount{
@@ -803,6 +841,8 @@ func (d *Driver) FindBrowser(ctx context.Context, node, sessionID string) (drive
 }
 
 func (d *Driver) StartBrowser(ctx context.Context, id string) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindBrowser)
 	if err != nil {
 		return err
@@ -811,6 +851,8 @@ func (d *Driver) StartBrowser(ctx context.Context, id string) error {
 }
 
 func (d *Driver) StopBrowser(ctx context.Context, id string, timeout time.Duration) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindBrowser)
 	if err != nil {
 		return err
@@ -820,6 +862,8 @@ func (d *Driver) StopBrowser(ctx context.Context, id string, timeout time.Durati
 }
 
 func (d *Driver) RemoveBrowser(ctx context.Context, id string) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindBrowser)
 	if err != nil {
 		return err
@@ -832,6 +876,8 @@ func (d *Driver) RemoveBrowser(ctx context.Context, id string) error {
 }
 
 func (d *Driver) UpdateBrowser(ctx context.Context, id string, memoryBytes, nanoCPUs int64) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, kindBrowser)
 	if err != nil {
 		return err
@@ -857,6 +903,8 @@ func (d *Driver) ExecAs(ctx context.Context, id, user string, argv []string) (in
 }
 
 func (d *Driver) CopyFiles(ctx context.Context, id string, files []driver.InitFile) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
 	c, err := d.container(ctx, id, "")
 	if err != nil {
 		return err

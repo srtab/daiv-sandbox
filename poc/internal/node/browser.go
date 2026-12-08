@@ -360,7 +360,7 @@ func (m *Manager) StopBrowser(ctx context.Context, id string, force bool) (api.B
 	if force {
 		err = m.d.RemoveBrowser(ctx, st.ID)
 	} else {
-		err = m.d.StopBrowser(ctx, st.ID, stopTimeout)
+		err = m.d.StopBrowser(ctx, st.ID, m.cfg.StopTimeout)
 	}
 	if st.OOMKilled {
 		slog.Warn("the browser had been killed for memory", obs.SessionKey, id)
