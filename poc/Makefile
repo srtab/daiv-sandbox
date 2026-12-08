@@ -52,7 +52,10 @@ check-deploy:
 check-docs:
 	@test -f deploy/CUTOVER.md || { echo "missing deploy/CUTOVER.md" >&2; exit 1; }
 	@code=$$(grep -rhoE --include='*.go' --exclude='*_test.go' '"POC_[A-Z0-9_]+' cmd internal | tr -d '"' | sort -u); \
-	norm() { while read -r n; do case $$n in *_FILE) printf '%s\n' "$$code" | grep -qx "$$n" || n=$${n%_FILE};; esac; echo $$n; done | sort -u; }; \
+	secrets=$$(grep -rhoE --include='*.go' --exclude='*_test.go' 'Secret(FromEnv)?\("POC_[A-Z0-9_]+' cmd internal \
+		| sed 's/.*"//' | sort -u); \
+	norm() { while read -r n; do case $$n in *_FILE) printf '%s\n' "$$code" | grep -qx "$$n" \
+		|| ! printf '%s\n' "$$secrets" | grep -qx "$${n%_FILE}" || n=$${n%_FILE};; esac; echo $$n; done | sort -u; }; \
 	docs=$$(grep -hoE 'POC_[A-Z0-9_]+' deploy/*.md deploy/stack.yml deploy/env.example | norm); \
 	example=$$(grep -hoE 'POC_[A-Z0-9_]+' deploy/env.example | norm); \
 	bad=$$( \
