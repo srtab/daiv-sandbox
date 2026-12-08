@@ -63,7 +63,7 @@ def is_running(container: str) -> bool:
 
 def close(api: httpx.Client, sid: str) -> None:
     resp = api.delete(f"/session/{sid}/")
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 204, resp.text
 
 
 def test_r8_stopped_session_removed_after_grace(api, node_a, new_session, docker, sandbox_container):
@@ -106,13 +106,14 @@ def test_r8_tunnel_keeps_session(api, node_a, new_session, sandbox_container):
     resp = start_browser(api, sid, archive=EXTENSION, digest=DIGEST)
     assert resp.status_code == 200, resp.text
     ctr = sandbox_container(sid)
+    browser_container(sid)
 
     with cdp(sid):
         deadline = time.monotonic() + REMOVAL_DEADLINE
         while time.monotonic() < deadline:
             assert not removed(ctr), "the reaper removed a session with an open CDP tunnel"
             time.sleep(1)
-        assert api.get(f"/session/{sid}/").status_code == 200
+        assert api.get(f"/session/{sid}/").status_code == 204
 
 
 @despite_browser_crashes
