@@ -65,6 +65,46 @@ func TestTableStateBoundaries(t *testing.T) {
 	}
 }
 
+func TestTableWarmupStartsAtTheFirstAnnouncement(t *testing.T) {
+	clock := &fakeClock{t: t0}
+	tb := newTestTable(clock)
+	clock.Advance(time.Hour)
+	if !tb.warmingUp() {
+		t.Fatal("warm-up ended with no announcement")
+	}
+	announceTo(t, tb, "a", 0, false)
+	clock.Advance(3*testInterval - time.Nanosecond)
+	if !tb.warmingUp() {
+		t.Fatal("warm-up ended early")
+	}
+	clock.Advance(time.Nanosecond)
+	announceTo(t, tb, "a", 0, false)
+	if tb.warmingUp() {
+		t.Fatal("still warming up 3 intervals after the first announcement")
+	}
+}
+
+func TestTableAnnounceClosesNextAnnounce(t *testing.T) {
+	tb := newTestTable(&fakeClock{t: t0})
+	next := tb.nextAnnounce()
+	select {
+	case <-next:
+		t.Fatal("closed before any announcement")
+	default:
+	}
+	announceTo(t, tb, "a", 0, false)
+	select {
+	case <-next:
+	default:
+		t.Fatal("not closed by the announcement")
+	}
+	select {
+	case <-tb.nextAnnounce():
+		t.Fatal("the next channel is already closed")
+	default:
+	}
+}
+
 func TestTableForgetsAtExactlyForgetAfter(t *testing.T) {
 	clock := &fakeClock{t: t0}
 	tb := newTestTable(clock)
@@ -128,6 +168,7 @@ func TestTableConcurrentAnnouncePickList(t *testing.T) {
 				tb.pick(true)
 				tb.proxyFor("n0")
 				tb.warmingUp()
+				tb.nextAnnounce()
 			}
 		}()
 		go func() {

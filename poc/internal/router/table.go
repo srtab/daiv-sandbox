@@ -42,18 +42,20 @@ type nodeInfo struct {
 }
 
 type table struct {
-	mu       sync.Mutex
-	nodes    map[string]*nodeState
-	now      func() time.Time
-	started  time.Time
-	interval time.Duration
-	forget   time.Duration
-	newProxy func(*url.URL) *httputil.ReverseProxy
+	mu        sync.Mutex
+	nodes     map[string]*nodeState
+	now       func() time.Time
+	firstSeen time.Time
+	announced chan struct{}
+	interval  time.Duration
+	forget    time.Duration
+	newProxy  func(*url.URL) *httputil.ReverseProxy
 }
 
 func newTable(now func() time.Time, interval, forget time.Duration, newProxy func(*url.URL) *httputil.ReverseProxy) *table {
 	return &table{
-		nodes: map[string]*nodeState{}, now: now, started: now(), interval: interval, forget: forget, newProxy: newProxy,
+		nodes: map[string]*nodeState{}, now: now, announced: make(chan struct{}), interval: interval, forget: forget,
+		newProxy: newProxy,
 	}
 }
 
@@ -72,7 +74,19 @@ func (t *table) announce(a api.NodeAnnouncement, u *url.URL) (changed bool) {
 	n.sessions, n.reserved = a.Sessions, 0
 	n.version, n.draining, n.clockWarning = a.Version, a.Draining, a.ClockWarning
 	n.lastSeen = t.now()
+	if t.firstSeen.IsZero() {
+		t.firstSeen = n.lastSeen
+	}
+	close(t.announced)
+	t.announced = make(chan struct{})
 	return changed
+}
+
+// nextAnnounce returns a channel that the next accepted announcement closes.
+func (t *table) nextAnnounce() <-chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.announced
 }
 
 // proxyFor returns the proxy of a remembered node, dropping the node first if it has been forgotten.
@@ -86,9 +100,11 @@ func (t *table) proxyFor(name string) *httputil.ReverseProxy {
 	return nil
 }
 
-// warmingUp is true until the router has had liveIntervals announcement intervals to hear from its nodes.
+// warmingUp is true until liveIntervals announcement intervals have passed since the first announcement.
 func (t *table) warmingUp() bool {
-	return t.now().Sub(t.started) < liveIntervals*t.interval
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.firstSeen.IsZero() || t.now().Sub(t.firstSeen) < liveIntervals*t.interval
 }
 
 // pick returns the live node with the fewest sessions plus reservations, ties by name. With reserve the

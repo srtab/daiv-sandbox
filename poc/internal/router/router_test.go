@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -67,8 +68,15 @@ func (n *fakeNode) seen() int {
 }
 
 type fakeClock struct {
-	mu sync.Mutex
-	t  time.Time
+	mu     sync.Mutex
+	t      time.Time
+	timers []fakeTimer
+	armed  int
+}
+
+type fakeTimer struct {
+	at time.Time
+	ch chan time.Time
 }
 
 func (c *fakeClock) Now() time.Time {
@@ -77,10 +85,46 @@ func (c *fakeClock) Now() time.Time {
 	return c.t
 }
 
+func (c *fakeClock) After(d time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch := make(chan time.Time, 1)
+	c.timers = append(c.timers, fakeTimer{at: c.t.Add(d), ch: ch})
+	c.armed++
+	return ch
+}
+
 func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.t = c.t.Add(d)
+	pending := c.timers[:0]
+	for _, tm := range c.timers {
+		if c.t.Before(tm.at) {
+			pending = append(pending, tm)
+		} else {
+			tm.ch <- c.t
+		}
+	}
+	c.timers = pending
+}
+
+func (c *fakeClock) armedCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.armed
+}
+
+// waitArmed blocks until n waits have armed a timer, so that many requests are known to be parked.
+func (c *fakeClock) waitArmed(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for c.armedCount() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d requests parked, want %d", c.armedCount(), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 type testRouter struct {
@@ -88,11 +132,13 @@ type testRouter struct {
 	clock *fakeClock
 }
 
+const waitBound = 6 * time.Second
+
 func newBareRouter(t *testing.T) *testRouter {
 	t.Helper()
 	clock := &fakeClock{t: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
 	cfg := Config{ClientKey: clientKey, NodeKey: nodeKey, AnnounceInterval: 5 * time.Second, ForgetAfter: time.Hour}
-	srv := httptest.NewServer(NewHandlerWithClock(cfg, clock.Now))
+	srv := httptest.NewServer(newHandler(cfg, clock))
 	t.Cleanup(srv.Close)
 	return &testRouter{Server: srv, clock: clock}
 }
@@ -101,6 +147,9 @@ func newBareRouter(t *testing.T) *testRouter {
 func newRouter(t *testing.T, nodes ...*fakeNode) *testRouter {
 	t.Helper()
 	r := newBareRouter(t)
+	for _, n := range nodes {
+		r.announce(t, n)
+	}
 	r.clock.Advance(16 * time.Second)
 	for _, n := range nodes {
 		r.announce(t, n)
@@ -151,6 +200,54 @@ func do(t *testing.T, method, u string, body io.Reader, key string) (int, string
 func create(t *testing.T, r *testRouter) (int, string) {
 	t.Helper()
 	return do(t, "POST", r.URL+"/session/", strings.NewReader("{}"), clientKey)
+}
+
+type reply struct {
+	code int
+	body string
+}
+
+// start sends a request in the background; recv reads its reply.
+func (r *testRouter) start(method, path string) <-chan reply {
+	ch := make(chan reply, 1)
+	go func() {
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader("{}")
+		}
+		req, _ := http.NewRequest(method, r.URL+path, body)
+		req.Header.Set("X-API-Key", clientKey)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			ch <- reply{body: err.Error()}
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		ch <- reply{resp.StatusCode, string(b)}
+	}()
+	return ch
+}
+
+func recv(t *testing.T, ch <-chan reply) reply {
+	t.Helper()
+	select {
+	case got := <-ch:
+		return got
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reply within 5 s")
+		return reply{}
+	}
+}
+
+// doParked sends a request that waits in the warm-up, then moves the clock to the end of its wait.
+func (r *testRouter) doParked(t *testing.T, method, path string) reply {
+	t.Helper()
+	n := r.clock.armedCount()
+	ch := r.start(method, path)
+	r.clock.waitArmed(t, n+1)
+	r.clock.Advance(waitBound)
+	return recv(t, ch)
 }
 
 func nodeListing(t *testing.T, r *testRouter) []map[string]any {
@@ -305,14 +402,17 @@ func TestNoLiveNodeAnswers503(t *testing.T) {
 	r := newRouter(t, a)
 	r.clock.Advance(16 * time.Second)
 	for _, p := range []string{"/-/version/", "/-/capabilities/"} {
-		code, body := do(t, "GET", r.URL+p, nil, "")
-		if code != 503 || !strings.Contains(body, "No sandbox node is available") {
-			t.Fatalf("%s: got %d %s", p, code, body)
+		got := recv(t, r.start("GET", p))
+		if got.code != 503 || !strings.Contains(got.body, "No sandbox node is available") {
+			t.Fatalf("%s: got %d %s", p, got.code, got.body)
 		}
 	}
-	code, body := create(t, r)
-	if code != 503 || !strings.Contains(body, "No sandbox node is available") {
-		t.Fatalf("create got %d %s", code, body)
+	got := recv(t, r.start("POST", "/session/"))
+	if got.code != 503 || !strings.Contains(got.body, "No sandbox node is available") {
+		t.Fatalf("create got %d %s", got.code, got.body)
+	}
+	if n := r.clock.armedCount(); n != 0 {
+		t.Fatalf("%d requests waited after the warm-up", n)
 	}
 }
 
@@ -329,9 +429,9 @@ func TestWarmupAnswers503ForUnknownNode(t *testing.T) {
 	r := newBareRouter(t)
 	r.clock.Advance(10 * time.Second)
 	id := "node-z." + hexID
-	code, body := do(t, "GET", r.URL+"/session/"+id+"/", nil, clientKey)
-	if code != 503 || !strings.Contains(body, "Session '"+id+"' could not be reached") {
-		t.Fatalf("got %d %s", code, body)
+	got := r.doParked(t, "GET", "/session/"+id+"/")
+	if got.code != 503 || !strings.Contains(got.body, "Session '"+id+"' could not be reached") {
+		t.Fatalf("got %d %s", got.code, got.body)
 	}
 }
 
@@ -340,24 +440,72 @@ func TestWarmupAnswers503ForUnknownNodeTeardown(t *testing.T) {
 	r.clock.Advance(10 * time.Second)
 	id := "node-z." + hexID
 	for _, path := range []string{"/session/" + id + "/browser/", "/session/" + id + "/"} {
-		code, body := do(t, "DELETE", r.URL+path, nil, clientKey)
-		if code != 503 || !strings.Contains(body, "could not be reached") {
-			t.Fatalf("DELETE %s: got %d %s", path, code, body)
+		if got := r.doParked(t, "DELETE", path); got.code != 503 || !strings.Contains(got.body, "could not be reached") {
+			t.Fatalf("DELETE %s: got %d %s", path, got.code, got.body)
 		}
 	}
 }
 
-func TestWarmupSessionRoutesOnceItsNodeAnnounces(t *testing.T) {
+func TestWarmupStartsAtTheFirstAnnouncement(t *testing.T) {
 	a := newFakeNode(t, "node-a", 0)
 	r := newBareRouter(t)
-	r.clock.Advance(4 * time.Second)
-	path := "/session/node-a." + hexID + "/"
-	if code, _ := do(t, "GET", r.URL+path, nil, clientKey); code != 503 {
-		t.Fatalf("before the announce: got %d, want 503", code)
-	}
+	r.clock.Advance(12 * time.Second)
 	r.announce(t, a)
-	if code, body := do(t, "GET", r.URL+path, nil, clientKey); code != 200 || !strings.Contains(body, `"node-a"`) {
-		t.Fatalf("after the announce: got %d %s", code, body)
+	r.clock.Advance(4 * time.Second)
+	n := r.clock.armedCount()
+	ch := r.start("GET", "/session/node-z."+hexID+"/")
+	r.clock.waitArmed(t, n+1)
+	r.announce(t, a)
+	r.clock.Advance(waitBound)
+	if got := recv(t, ch); got.code != 503 || !strings.Contains(got.body, "could not be reached") {
+		t.Fatalf("unknown node 4 s after the first announcement: got %d %s, want 503", got.code, got.body)
+	}
+}
+
+func TestWarmupWaitIsServedOnceANodeAnnounces(t *testing.T) {
+	a := newFakeNode(t, "node-a", 0)
+	r := newBareRouter(t)
+	n := r.clock.armedCount()
+	create := r.start("POST", "/session/")
+	version := r.start("GET", "/-/version/")
+	session := r.start("GET", "/session/node-a."+hexID+"/")
+	r.clock.waitArmed(t, n+3)
+	r.announce(t, a)
+	if got := recv(t, create); got.code != 200 || !strings.Contains(got.body, "node-a."+hexID) {
+		t.Fatalf("create: got %d %s", got.code, got.body)
+	}
+	if got := recv(t, version); got.code != 200 || !strings.Contains(got.body, `"/-/version/"`) {
+		t.Fatalf("version: got %d %s", got.code, got.body)
+	}
+	if got := recv(t, session); got.code != 200 || !strings.Contains(got.body, `"node-a"`) {
+		t.Fatalf("session: got %d %s", got.code, got.body)
+	}
+}
+
+func TestWarmupCreateAnswers503AtTheBound(t *testing.T) {
+	r := newBareRouter(t)
+	n := r.clock.armedCount()
+	ch := r.start("POST", "/session/")
+	r.clock.waitArmed(t, n+1)
+	r.clock.Advance(waitBound - time.Nanosecond)
+	select {
+	case got := <-ch:
+		t.Fatalf("answered before the bound: %d %s", got.code, got.body)
+	case <-time.After(50 * time.Millisecond):
+	}
+	r.clock.Advance(time.Nanosecond)
+	if got := recv(t, ch); got.code != 503 || !strings.Contains(got.body, "No sandbox node is available") {
+		t.Fatalf("got %d %s", got.code, got.body)
+	}
+}
+
+func TestWarmupWaitEndsWithTheRequestContext(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}
+	rt := newHandler(Config{ClientKey: clientKey, NodeKey: nodeKey}, clock)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if p := rt.await(ctx, func() *httputil.ReverseProxy { return nil }); p != nil || clock.armedCount() != 1 {
+		t.Fatalf("await = %v after %d waits, want nil after 1", p, clock.armedCount())
 	}
 }
 
@@ -390,17 +538,19 @@ func TestNodesListingCarriesClockWarning(t *testing.T) {
 }
 
 func TestUnknownNodeAfterWarmupAnswersAsToday(t *testing.T) {
-	r := newBareRouter(t)
-	r.clock.Advance(16 * time.Second)
+	r := newRouter(t, newFakeNode(t, "node-a", 0))
 	id := "node-z." + hexID
-	if code, body := do(t, "GET", r.URL+"/session/"+id+"/", nil, clientKey); code != 404 || !strings.Contains(body, "Session not found or already closed") {
-		t.Fatalf("GET got %d %s", code, body)
+	if got := recv(t, r.start("GET", "/session/"+id+"/")); got.code != 404 || !strings.Contains(got.body, "Session not found or already closed") {
+		t.Fatalf("GET got %d %s", got.code, got.body)
 	}
-	if code, body := do(t, "DELETE", r.URL+"/session/"+id+"/browser/", nil, clientKey); code != 200 || body != `{"saved_urls":[],"oom_killed":false}`+"\n" {
-		t.Fatalf("DELETE browser got %d %q", code, body)
+	if got := recv(t, r.start("DELETE", "/session/"+id+"/browser/")); got.code != 200 || got.body != `{"saved_urls":[],"oom_killed":false}`+"\n" {
+		t.Fatalf("DELETE browser got %d %q", got.code, got.body)
 	}
-	if code, _ := do(t, "DELETE", r.URL+"/session/"+id+"/", nil, clientKey); code != 204 {
-		t.Fatalf("DELETE got %d", code)
+	if got := recv(t, r.start("DELETE", "/session/"+id+"/")); got.code != 204 {
+		t.Fatalf("DELETE got %d", got.code)
+	}
+	if n := r.clock.armedCount(); n != 0 {
+		t.Fatalf("%d requests waited after the warm-up", n)
 	}
 }
 

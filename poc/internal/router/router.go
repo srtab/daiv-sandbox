@@ -76,11 +76,22 @@ func LoadConfig() (Config, error) {
 type router struct {
 	cfg   Config
 	nodes *table
+	clock clock
 }
 
-func NewHandler(cfg Config) http.Handler { return NewHandlerWithClock(cfg, time.Now) }
+type clock interface {
+	Now() time.Time
+	After(time.Duration) <-chan time.Time
+}
 
-func NewHandlerWithClock(cfg Config, now func() time.Time) http.Handler {
+type realClock struct{}
+
+func (realClock) Now() time.Time                         { return time.Now() }
+func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+
+func NewHandler(cfg Config) http.Handler { return newHandler(cfg, realClock{}) }
+
+func newHandler(cfg Config, c clock) *router {
 	if cfg.AnnounceInterval <= 0 {
 		cfg.AnnounceInterval = defaultAnnounceSeconds * time.Second
 	}
@@ -94,7 +105,7 @@ func NewHandlerWithClock(cfg Config, now func() time.Time) http.Handler {
 		IdleConnTimeout:     90 * time.Second,
 		DisableCompression:  true,
 	}
-	rt := &router{cfg: cfg}
+	rt := &router{cfg: cfg, clock: c}
 	newProxy := func(target *url.URL) *httputil.ReverseProxy {
 		return &httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
@@ -107,7 +118,7 @@ func NewHandlerWithClock(cfg Config, now func() time.Time) http.Handler {
 			ErrorHandler:  rt.proxyError,
 		}
 	}
-	rt.nodes = newTable(now, cfg.AnnounceInterval, cfg.ForgetAfter, newProxy)
+	rt.nodes = newTable(c.Now, cfg.AnnounceInterval, cfg.ForgetAfter, newProxy)
 	return rt
 }
 
@@ -194,7 +205,7 @@ func (rt *router) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (rt *router) proxyToLive(w http.ResponseWriter, r *http.Request, reserve bool) {
-	p := rt.nodes.pick(reserve)
+	p := rt.await(r.Context(), func() *httputil.ReverseProxy { return rt.nodes.pick(reserve) })
 	if p == nil {
 		writeDetail(w, http.StatusServiceUnavailable, noNode)
 		return
@@ -208,7 +219,7 @@ func (rt *router) session(w http.ResponseWriter, r *http.Request) {
 	var p *httputil.ReverseProxy
 	name, _, err := sessionid.Parse(id)
 	if err == nil {
-		p = rt.nodes.proxyFor(name)
+		p = rt.await(r.Context(), func() *httputil.ReverseProxy { return rt.nodes.proxyFor(name) })
 	}
 	switch {
 	case p != nil:
@@ -220,6 +231,27 @@ func (rt *router) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, id)))
+}
+
+// await retries find after each announcement while the router warms up, for at most one interval and a second.
+func (rt *router) await(ctx context.Context, find func() *httputil.ReverseProxy) *httputil.ReverseProxy {
+	var bound <-chan time.Time
+	for {
+		next := rt.nodes.nextAnnounce()
+		if p := find(); p != nil || !rt.nodes.warmingUp() {
+			return p
+		}
+		if bound == nil {
+			bound = rt.clock.After(rt.cfg.AnnounceInterval + time.Second)
+		}
+		select {
+		case <-next:
+		case <-bound:
+			return nil
+		case <-ctx.Done():
+			return nil
+		}
+	}
 }
 
 // unknownSession answers for an id that names no node as a node answers for a session it does not have.
