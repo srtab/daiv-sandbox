@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
@@ -525,35 +526,51 @@ if out["connect"] == 200:
 print(json.dumps(out))
 """
 
-# id, rules, CONNECT host, Origin, CONNECT status, handshake status (0: none), token injected (None: no echo)
+
+@dataclass(frozen=True)
+class WsCase:
+    id: str
+    rules: list[dict[str, str]]
+    connect_host: str
+    connect_status: int
+    upgrade_status: int = 0
+    origin: str = ""
+    injected: bool | None = None
+
+
 WS_CASES = [
-    ("ws-allowed-injected", INJECT, UPSTREAM, "", 200, 101, True),
-    ("ws-denied-host", INJECT, "example.com", "", 403, 0, None),
-    ("ws-denied-path", GIT_PATH, UPSTREAM, "", 200, 403, None),
-    ("ws-other-origin", INJECT, UPSTREAM, "https://evil.example", 200, 101, False),
+    WsCase("ws-allowed-injected", INJECT, UPSTREAM, connect_status=200, upgrade_status=101, injected=True),
+    WsCase("ws-denied-host", INJECT, "example.com", connect_status=403),
+    WsCase("ws-denied-path", GIT_PATH, UPSTREAM, connect_status=200, upgrade_status=403),
+    WsCase(
+        "ws-other-origin",
+        INJECT,
+        UPSTREAM,
+        connect_status=200,
+        upgrade_status=101,
+        origin="https://evil.example",
+        injected=False,
+    ),
 ]
 
 
 @pytest.mark.both
-@pytest.mark.parametrize(
-    ("rules", "host", "origin", "connect", "status", "injected"),
-    [pytest.param(*case[1:], id=case[0]) for case in WS_CASES],
-)
-def test_s4_websocket(api, new_session, rules, host, origin, connect, status, injected):
+@pytest.mark.parametrize("case", WS_CASES, ids=[c.id for c in WS_CASES])
+def test_s4_websocket(api, new_session, case: WsCase):
     _, token = new_token()
-    sid = new_session(image=BENCH_IMAGE, egress=egress(token, rules))
-    if status == 101:
+    sid = new_session(image=BENCH_IMAGE, egress=egress(token, case.rules))
+    if case.upgrade_status == 101:
         require_upstream(api, sid)
 
-    rc, out = python(api, sid, WS_PROBE, host, origin)
+    rc, out = python(api, sid, WS_PROBE, case.connect_host, case.origin)
     assert rc == 0, out
     result = json.loads(out)
-    assert (result["connect"], result["status"]) == (connect, status), out
-    if injected is not None:
+    assert (result["connect"], result["status"]) == (case.connect_status, case.upgrade_status), out
+    if case.injected is not None:
         echo = result["echo"]
         assert echo["echo"] == "S4-WS-PROBE", echo
-        assert echo["origin"] == origin, echo
-        assert echo["authorization_sha256"] == (sha256(token) if injected else None), echo
+        assert echo["origin"] == case.origin, echo
+        assert echo["authorization_sha256"] == (sha256(token) if case.injected else None), echo
 
 
 def contained(ok: bool, message: str) -> None:

@@ -18,6 +18,7 @@ import (
 const (
 	MaxMsgBytes = 4 << 20
 	bodyChunk   = 64 << 10
+	EgressPort  = 3128
 )
 
 const (

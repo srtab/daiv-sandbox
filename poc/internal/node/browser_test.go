@@ -318,6 +318,17 @@ func TestStartBrowserLaunchFailure500(t *testing.T) {
 	}
 }
 
+func TestLogTailKeepsTheEnd(t *testing.T) {
+	stderr := []byte("first line\n" + strings.Repeat("x", 2048) + "\nChromium exited: the cause\n")
+	got := logTail(stderr)
+	if want := bytes.TrimSpace(stderr[len(stderr)-1024:]); !bytes.Equal(got, want) {
+		t.Fatalf("logTail kept %d bytes ending %q, want the last KiB ending %q", len(got), got[max(0, len(got)-40):], want[len(want)-40:])
+	}
+	if got := logTail([]byte("  short \n")); string(got) != "short" {
+		t.Fatalf("logTail of a short log = %q", got)
+	}
+}
+
 func TestStartBrowserResetWhenMarkerButNoContainer(t *testing.T) {
 	m, f := newTestManager(t, withBrowser(testConfig()))
 	id, _ := create(t, m, api.StartSessionRequest{})

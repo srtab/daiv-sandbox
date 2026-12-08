@@ -171,11 +171,11 @@ func TestBrowserLoopbackToEgressPortRefused(t *testing.T) {
 	ctx := testCtx(t)
 	id, cid := create(t, m, api.StartSessionRequest{})
 	_, socks := startFakeBrowser(t, m, f, id)
-	_, hits := echoListener(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(sandboxEgressPort)))
+	_, hits := echoListener(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(wire.EgressPort)))
 
 	for _, host := range []string{"localhost", "127.0.0.1", "app.localhost"} {
-		if _, code := socksConnect(t, socks, host, sandboxEgressPort); code != socksRefused {
-			t.Errorf("SOCKS CONNECT %s:%d = %#x, want %#x", host, sandboxEgressPort, code, socksRefused)
+		if _, code := socksConnect(t, socks, host, wire.EgressPort); code != socksRefused {
+			t.Errorf("SOCKS CONNECT %s:%d = %#x, want %#x", host, wire.EgressPort, code, socksRefused)
 		}
 	}
 	if n := hits.Load(); n != 0 {
@@ -186,7 +186,7 @@ func TestBrowserLoopbackToEgressPortRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := wire.Open(ctx, l.sess, wire.OpDial, wire.DialArgs{Port: sandboxEgressPort})
+	st, err := wire.Open(ctx, l.sess, wire.OpDial, wire.DialArgs{Port: wire.EgressPort})
 	if err != nil {
 		t.Fatalf("the sandbox's own dial to the port failed, so the refusal proves nothing: %v", err)
 	}

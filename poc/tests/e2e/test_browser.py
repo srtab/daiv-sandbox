@@ -145,9 +145,10 @@ def network_crashes(container: str) -> int:
 def despite_network_crashes[T](container: str, action: Callable[[], T]) -> T:
     """The outcome of `action` from an attempt during which Chromium's network service did not crash.
 
-    Under runsc on a host whose TSC differs between CPUs (hpet clocksource), the network service crashes every few
-    seconds under load, today's browser setup included, failing whatever is in flight. An attempt it overlapped
-    proves nothing either way, so it is repeated; any other outcome stands.
+    Under runsc on this host the network service crashes every few seconds under load, today's browser setup
+    included, failing whatever is in flight; the suspected cause, unverified, is a TSC that differs between CPUs
+    (hpet clocksource). An attempt a crash overlapped proves nothing either way, so it is repeated; any other
+    outcome stands.
     """
     for attempt in range(1, NETWORK_ATTEMPTS + 1):
         before = network_crashes(container)
@@ -187,8 +188,9 @@ def browser_crashed(container: str) -> bool:
 def despite_browser_crashes[**P](test: Callable[P, None]) -> Callable[P, None]:
     """Repeats a test that failed in an attempt during which Chromium's browser process crashed.
 
-    The TSC skew behind `despite_network_crashes` crashes the browser process too, now and then, which ends every
-    CDP connection and loses the browser's state; a failure it caused proves nothing either way.
+    The browser process crashes too, now and then, under the same conditions as in `despite_network_crashes` (the
+    suspected TSC skew). That ends every CDP connection and loses the browser's state, so a failure it caused proves
+    nothing either way.
     """
 
     @functools.wraps(test)

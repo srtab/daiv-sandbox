@@ -1,9 +1,14 @@
 package egress
 
-const (
-	proxyURL      = "http://127.0.0.1:3128"
-	loopbackHosts = "localhost,127.0.0.1,::1"
+import (
+	"fmt"
+
+	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
+
+const loopbackHosts = "localhost,127.0.0.1,::1"
+
+var proxyURL = fmt.Sprintf("http://127.0.0.1:%d", wire.EgressPort)
 
 // ExecEnv mirrors exec_proxy_env in daiv_sandbox/egress/manager.py.
 func ExecEnv(caBundle string) map[string]string {

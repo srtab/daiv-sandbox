@@ -419,4 +419,4 @@ func (m *Manager) closeTunnels(id string) {
 
 func nanoCPUs(cpus float64) int64 { return int64(min(cpus*1e9, maxNanoCPUs)) }
 
-func logTail(b []byte) []byte { return bytes.TrimSpace(b[:min(len(b), 1024)]) }
+func logTail(b []byte) []byte { return bytes.TrimSpace(b[max(0, len(b)-1024):]) }
