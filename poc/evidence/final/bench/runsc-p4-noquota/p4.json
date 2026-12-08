@@ -1,0 +1,50 @@
+{
+  "gate": 0.8,
+  "verdict": "pass",
+  "rows": [
+    {
+      "row": "local_git_clone",
+      "gated": true,
+      "today_mbps_p50": 5.967956005433836,
+      "poc_mbps_p50": 5.904607451317872,
+      "ratio": 0.9893852176426428,
+      "verdict": "pass"
+    },
+    {
+      "row": "local_blob_200m",
+      "gated": true,
+      "today_mbps_p50": 153.42395200819374,
+      "poc_mbps_p50": 179.72040377171248,
+      "ratio": 1.1713973041322412,
+      "verdict": "pass"
+    },
+    {
+      "row": "internet_git_clone_credentialed",
+      "gated": false,
+      "today_mbps_p50": 5.873836398300144,
+      "poc_mbps_p50": 7.622517716662759,
+      "ratio": 1.2977068477543354
+    },
+    {
+      "row": "internet_pip_download_credentialed",
+      "gated": false,
+      "today_mbps_p50": 7.225009008143136,
+      "poc_mbps_p50": 7.042451768402907,
+      "ratio": 0.9747325934771192
+    },
+    {
+      "row": "internet_git_clone_all",
+      "gated": false,
+      "today_mbps_p50": 6.061947825076552,
+      "poc_mbps_p50": 7.500683356317189,
+      "ratio": 1.2373388179437965
+    },
+    {
+      "row": "internet_pip_download_all",
+      "gated": false,
+      "today_mbps_p50": 6.835678434461729,
+      "poc_mbps_p50": 7.296992192855716,
+      "ratio": 1.06748617021952
+    }
+  ]
+}
