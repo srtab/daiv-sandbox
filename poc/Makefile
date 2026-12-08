@@ -25,7 +25,7 @@ export DOCKER_GID POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TA
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL POC_REAPER_ENABLED POC_REAPER_INTERVAL_SECONDS \
 	POC_SESSION_GRACE_SECONDS POC_MAX_STOPPED_SESSIONS POC_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint check-deploy fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
+.PHONY: get build test unit lint check-deploy check-docs fuzz test-docker docker-free images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make -C poc get PKG=<module>@<version>" >&2; exit 2; }
@@ -48,6 +48,20 @@ lint:
 
 check-deploy:
 	docker stack config -c deploy/stack.yml > /dev/null
+
+check-docs:
+	@test -f deploy/CUTOVER.md || { echo "missing deploy/CUTOVER.md" >&2; exit 1; }
+	@code=$$(grep -rhoE --include='*.go' --exclude='*_test.go' '"POC_[A-Z0-9_]+' cmd internal | tr -d '"' | sort -u); \
+	norm() { while read -r n; do case $$n in *_FILE) printf '%s\n' "$$code" | grep -qx "$$n" || n=$${n%_FILE};; esac; echo $$n; done | sort -u; }; \
+	docs=$$(grep -hoE 'POC_[A-Z0-9_]+' deploy/*.md deploy/stack.yml deploy/env.example | norm); \
+	example=$$(grep -hoE 'POC_[A-Z0-9_]+' deploy/env.example | norm); \
+	bad=$$( \
+		for n in $$docs; do \
+			printf '%s\n' "$$example" | grep -qx "$$n" || echo "$$n: in the docs or stack.yml, missing from env.example"; \
+			printf '%s\n' "$$code" | grep -qx "$$n" || echo "$$n: in the docs, not read by the code"; done; \
+		for n in $$code; do \
+			printf '%s\n' "$$example" | grep -qx "$$n" || echo "$$n: read by the code, missing from env.example"; done); \
+	if test -n "$$bad"; then printf '%s\n' "$$bad" | sort -u >&2; exit 1; fi; echo "check-docs: ok"
 
 fuzz:
 	$(GO) go test ./internal/wire -run=^$$ -fuzz='^$(FUZZ)$$' -fuzztime=$(FUZZTIME)

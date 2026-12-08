@@ -7,7 +7,8 @@
 - `dialer`: one per host, on the dedicated `egress` network. It shares only the `poc-dialer` volume with
   sandboxd, so egress dials cannot resolve stack services such as `db` or `redis`.
 
-Settings and the `DAIV_SANDBOX_*` mapping are in `env.example`.
+Settings and the `DAIV_SANDBOX_*` mapping are in `env.example`. The one-time switch from today's service is in
+[CUTOVER.md](CUTOVER.md). `make -C poc check-docs` keeps the `POC_*` names in these files in step with the code.
 
 ## Secrets
 
