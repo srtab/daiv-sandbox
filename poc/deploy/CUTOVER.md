@@ -222,8 +222,13 @@ Never run `docker stack deploy` by hand as another user or from another director
    `http://sandbox:8000`. `env_files/all/sandbox.env` is no longer used; keep it for a rollback. If `internal` is
    encrypted now, the commit also sets `driver_opts: {encrypted: "true"}` on it.
 
-   **Check, before committing:** in the daiv-stack checkout,
-   `ENVIRONMENT=production docker stack config -c stack.yml > /dev/null` exits 0.
+   **Check, before committing:** in the daiv-stack checkout, both commands exit 0 and print nothing. Neither notices
+   an undeclared network or volume, so compare the file with the list above.
+
+   ```bash
+   ENVIRONMENT=production docker stack config -c stack.yml > /dev/null
+   uv run yamllint -d '{rules: {key-duplicates: enable}}' stack.yml
+   ```
 
 3. Deploy it. To encrypt `internal` now, use these steps instead:
    1. `sudo -iu daiv docker stack rm daiv`.
