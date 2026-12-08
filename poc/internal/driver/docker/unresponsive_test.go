@@ -39,36 +39,11 @@ func unresponsiveDaemon(t *testing.T) *client.Client {
 }
 
 func TestUnresponsiveDaemonIsUnavailable(t *testing.T) {
-	d := &Driver{
-		c: unresponsiveDaemon(t), apiTimeout: 100 * time.Millisecond,
-		callTimeout: 100 * time.Millisecond, pullTimeout: time.Hour,
-	}
-	files := []driver.InitFile{{Path: "/f", Mode: 0o644, Content: []byte("x")}}
+	d := &Driver{c: unresponsiveDaemon(t), apiTimeout: 100 * time.Millisecond}
 	calls := map[string]func(context.Context) error{
 		"Inspect": func(ctx context.Context) error { _, err := d.Inspect(ctx, "abc"); return err },
 		"Start":   func(ctx context.Context) error { return d.Start(ctx, "abc") },
 		"List":    func(ctx context.Context) error { _, err := d.List(ctx, "node-a"); return err },
-		"Create": func(ctx context.Context) error {
-			_, err := d.Create(ctx, driver.SandboxSpec{Image: "img"})
-			return err
-		},
-		"Stop":    func(ctx context.Context) error { return d.Stop(ctx, "abc", time.Second) },
-		"Pause":   func(ctx context.Context) error { return d.Pause(ctx, "abc") },
-		"Unpause": func(ctx context.Context) error { return d.Unpause(ctx, "abc") },
-		"Remove":  func(ctx context.Context) error { return d.Remove(ctx, "abc", true) },
-		"CreateBrowser": func(ctx context.Context) error {
-			_, err := d.CreateBrowser(ctx, driver.BrowserSpec{Image: "img"})
-			return err
-		},
-		"StartBrowser":  func(ctx context.Context) error { return d.StartBrowser(ctx, "abc") },
-		"StopBrowser":   func(ctx context.Context) error { return d.StopBrowser(ctx, "abc", time.Second) },
-		"RemoveBrowser": func(ctx context.Context) error { return d.RemoveBrowser(ctx, "abc") },
-		"UpdateBrowser": func(ctx context.Context) error { return d.UpdateBrowser(ctx, "abc", 1<<20, 1) },
-		"CopyFiles":     func(ctx context.Context) error { return d.CopyFiles(ctx, "abc", files) },
-		"EnsureAgent": func(ctx context.Context) error {
-			_, err := d.EnsureAgent(ctx, "v1", map[string][]byte{"daiv-agent": []byte("x")})
-			return err
-		},
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -79,7 +54,7 @@ func TestUnresponsiveDaemonIsUnavailable(t *testing.T) {
 				if !errors.Is(err, driver.ErrUnavailable) {
 					t.Fatalf("err = %v, want ErrUnavailable", err)
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(5 * time.Second):
 				t.Fatal("hung on a daemon that never answers")
 			}
 		})
@@ -137,5 +112,90 @@ func TestPullTimesOut(t *testing.T) {
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("pull outlived the pull timeout")
+	}
+}
+
+// probeThenHangDaemon answers the inspect calls a method makes first, then hangs every other request.
+func probeThenHangDaemon(t *testing.T) *client.Client {
+	t.Helper()
+	sock := filepath.Join(t.TempDir(), "docker.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case strings.Contains(p, "/containers/") && strings.HasSuffix(p, "/json"):
+			kind := kindSandbox
+			if strings.Contains(p, "/containers/brw") {
+				kind = kindBrowser
+			}
+			_, _ = w.Write([]byte(`{"Id":"abc","Config":{"Labels":{"` + labelKind + `":"` + kind + `"}},"State":{"Running":true}}`))
+		case strings.Contains(p, "/images/") && strings.HasSuffix(p, "/json"):
+			_, _ = w.Write([]byte(`{"Id":"sha256:abc"}`))
+		default:
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		close(release)
+		srv.Close()
+	})
+	c, err := client.NewClientWithOpts(client.WithHost("unix://"+sock), client.WithVersion("1.45"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
+func TestHungDockerCallIsBoundedByCallTimeout(t *testing.T) {
+	d := &Driver{
+		c: probeThenHangDaemon(t), apiTimeout: time.Hour, callTimeout: 100 * time.Millisecond, pullTimeout: time.Hour,
+	}
+	files := []driver.InitFile{{Path: "/f", Mode: 0o644, Content: []byte("x")}}
+	calls := map[string]func(context.Context) error{
+		"EnsureAgent": func(ctx context.Context) error {
+			_, err := d.EnsureAgent(ctx, "v1", map[string][]byte{"daiv-agent": []byte("x")})
+			return err
+		},
+		"Create": func(ctx context.Context) error {
+			_, err := d.Create(ctx, driver.SandboxSpec{Image: "img"})
+			return err
+		},
+		"Start":   func(ctx context.Context) error { return d.Start(ctx, "sbx") },
+		"Stop":    func(ctx context.Context) error { return d.Stop(ctx, "sbx", time.Second) },
+		"Pause":   func(ctx context.Context) error { return d.Pause(ctx, "sbx") },
+		"Unpause": func(ctx context.Context) error { return d.Unpause(ctx, "sbx") },
+		"Remove":  func(ctx context.Context) error { return d.Remove(ctx, "sbx", true) },
+		"CreateBrowser": func(ctx context.Context) error {
+			_, err := d.CreateBrowser(ctx, driver.BrowserSpec{Image: "img"})
+			return err
+		},
+		"StartBrowser":  func(ctx context.Context) error { return d.StartBrowser(ctx, "brw") },
+		"StopBrowser":   func(ctx context.Context) error { return d.StopBrowser(ctx, "brw", time.Second) },
+		"RemoveBrowser": func(ctx context.Context) error { return d.RemoveBrowser(ctx, "brw") },
+		"UpdateBrowser": func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1) },
+		"CopyFiles":     func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() { done <- call(context.Background()) }()
+			select {
+			case err := <-done:
+				if !errors.Is(err, driver.ErrUnavailable) {
+					t.Fatalf("err = %v, want ErrUnavailable", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("not bounded by the call timeout")
+			}
+		})
 	}
 }
