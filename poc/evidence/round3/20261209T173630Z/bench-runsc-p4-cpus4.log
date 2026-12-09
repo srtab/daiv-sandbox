@@ -1,0 +1,143 @@
+results: /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network poc_default Creating 
+ Network poc-egress Creating 
+ Network poc-internal Creating 
+ Volume poc_docker-fault Creating 
+ Volume poc_state-a Creating 
+ Volume poc_state-b Creating 
+ Volume poc_dialer-a Creating 
+ Volume poc_dialer-b Creating 
+ Volume poc_state-a Created 
+ Volume poc_state-b Created 
+ Volume poc_docker-fault Created 
+ Volume poc_dialer-a Created 
+ Volume poc_dialer-b Created 
+ Network poc_default Created 
+ Network poc-internal Created 
+ Container poc-router-2-1 Creating 
+ Container poc-poc-redis-1 Creating 
+ Container poc-router-1-1 Creating 
+ Network poc-egress Created 
+ Container poc-poc-upstream-1 Creating 
+ Container poc-dialer-a-1 Creating 
+ Container poc-dialer-b-1 Creating 
+ Container poc-router-2-1 Created 
+ Container poc-router-1-1 Created 
+ Container poc-poc-redis-1 Created 
+ Container poc-dialer-a-1 Created 
+ Container poc-poc-upstream-1 Created 
+ Container poc-node-a-1 Creating 
+ Container poc-dialer-b-1 Created 
+ Container poc-node-b-1 Creating 
+ Container poc-node-a-1 Created 
+ Container poc-node-b-1 Created 
+ Container poc-router-2-1 Starting 
+ Container poc-dialer-a-1 Starting 
+ Container poc-dialer-b-1 Starting 
+ Container poc-poc-redis-1 Starting 
+ Container poc-poc-upstream-1 Starting 
+ Container poc-router-1-1 Starting 
+ Container poc-router-2-1 Started 
+ Container poc-dialer-a-1 Started 
+ Container poc-node-a-1 Starting 
+ Container poc-dialer-b-1 Started 
+ Container poc-node-b-1 Starting 
+ Container poc-poc-redis-1 Started 
+ Container poc-poc-upstream-1 Started 
+ Container poc-router-1-1 Started 
+ Container poc-node-a-1 Started 
+ Container poc-node-b-1 Started 
+ Container poc-router-1-1 Waiting 
+ Container poc-poc-upstream-1 Waiting 
+ Container poc-router-2-1 Waiting 
+ Container poc-node-a-1 Waiting 
+ Container poc-dialer-b-1 Waiting 
+ Container poc-poc-redis-1 Waiting 
+ Container poc-dialer-a-1 Waiting 
+ Container poc-node-b-1 Waiting 
+ Container poc-poc-redis-1 Healthy 
+ Container poc-poc-upstream-1 Healthy 
+ Container poc-router-2-1 Healthy 
+ Container poc-node-a-1 Healthy 
+ Container poc-router-1-1 Healthy 
+ Container poc-node-b-1 Healthy 
+ Container poc-dialer-b-1 Healthy 
+ Container poc-dialer-a-1 Healthy 
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+== P4 p4_egress.py --target today --round 1 --iterations 1 --internet-iterations 1
+P4 today round 1 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-today.json
+== P4 p4_egress.py --target poc --round 1 --iterations 1 --internet-iterations 1
+P4 poc round 1 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 2 --iterations 1 --internet-iterations 1
+P4 poc round 2 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-poc.json
+== P4 p4_egress.py --target today --round 2 --iterations 1 --internet-iterations 1
+P4 today round 2 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-today.json
+== P4 p4_egress.py --target today --round 3 --iterations 1 --internet-iterations 1
+P4 today round 3 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-today.json
+== P4 p4_egress.py --target poc --round 3 --iterations 1 --internet-iterations 1
+P4 poc round 3 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 4 --iterations 1 --internet-iterations 1
+P4 poc round 4 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-poc.json
+== P4 p4_egress.py --target today --round 4 --iterations 1 --internet-iterations 1
+P4 today round 4 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-today.json
+== P4 p4_egress.py --target today --round 5 --iterations 1 --internet-iterations 1
+P4 today round 5 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-today.json
+== P4 p4_egress.py --target poc --round 5 --iterations 1 --internet-iterations 1
+P4 poc round 5 -> /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/p4-poc.json
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml --profile fault down -v --remove-orphans
+ Container poc-node-b-1 Stopping 
+ Container poc-router-2-1 Stopping 
+ Container poc-poc-upstream-1 Stopping 
+ Container poc-node-a-1 Stopping 
+ Container poc-poc-redis-1 Stopping 
+ Container poc-router-1-1 Stopping 
+ Container poc-node-a-1 Stopped 
+ Container poc-node-a-1 Removing 
+ Container poc-node-a-1 Removed 
+ Container poc-dialer-a-1 Stopping 
+ Container poc-router-2-1 Stopped 
+ Container poc-router-2-1 Removing 
+ Container poc-router-2-1 Removed 
+ Container poc-node-b-1 Stopped 
+ Container poc-node-b-1 Removing 
+ Container poc-node-b-1 Removed 
+ Container poc-dialer-b-1 Stopping 
+ Container poc-poc-upstream-1 Stopped 
+ Container poc-poc-upstream-1 Removing 
+ Container poc-poc-upstream-1 Removed 
+ Container poc-router-1-1 Stopped 
+ Container poc-router-1-1 Removing 
+ Container poc-router-1-1 Removed 
+ Container poc-poc-redis-1 Stopped 
+ Container poc-poc-redis-1 Removing 
+ Container poc-poc-redis-1 Removed 
+ Container poc-dialer-a-1 Stopped 
+ Container poc-dialer-a-1 Removing 
+ Container poc-dialer-b-1 Stopped 
+ Container poc-dialer-b-1 Removing 
+ Container poc-dialer-a-1 Removed 
+ Container poc-dialer-b-1 Removed 
+ Volume poc_state-a Removing 
+ Volume poc_state-b Removing 
+ Volume poc_dialer-b Removing 
+ Network poc-egress Removing 
+ Volume poc_dialer-a Removing 
+ Volume poc_docker-fault Removing 
+ Network poc_default Removing 
+ Network poc-internal Removing 
+ Volume poc_dialer-b Removed 
+ Volume poc_docker-fault Removed 
+ Volume poc_state-a Removed 
+ Volume poc_dialer-a Removed 
+ Volume poc_state-b Removed 
+ Network poc-egress Removed 
+ Network poc-internal Removed 
+ Network poc_default Removed 
+ids=$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$ids" ] || docker rm -f -v $ids
+vols=$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$vols" ] || docker volume rm $vols
+daiv-poc-agent-4feeb02b11662b2f
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+summary: /home/poc/daiv-sandbox/poc/bench/results/20261209T225631Z/summary.json ok=True

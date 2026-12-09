@@ -1,0 +1,597 @@
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network poc_default Creating 
+ Volume poc_state-b Creating 
+ Volume poc_docker-fault Creating 
+ Network poc-internal Creating 
+ Volume poc_dialer-a Creating 
+ Volume poc_state-a Creating 
+ Volume poc_dialer-b Creating 
+ Network poc-egress Creating 
+ Volume poc_docker-fault Created 
+ Volume poc_dialer-b Created 
+ Volume poc_dialer-a Created 
+ Volume poc_state-a Created 
+ Volume poc_state-b Created 
+ Network poc_default Created 
+ Network poc-egress Created 
+ Container poc-poc-upstream-1 Creating 
+ Container poc-dialer-b-1 Creating 
+ Container poc-dialer-a-1 Creating 
+ Container poc-dialer-a-1 Created 
+ Container poc-poc-upstream-1 Created 
+ Container poc-dialer-b-1 Created 
+ Network poc-internal Created 
+ Container poc-router-2-1 Creating 
+ Container poc-poc-redis-1 Creating 
+ Container poc-router-1-1 Creating 
+ Container poc-node-b-1 Creating 
+ Container poc-node-a-1 Creating 
+ Container poc-router-1-1 Created 
+ Container poc-node-b-1 Created 
+ Container poc-node-a-1 Created 
+ Container poc-router-2-1 Created 
+ Container poc-poc-redis-1 Created 
+ Container poc-dialer-b-1 Starting 
+ Container poc-dialer-a-1 Starting 
+ Container poc-poc-upstream-1 Starting 
+ Container poc-router-1-1 Starting 
+ Container poc-router-2-1 Starting 
+ Container poc-poc-redis-1 Starting 
+ Container poc-dialer-b-1 Started 
+ Container poc-node-b-1 Starting 
+ Container poc-dialer-a-1 Started 
+ Container poc-node-a-1 Starting 
+ Container poc-poc-upstream-1 Started 
+ Container poc-router-1-1 Started 
+ Container poc-router-2-1 Started 
+ Container poc-poc-redis-1 Started 
+ Container poc-node-b-1 Started 
+ Container poc-node-a-1 Started 
+ Container poc-router-1-1 Waiting 
+ Container poc-router-2-1 Waiting 
+ Container poc-poc-redis-1 Waiting 
+ Container poc-dialer-b-1 Waiting 
+ Container poc-node-b-1 Waiting 
+ Container poc-dialer-a-1 Waiting 
+ Container poc-poc-upstream-1 Waiting 
+ Container poc-node-a-1 Waiting 
+ Container poc-router-1-1 Healthy 
+ Container poc-poc-upstream-1 Healthy 
+ Container poc-poc-redis-1 Healthy 
+ Container poc-router-2-1 Healthy 
+ Container poc-node-b-1 Healthy 
+ Container poc-node-a-1 Healthy 
+ Container poc-dialer-b-1 Healthy 
+ Container poc-dialer-a-1 Healthy 
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k ""
+/home/poc/daiv-sandbox/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- /home/poc/daiv-sandbox/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/poc/daiv-sandbox
+configfile: pyproject.toml
+plugins: env-1.8.8, anyio-4.16.0, xdist-3.8.0, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 97 items
+
+poc/tests/e2e/test_browser.py::test_b1_start PASSED                      [  1%]
+poc/tests/e2e/test_browser.py::test_b2_extension PASSED                  [  2%]
+poc/tests/e2e/test_browser.py::test_b3_profile_restore_two_tabs PASSED   [  3%]
+poc/tests/e2e/test_browser.py::test_b3_profile_restore_three_tabs PASSED [  4%]
+poc/tests/e2e/test_browser.py::test_b3_profile_reset PASSED              [  5%]
+poc/tests/e2e/test_browser.py::test_b4_localhost[no-egress] PASSED       [  6%]
+poc/tests/e2e/test_browser.py::test_b4_localhost[egress] PASSED          [  7%]
+poc/tests/e2e/test_browser.py::test_b5_egress_credential PASSED          [  8%]
+poc/tests/e2e/test_browser.py::test_b6_other_origin PASSED               [  9%]
+poc/tests/e2e/test_browser.py::test_b7_no_egress PASSED                  [ 10%]
+poc/tests/e2e/test_browser.py::test_b8_no_network PASSED                 [ 11%]
+poc/tests/e2e/test_browser.py::test_b9_cdp PASSED                        [ 12%]
+poc/tests/e2e/test_browser.py::test_b10_stop FAILED                      [ 13%]
+poc/tests/e2e/test_browser.py::test_b11_node_restart PASSED              [ 14%]
+poc/tests/e2e/test_browser.py::test_b12_memory PASSED                    [ 15%]
+poc/tests/e2e/test_browser.py::test_b13_websockets PASSED                [ 16%]
+poc/tests/e2e/test_browser.py::test_b14_cross_site_tabs PASSED           [ 17%]
+poc/tests/e2e/test_browser.py::test_b15_memory_bound PASSED              [ 18%]
+poc/tests/e2e/test_deploy_smoke.py::test_smoke_script_passes_against_stack PASSED [ 19%]
+poc/tests/e2e/test_reaper.py::test_r8_stopped_session_removed_after_grace FAILED [ 20%]
+poc/tests/e2e/test_reaper.py::test_r8_cap_keeps_newest_stopped FAILED    [ 21%]
+poc/tests/e2e/test_reaper.py::test_r8_idle_running_session_removed FAILED [ 22%]
+poc/tests/e2e/test_reaper.py::test_r8_tunnel_keeps_session PASSED        [ 23%]
+poc/tests/e2e/test_reaper.py::test_r8_orphan_browser_removed FAILED      [ 24%]
+poc/tests/e2e/test_reliability.py::test_r1_timeout_kills_tree PASSED     [ 25%]
+poc/tests/e2e/test_reliability.py::test_r2_node_restart_mid_command PASSED [ 26%]
+poc/tests/e2e/test_reliability.py::test_egress_survives_node_restart PASSED [ 27%]
+poc/tests/e2e/test_reliability.py::test_r3_agent_death PASSED            [ 28%]
+poc/tests/e2e/test_reliability.py::test_r4_stream_drop_egress_download PASSED [ 29%]
+poc/tests/e2e/test_reliability.py::test_r4_stream_drop_fs_read PASSED    [ 30%]
+poc/tests/e2e/test_reliability.py::test_r5_docker_fault_is_503 PASSED    [ 31%]
+poc/tests/e2e/test_reliability.py::test_r6_node_loss PASSED              [ 32%]
+poc/tests/e2e/test_reliability.py::test_router_restart_routes_after_announce PASSED [ 34%]
+poc/tests/e2e/test_reliability.py::test_draining_node_gets_no_new_sessions PASSED [ 35%]
+poc/tests/e2e/test_reliability.py::test_huge_output_bounded PASSED       [ 36%]
+poc/tests/e2e/test_reliability.py::test_r7_soak FAILED                   [ 37%]
+poc/tests/e2e/test_security.py::test_s1_no_network PASSED                [ 38%]
+poc/tests/e2e/test_security.py::test_s2_secret_never_inside PASSED       [ 39%]
+poc/tests/e2e/test_security.py::test_s3_cross_session PASSED             [ 40%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[unlisted-host] PASSED [ 41%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[unlisted-host-plain-http] PASSED [ 42%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[method-allowed] PASSED [ 43%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[method-denied] PASSED [ 44%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[method-denied-plain-http] PASSED [ 45%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[lowercase-connect-in-tunnel] PASSED [ 46%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[lowercase-connect-plain-http] PASSED [ 47%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-allowed] PASSED [ 48%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-other-repo] PASSED [ 49%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-sibling] PASSED [ 50%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[path-prefix-dot-segments] PASSED [ 51%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[host-header-mismatch] PASSED [ 52%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[plain-http-injected] PASSED [ 53%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[ip-literal-denied] PASSED [ 54%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[ip-literal-denied-plain-http] PASSED [ 55%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[host-case-insensitive] PASSED [ 56%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[port-8443-listed-host] PASSED [ 57%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[port-8443-unlisted-host] PASSED [ 58%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[hop-by-hop-stripped] PASSED [ 59%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[hop-by-hop-stripped-plain-http] PASSED [ 60%]
+poc/tests/e2e/test_security.py::test_s4_policy_matrix[unverifiable-upstream-certificate] PASSED [ 61%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-allowed-injected] PASSED [ 62%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-denied-host] PASSED [ 63%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-denied-path] PASSED [ 64%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-other-origin] PASSED [ 65%]
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[default-quota] PASSED  [ 67%]
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[cpu-quota] PASSED      [ 68%]
+poc/tests/e2e/test_security.py::test_s6_privileges PASSED                [ 69%]
+poc/tests/e2e/test_security.py::test_s7_junk_to_agent PASSED             [ 70%]
+poc/tests/e2e/test_security.py::test_s7_hostile_agent_socket PASSED      [ 71%]
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[default-quota] PASSED [ 72%]
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[cpu-quota] PASSED [ 73%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[empty-stream] PASSED [ 74%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[garbage-bytes] PASSED [ 75%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[absolute-path] PASSED [ 76%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[parent-traversal] PASSED [ 77%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[nested-traversal] PASSED [ 78%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[pax-path-traversal] PASSED [ 79%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[gnu-longname-traversal] PASSED [ 80%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[xz-traversal] PASSED [ 81%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[bzip2-traversal] PASSED [ 82%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[repos-kind-traversal] PASSED [ 83%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[escaping-symlinks] PASSED [ 84%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[chained-symlink-escape] PASSED [ 85%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[members-under-symlinked-dirs] PASSED [ 86%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[symlink-colliding-with-earlier-dir] PASSED [ 87%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[file-colliding-with-earlier-symlink] PASSED [ 88%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[hardlinks] PASSED [ 89%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[device-nodes-and-fifo] PASSED [ 90%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[write-through-absolute-symlink] PASSED [ 91%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[setuid-bits-cleared] PASSED [ 92%]
+poc/tests/e2e/test_security.py::test_s8_malicious_archives[skills-kind-escaping-symlink] PASSED [ 93%]
+poc/tests/e2e/test_security.py::test_s9_node_internals_unreachable[all] PASSED [ 94%]
+poc/tests/e2e/test_security.py::test_s9_node_internals_unreachable[credentialed] PASSED [ 95%]
+poc/tests/e2e/test_smoke.py::test_create_seed_fs_run_delete PASSED       [ 96%]
+poc/tests/e2e/test_smoke.py::test_placement_spreads PASSED               [ 97%]
+poc/tests/e2e/test_smoke.py::test_scratch_image PASSED                   [ 98%]
+poc/tests/e2e/test_smoke.py::test_today_compatible_harness PASSED        [100%]
+
+=================================== FAILURES ===================================
+________________________________ test_b10_stop _________________________________
+
+api = <httpx.Client object at 0x7fe9fc370d70>
+new_session = <function new_session.<locals>.create at 0x7fe9fbfdd850>
+
+    @despite_browser_crashes
+    def test_b10_stop(api, new_session):
+        sid = new_session()
+        serve(api, sid)
+        started(api, sid)
+        container = browser_container(sid)
+        with cdp(sid) as c:
+            target = c.new_page()
+            despite_network_crashes(container, functools.partial(load, c, target, LOCAL))
+            c.evaluate(target, "document.cookie = 'daiv=kept; max-age=3600; path=/'")
+    
+        assert stopped(api, sid) == {"saved_urls": [LOCAL], "oom_killed": False}
+        assert inspect(container, "{{.State.Status}}") == "exited"
+        again = started(api, sid, archive=None)
+        assert (again["profile"], again["restored_urls"]) == ("restored", [LOCAL])
+        with cdp(sid) as c:
+            target = c.attach(next(page["targetId"] for page in c.pages() if page["url"] == LOCAL))
+            despite_network_crashes(container, functools.partial(load, c, target, LOCAL))
+            assert "daiv=kept" in c.evaluate(target, "document.cookie")
+    
+        assert stopped(api, sid, force=True) == {"saved_urls": [], "oom_killed": False}
+>       assert removed(container)
+E       AssertionError: assert False
+E        +  where False = removed('85240c2d9d45')
+
+poc/tests/e2e/test_browser.py:609: AssertionError
+_________________ test_r8_stopped_session_removed_after_grace __________________
+
+api = <httpx.Client object at 0x7fe9fc370d70>
+node_a = <httpx.Client object at 0x7fe9fc112150>
+new_session = <function new_session.<locals>.create at 0x7fe9fbfdd430>
+docker = <function _docker at 0x7fe9fc3fecf0>
+sandbox_container = <function sandbox_container.<locals>.<lambda> at 0x7fe9fbfdda60>
+
+    def test_r8_stopped_session_removed_after_grace(api, node_a, new_session, docker, sandbox_container):
+        sid = new_session(client=node_a)
+        ctr = sandbox_container(sid)
+        volume = docker("inspect", "-f", '{{index .Config.Labels "daiv.poc.workspace"}}', ctr).strip()
+        assert volume
+        close(api, sid)
+        assert not is_running(ctr)
+    
+>       until(lambda: removed(ctr), REMOVAL_DEADLINE, "the reaper to remove the stopped sandbox")
+
+poc/tests/e2e/test_reaper.py:77: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+condition = <function test_r8_stopped_session_removed_after_grace.<locals>.<lambda> at 0x7fe9fbfde8d0>
+timeout = 15, what = 'the reaper to remove the stopped sandbox', interval = 0.2
+
+    def until(condition: Callable[[], bool], timeout: float, what: str, interval: float = 0.2) -> None:
+        deadline = time.monotonic() + timeout
+        while not condition():
+>           assert time.monotonic() < deadline, f"timed out after {timeout} s waiting for {what}"
+E           AssertionError: timed out after 15 s waiting for the reaper to remove the stopped sandbox
+E           assert 2384.835236882 < 2384.687751582
+E            +  where 2384.835236882 = <built-in function monotonic>()
+E            +    where <built-in function monotonic> = time.monotonic
+
+poc/tests/e2e/test_reliability.py:65: AssertionError
+_______________________ test_r8_cap_keeps_newest_stopped _______________________
+
+api = <httpx.Client object at 0x7fe9fc370d70>
+node_a = <httpx.Client object at 0x7fe9fc112150>
+new_session = <function new_session.<locals>.create at 0x7fe9fbfde140>
+sandbox_container = <function sandbox_container.<locals>.<lambda> at 0x7fe9fbfdec40>
+
+    def test_r8_cap_keeps_newest_stopped(api, node_a, new_session, sandbox_container):
+        older, newer = new_session(client=node_a), new_session(client=node_a)
+        older_ctr, newer_ctr = sandbox_container(older), sandbox_container(newer)
+        close(api, older)
+        time.sleep(1)
+        close(api, newer)
+    
+>       until(lambda: removed(older_ctr), 6, "the reaper to remove the older stopped sandbox over the cap")
+
+poc/tests/e2e/test_reaper.py:89: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+condition = <function test_r8_cap_keeps_newest_stopped.<locals>.<lambda> at 0x7fe9fbfde560>
+timeout = 6
+what = 'the reaper to remove the older stopped sandbox over the cap'
+interval = 0.2
+
+    def until(condition: Callable[[], bool], timeout: float, what: str, interval: float = 0.2) -> None:
+        deadline = time.monotonic() + timeout
+        while not condition():
+>           assert time.monotonic() < deadline, f"timed out after {timeout} s waiting for {what}"
+E           AssertionError: timed out after 6 s waiting for the reaper to remove the older stopped sandbox over the cap
+E           assert 2392.585700775 < 2392.358810532
+E            +  where 2392.585700775 = <built-in function monotonic>()
+E            +    where <built-in function monotonic> = time.monotonic
+
+poc/tests/e2e/test_reliability.py:65: AssertionError
+_____________________ test_r8_idle_running_session_removed _____________________
+
+api = <httpx.Client object at 0x7fe9fc370d70>
+node_a = <httpx.Client object at 0x7fe9fc112150>
+new_session = <function new_session.<locals>.create at 0x7fe9fbfdfb60>
+sandbox_container = <function sandbox_container.<locals>.<lambda> at 0x7fe9fbfdfcc0>
+
+    def test_r8_idle_running_session_removed(api, node_a, new_session, sandbox_container):
+        sid = new_session(client=node_a)
+        ctr = sandbox_container(sid)
+        assert is_running(ctr)
+    
+>       until(lambda: removed(ctr), REMOVAL_DEADLINE, "the reaper to remove the idle running sandbox")
+
+poc/tests/e2e/test_reaper.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+condition = <function test_r8_idle_running_session_removed.<locals>.<lambda> at 0x7fe9fbfdfd70>
+timeout = 15, what = 'the reaper to remove the idle running sandbox'
+interval = 0.2
+
+    def until(condition: Callable[[], bool], timeout: float, what: str, interval: float = 0.2) -> None:
+        deadline = time.monotonic() + timeout
+        while not condition():
+>           assert time.monotonic() < deadline, f"timed out after {timeout} s waiting for {what}"
+E           AssertionError: timed out after 15 s waiting for the reaper to remove the idle running sandbox
+E           assert 2407.83772179 < 2407.827392021
+E            +  where 2407.83772179 = <built-in function monotonic>()
+E            +    where <built-in function monotonic> = time.monotonic
+
+poc/tests/e2e/test_reliability.py:65: AssertionError
+________________________ test_r8_orphan_browser_removed ________________________
+
+api = <httpx.Client object at 0x7fe9fc370d70>
+node_a = <httpx.Client object at 0x7fe9fc112150>
+new_session = <function new_session.<locals>.create at 0x7fe9fc058510>
+docker = <function _docker at 0x7fe9fc3fecf0>
+sandbox_container = <function sandbox_container.<locals>.<lambda> at 0x7fe9fc0587d0>
+
+    @despite_browser_crashes
+    def test_r8_orphan_browser_removed(api, node_a, new_session, docker, sandbox_container):
+        sid = new_session(client=node_a)
+        resp = start_browser(api, sid, archive=EXTENSION, digest=DIGEST)
+        assert resp.status_code == 200, resp.text
+        browser = browser_container(sid)
+    
+        docker("rm", "-f", sandbox_container(sid))
+>       until(lambda: removed(browser), REMOVAL_DEADLINE, "the reaper to remove the orphan browser")
+
+poc/tests/e2e/test_reaper.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+condition = <function test_r8_orphan_browser_removed.<locals>.<lambda> at 0x7fe9fc058bf0>
+timeout = 15, what = 'the reaper to remove the orphan browser', interval = 0.2
+
+    def until(condition: Callable[[], bool], timeout: float, what: str, interval: float = 0.2) -> None:
+        deadline = time.monotonic() + timeout
+        while not condition():
+>           assert time.monotonic() < deadline, f"timed out after {timeout} s waiting for {what}"
+E           AssertionError: timed out after 15 s waiting for the reaper to remove the orphan browser
+E           assert 2444.119767513 < 2443.991673104
+E            +  where 2444.119767513 = <built-in function monotonic>()
+E            +    where <built-in function monotonic> = time.monotonic
+
+poc/tests/e2e/test_reliability.py:65: AssertionError
+_________________________________ test_r7_soak _________________________________
+
+api = <httpx.Client object at 0x7fe9fc370d70>
+tmp_path = PosixPath('/tmp/pytest-of-poc/pytest-1/test_r7_soak0')
+
+    @pytest.mark.skipif(not os.environ.get("POC_SOAK"), reason="30-minute soak")
+    def test_r7_soak(api, tmp_path):
+        report = tmp_path / "soak.json"
+        cmd = [
+            sys.executable, str(REPO_ROOT / "poc" / "bench" / "soak.py"),
+            "--url", str(api.base_url), "--url", ROUTER_2_URL, "--duration", "1800", "--output", str(report),
+        ]  # fmt: skip
+        env = {**os.environ, "POC_API_KEY": api_key()}
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
+        assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+        summary = json.loads(report.read_text())
+        print(json.dumps({k: summary[k] for k in ("ops", "nodes", "checks", "reported")}, indent=1))
+        assert summary["error_count"] == 0, summary["errors"]
+        assert {s.partition(".")[0] for s in summary["sessions"]} == set(NODE_URLS), "the soak did not reach both nodes"
+        failed = [check for check in summary["checks"] if not check["ok"]]
+>       assert not failed, failed
+E       AssertionError: [{'name': 'node-a RSS', 'ok': False, 'detail': '31 -> 43 MiB (bar +20%)'}]
+E       assert not [{'name': 'node-a RSS', 'ok': False, 'detail': '31 -> 43 MiB (bar +20%)'}]
+
+poc/tests/e2e/test_reliability.py:470: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{
+ "ops": {
+  "egress_blob": {
+   "count": 70,
+   "errors": 0,
+   "p50_ms": 15440.2,
+   "p95_ms": 55964.8
+  },
+  "egress_echo": {
+   "count": 1686,
+   "errors": 0,
+   "p50_ms": 366.3,
+   "p95_ms": 499.3
+  },
+  "egress_update": {
+   "count": 436,
+   "errors": 0,
+   "p50_ms": 366.6,
+   "p95_ms": 475.7
+  },
+  "exec": {
+   "count": 811,
+   "errors": 0,
+   "p50_ms": 320.4,
+   "p95_ms": 414.0
+  },
+  "fs_edit": {
+   "count": 837,
+   "errors": 0,
+   "p50_ms": 33.8,
+   "p95_ms": 60.2
+  },
+  "fs_glob": {
+   "count": 800,
+   "errors": 0,
+   "p50_ms": 9.9,
+   "p95_ms": 28.0
+  },
+  "fs_grep": {
+   "count": 806,
+   "errors": 0,
+   "p50_ms": 11.5,
+   "p95_ms": 26.4
+  },
+  "fs_ls": {
+   "count": 1243,
+   "errors": 0,
+   "p50_ms": 7.1,
+   "p95_ms": 20.0
+  },
+  "fs_write_read": {
+   "count": 1584,
+   "errors": 0,
+   "p50_ms": 27.3,
+   "p95_ms": 53.1
+  },
+  "run_echo": {
+   "count": 1662,
+   "errors": 0,
+   "p50_ms": 86.9,
+   "p95_ms": 148.6
+  },
+  "run_output_1m": {
+   "count": 384,
+   "errors": 0,
+   "p50_ms": 335.1,
+   "p95_ms": 464.0
+  },
+  "run_timeout": {
+   "count": 405,
+   "errors": 0,
+   "p50_ms": 1021.0,
+   "p95_ms": 1047.1
+  },
+  "stop_warm": {
+   "count": 200,
+   "errors": 0,
+   "p50_ms": 760.2,
+   "p95_ms": 1022.0
+  }
+ },
+ "nodes": {
+  "node-a": {
+   "cold": {
+    "goroutines": 19,
+    "rss_bytes": 99741696,
+    "sessions": 0
+   },
+   "baseline": {
+    "goroutines": 15,
+    "rss_bytes": 33411072,
+    "sessions": 0
+   },
+   "peak": {
+    "goroutines": 54,
+    "rss_bytes": 59752448
+   },
+   "after": {
+    "goroutines": 15,
+    "rss_bytes": 45207552,
+    "sessions": 0
+   }
+  },
+  "node-b": {
+   "cold": {
+    "goroutines": 18,
+    "rss_bytes": 24129536,
+    "sessions": 0
+   },
+   "baseline": {
+    "goroutines": 14,
+    "rss_bytes": 32194560,
+    "sessions": 0
+   },
+   "peak": {
+    "goroutines": 61,
+    "rss_bytes": 43765760
+   },
+   "after": {
+    "goroutines": 14,
+    "rss_bytes": 28196864,
+    "sessions": 0
+   }
+  }
+ },
+ "checks": [
+  {
+   "name": "node-a goroutines",
+   "ok": true,
+   "detail": "15 -> 15 (bar +10%)"
+  },
+  {
+   "name": "node-a RSS",
+   "ok": false,
+   "detail": "31 -> 43 MiB (bar +20%)"
+  },
+  {
+   "name": "node-a sessions",
+   "ok": true,
+   "detail": "0 -> 0"
+  },
+  {
+   "name": "node-b goroutines",
+   "ok": true,
+   "detail": "14 -> 14 (bar +10%)"
+  },
+  {
+   "name": "node-b RSS",
+   "ok": true,
+   "detail": "30 -> 26 MiB (bar +20%)"
+  },
+  {
+   "name": "node-b sessions",
+   "ok": true,
+   "detail": "0 -> 0"
+  },
+  {
+   "name": "docker containers",
+   "ok": true,
+   "detail": "0 -> 0"
+  },
+  {
+   "name": "docker volumes",
+   "ok": true,
+   "detail": "1 -> 1"
+  },
+  {
+   "name": "docker networks",
+   "ok": true,
+   "detail": "0 -> 0"
+  },
+  {
+   "name": "force delete",
+   "ok": true,
+   "detail": []
+  }
+ ],
+ "reported": [
+  {
+   "name": "node-a goroutines since cold start",
+   "detail": "19 -> 15 (-21%)"
+  },
+  {
+   "name": "node-a RSS since cold start",
+   "detail": "95 -> 43 MiB (-55%)"
+  },
+  {
+   "name": "node-b goroutines since cold start",
+   "detail": "18 -> 14 (-22%)"
+  },
+  {
+   "name": "node-b RSS since cold start",
+   "detail": "23 -> 26 MiB (+17%)"
+  }
+ ]
+}
+=============================== warnings summary ===============================
+poc/tests/e2e/test_browser.py::test_b13_websockets
+  /home/poc/daiv-sandbox/poc/tests/e2e/test_browser.py:684: UserWarning: Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake
+    warnings.warn("Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake", stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED poc/tests/e2e/test_browser.py::test_b10_stop - AssertionError: assert ...
+FAILED poc/tests/e2e/test_reaper.py::test_r8_stopped_session_removed_after_grace
+FAILED poc/tests/e2e/test_reaper.py::test_r8_cap_keeps_newest_stopped - Asser...
+FAILED poc/tests/e2e/test_reaper.py::test_r8_idle_running_session_removed - A...
+FAILED poc/tests/e2e/test_reaper.py::test_r8_orphan_browser_removed - Asserti...
+FAILED poc/tests/e2e/test_reliability.py::test_r7_soak - AssertionError: [{'n...
+============= 6 failed, 91 passed, 1 warning in 3529.16s (0:58:49) =============
+make: *** [Makefile:123: e2e] Error 1
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+ok health 2ms
+ok nodes 1ms node-a=live(poc-17bbab6) node-b=live(poc-17bbab6)
+ok legacy_id 0ms
+ok create 7370ms
+ok seed 9ms
+ok run 33ms
+ok read 4ms
+ok egress 480ms
+ok browser_start 2438ms
+ok cdp 92ms
+ok browser_stop 1411ms
+ok close 104ms
+make: Leaving directory '/home/poc/daiv-sandbox/poc'

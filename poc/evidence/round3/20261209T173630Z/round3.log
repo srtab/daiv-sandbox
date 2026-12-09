@@ -1,0 +1,47 @@
+2026-12-09T17:36:30Z round3: output in /home/poc/daiv-sandbox/poc/evidence/round3/20261209T173630Z
+started_at=2026-12-09T17:36:30Z
+git_head=17bbab677735a9387d372089dc3b4badc349e21f dirty=0
+kernel=5.14.0-687.66.1.el9_8.x86_64
+os=Rocky Linux 9.8 (Blue Onyx)
+cpu=Intel(R) Xeon(R) Platinum 8280 CPU @ 2.70GHz
+cpus=4
+mem_total=16110556 kB
+tsc_flags=constant_tsc 
+clocksource=tsc
+clocksources_available=kvm-clock tsc hpet acpi_pm 
+docker=29.10.1
+runsc_runtime=/usr/bin/runsc ["--overlay2=none","--file-access=shared"]
+runsc=runsc version release-20261130.0
+2026-12-09T17:36:31Z preflight: ok
+2026-12-09T17:36:31Z step build: start
+2026-12-09T17:36:37Z step build: exit 0
+2026-12-09T17:36:37Z step e2e-runsc: start
+2026-12-09T18:35:47Z step e2e-runsc: exit 2
+2026-12-09T18:35:47Z step e2e-runc: start
+2026-12-09T18:47:03Z step e2e-runc: exit 2
+2026-12-09T18:47:03Z step browser: start
+2026-12-09T19:00:20Z step browser: exit 1
+2026-12-09T19:00:20Z step quota-sweep: start
+2026-12-09T19:05:08Z step quota-sweep: exit 1
+2026-12-09T19:05:08Z step s3: start
+2026-12-09T19:22:02Z step s3: exit 0
+2026-12-09T19:22:02Z step contract: start
+2026-12-09T19:23:40Z step contract: exit 0
+2026-12-09T19:23:40Z step bench: start
+2026-12-09T22:41:43Z step bench: exit 0
+2026-12-09T22:41:43Z step p4-sweep: start
+2026-12-09T23:03:57Z step p4-sweep: exit 0
+2026-12-09T23:03:57Z step p9: start
+2026-12-09T23:11:45Z step p9: exit 0
+2026-12-09T23:11:45Z round3: done; POC containers left: 0
+step         exit  seconds
+build        0     6
+e2e-runsc    2     3550
+e2e-runc     2     676
+browser      1     797
+quota-sweep  1     288
+s3           0     1014
+contract     0     98
+bench        0     11883
+p4-sweep     0     1334
+p9           0     468

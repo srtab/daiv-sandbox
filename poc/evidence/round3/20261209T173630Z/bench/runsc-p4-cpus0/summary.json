@@ -1,0 +1,248 @@
+{
+  "runtime": "runsc",
+  "quick": false,
+  "started_at": "2026-12-09T22:41:44+00:00",
+  "finished_at": "2026-12-09T22:49:07+00:00",
+  "steps": [
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "today",
+        "--round",
+        "1",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 45
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "poc",
+        "--round",
+        "1",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 42
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "poc",
+        "--round",
+        "2",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 41
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "today",
+        "--round",
+        "2",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 44
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "today",
+        "--round",
+        "3",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 45
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "poc",
+        "--round",
+        "3",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 42
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "poc",
+        "--round",
+        "4",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 42
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "today",
+        "--round",
+        "4",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 44
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "today",
+        "--round",
+        "5",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 44
+    },
+    {
+      "id": "P4",
+      "script": "p4_egress.py",
+      "argv": [
+        "--target",
+        "poc",
+        "--round",
+        "5",
+        "--iterations",
+        "1",
+        "--internet-iterations",
+        "1"
+      ],
+      "rc": 0,
+      "seconds": 42
+    }
+  ],
+  "failed_steps": [],
+  "p1": null,
+  "p4": {
+    "verdict": "pass",
+    "gated": [
+      {
+        "row": "local_git_clone",
+        "gated": true,
+        "today_mbps_p50": 3.509123817240017,
+        "poc_mbps_p50": 3.5106602113590064,
+        "ratio": 1.0004378284150137,
+        "verdict": "pass"
+      },
+      {
+        "row": "local_blob_200m",
+        "gated": true,
+        "today_mbps_p50": 84.79011217602073,
+        "poc_mbps_p50": 67.9767916761207,
+        "ratio": 0.8017065897377718,
+        "verdict": "pass"
+      }
+    ]
+  },
+  "devstack": {
+    "ok": true,
+    "running": [],
+    "ps_before": [
+      "daiv-db\t(absent)",
+      "daiv-redis\t(absent)",
+      "daiv-mailpit\t(absent)",
+      "daiv-gitlab\t(absent)",
+      "daiv-gitlab-runner\t(absent)",
+      "daiv-sandbox\t(absent)"
+    ],
+    "ps_after": [
+      "daiv-db\t(absent)",
+      "daiv-redis\t(absent)",
+      "daiv-mailpit\t(absent)",
+      "daiv-gitlab\t(absent)",
+      "daiv-gitlab-runner\t(absent)",
+      "daiv-sandbox\t(absent)"
+    ]
+  },
+  "baseline_cleanup": {
+    "started_at": "2026-12-09T22:41:47+00:00",
+    "container": "72af210fbe7013dc5d954cc8622ecee2dab8bc42fc33bf14b1d64447e356c19d",
+    "image": "sha256:a3f9b10489d57587dd24cc660e1dcd77cb5da1a371bf7c29d086f49a544e6445",
+    "version": "v0.6.0",
+    "env": {
+      "DAIV_SANDBOX_RUNTIME": "runsc",
+      "DAIV_SANDBOX_REAPER_ENABLED": "false",
+      "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+      "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+      "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+      "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+    },
+    "untracked_sandboxes": [],
+    "stopped_at": "2026-12-09T22:49:05+00:00",
+    "tracked_sessions": 15,
+    "invalid_ledger_entries": [],
+    "delete_status": {},
+    "leftovers_removed": [],
+    "container_removed": true
+  },
+  "resources": {
+    "containers": {
+      "new": [],
+      "gone": []
+    },
+    "volumes": {
+      "new": [],
+      "gone": []
+    },
+    "networks": {
+      "new": [],
+      "gone": []
+    }
+  },
+  "errors": [],
+  "ok": true
+}
