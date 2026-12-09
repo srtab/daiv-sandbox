@@ -149,7 +149,7 @@ func TestUpdateBrowserLimits(t *testing.T) {
 	ctx := testCtx(t)
 	s := newBrowserSpec()
 	id := startBrowser(t, s)
-	if err := testDriver.UpdateBrowser(ctx, id, 512<<20, 2_000_000_000); err != nil {
+	if err := testDriver.UpdateBrowser(ctx, id, 512<<20, 2_000_000_000, 1024); err != nil {
 		t.Fatal(err)
 	}
 	ins, err := testDriver.c.ContainerInspect(ctx, id)
@@ -157,14 +157,15 @@ func TestUpdateBrowserLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	hc := ins.HostConfig
-	if hc.Memory != 512<<20 || hc.MemorySwap != 512<<20 || hc.NanoCPUs != 2_000_000_000 {
-		t.Errorf("Memory %d MemorySwap %d NanoCPUs %d", hc.Memory, hc.MemorySwap, hc.NanoCPUs)
+	if hc.Memory != 512<<20 || hc.MemorySwap != 512<<20 || hc.NanoCPUs != 2_000_000_000 ||
+		hc.PidsLimit == nil || *hc.PidsLimit != 1024 {
+		t.Errorf("Memory %d MemorySwap %d NanoCPUs %d PidsLimit %v", hc.Memory, hc.MemorySwap, hc.NanoCPUs, hc.PidsLimit)
 	}
 	st, err := testDriver.FindBrowser(ctx, testNode, s.SessionID)
 	if err != nil || st.MemoryBytes != 512<<20 || st.NanoCPUs != 2_000_000_000 {
 		t.Errorf("FindBrowser = %+v, %v", st, err)
 	}
-	if err := testDriver.UpdateBrowser(ctx, id, 128<<20, 500_000_000); err != nil {
+	if err := testDriver.UpdateBrowser(ctx, id, 128<<20, 500_000_000, 576); err != nil {
 		t.Errorf("lowering limits: %v", err)
 	}
 }
@@ -264,7 +265,7 @@ func TestBrowserCallsRefuseSandbox(t *testing.T) {
 		"StartBrowser":  testDriver.StartBrowser(ctx, id),
 		"StopBrowser":   testDriver.StopBrowser(ctx, id, time.Second),
 		"RemoveBrowser": testDriver.RemoveBrowser(ctx, id),
-		"UpdateBrowser": testDriver.UpdateBrowser(ctx, id, 64<<20, 0),
+		"UpdateBrowser": testDriver.UpdateBrowser(ctx, id, 64<<20, 0, 0),
 		"ExecAs":        func() error { _, _, _, err := testDriver.ExecAs(ctx, id, "0", []string{"true"}); return err }(),
 	}
 	for name, err := range calls {

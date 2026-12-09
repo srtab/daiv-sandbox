@@ -183,7 +183,7 @@ func TestHungDockerCallIsBoundedByCallTimeout(t *testing.T) {
 		"StartBrowser":    func(ctx context.Context) error { return d.StartBrowser(ctx, "brw") },
 		"StopBrowser":     func(ctx context.Context) error { return d.StopBrowser(ctx, "brw", time.Second) },
 		"RemoveBrowser":   func(ctx context.Context) error { return d.RemoveBrowser(ctx, "brw") },
-		"UpdateBrowser":   func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1) },
+		"UpdateBrowser":   func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1, 1) },
 		"CopyFiles":       func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
 		"PathExists":      func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
 		"RemoveWorkspace": func(ctx context.Context) error { return d.RemoveWorkspace(ctx, "ws") },

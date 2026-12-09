@@ -157,7 +157,7 @@ func (m *Manager) reuseBrowser(ctx context.Context, id string, st driver.Browser
 func (m *Manager) createBrowser(ctx context.Context, id string, req api.BrowserStartRequest) (driver.BrowserState, error) {
 	spec := driver.BrowserSpec{
 		Image: m.cfg.BrowserImage, Node: m.cfg.Node, Runtime: m.cfg.Runtime, SessionID: id,
-		MemoryBytes: req.MemoryBytes, NanoCPUs: nanoCPUs(req.Cpus), PidsLimit: m.cfg.BrowserPidsLimit,
+		MemoryBytes: req.MemoryBytes, NanoCPUs: nanoCPUs(req.Cpus), PidsLimit: m.browserPidsLimit(req.MemoryBytes),
 		InitFiles: []driver.InitFile{{Path: agentRunDir, Dir: true, Mode: 0o700, UID: browserUID, GID: browserUID}},
 	}
 	if m.cfg.AgentDelivery == DeliveryVolume {
@@ -217,7 +217,7 @@ func (m *Manager) applyLimits(ctx context.Context, st driver.BrowserState, req a
 	if st.MemoryBytes == req.MemoryBytes && st.NanoCPUs == nano {
 		return
 	}
-	if err := m.d.UpdateBrowser(ctx, st.ID, req.MemoryBytes, nano); err != nil {
+	if err := m.d.UpdateBrowser(ctx, st.ID, req.MemoryBytes, nano, m.browserPidsLimit(req.MemoryBytes)); err != nil {
 		slog.Warn("could not apply new limits to the browser", "browser", st.ID, "error", err)
 	}
 }
@@ -428,5 +428,10 @@ func (m *Manager) closeTunnels(id string) {
 }
 
 func nanoCPUs(cpus float64) int64 { return int64(min(cpus*1e9, maxNanoCPUs)) }
+
+// One per MiB covers Chromium on cross-site pages (B14: about 0.8 threads per MiB) until its memory runs out.
+func (m *Manager) browserPidsLimit(memoryBytes int64) int64 {
+	return max(m.cfg.BrowserPidsLimit, memoryBytes>>20)
+}
 
 func logTail(b []byte) []byte { return bytes.TrimSpace(b[max(0, len(b)-1024):]) }

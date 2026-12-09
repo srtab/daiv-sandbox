@@ -72,6 +72,7 @@ type fakeContainer struct {
 	copied  []driver.InitFile
 	memory  int64
 	cpus    int64
+	pids    int64
 	root    string
 	run     string
 	egress  string // the egress listener, or a browser's SOCKS listener
@@ -477,7 +478,7 @@ func (f *fakeDriver) CreateBrowser(_ context.Context, s driver.BrowserSpec) (str
 	f.initCopies += len(s.InitFiles)
 	f.containers[id] = &fakeContainer{
 		id: id, browser: &s, root: root, run: run, files: fileMap(s.InitFiles),
-		memory: s.MemoryBytes, cpus: s.NanoCPUs,
+		memory: s.MemoryBytes, cpus: s.NanoCPUs, pids: s.PidsLimit,
 	}
 	f.created = append(f.created, id)
 	return id, nil
@@ -534,14 +535,14 @@ func (f *fakeDriver) RemoveBrowser(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeDriver) UpdateBrowser(_ context.Context, id string, memoryBytes, nanoCPUs int64) error {
+func (f *fakeDriver) UpdateBrowser(_ context.Context, id string, memoryBytes, nanoCPUs, pidsLimit int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, err := f.lookupBrowser(id)
 	if err != nil {
 		return err
 	}
-	c.memory, c.cpus = memoryBytes, nanoCPUs
+	c.memory, c.cpus, c.pids = memoryBytes, nanoCPUs, pidsLimit
 	return nil
 }
 

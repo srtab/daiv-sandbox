@@ -961,7 +961,7 @@ func (d *Driver) RemoveBrowser(ctx context.Context, id string) error {
 	return nil
 }
 
-func (d *Driver) UpdateBrowser(ctx context.Context, id string, memoryBytes, nanoCPUs int64) error {
+func (d *Driver) UpdateBrowser(ctx context.Context, id string, memoryBytes, nanoCPUs, pidsLimit int64) error {
 	ctx, cancel := d.callCtx(ctx)
 	defer cancel()
 	c, err := d.container(ctx, id, kindBrowser)
@@ -969,9 +969,11 @@ func (d *Driver) UpdateBrowser(ctx context.Context, id string, memoryBytes, nano
 		return err
 	}
 	mem := max(memoryBytes, 0)
-	_, err = d.c.ContainerUpdate(ctx, c.ID, container.UpdateConfig{
-		Resources: container.Resources{Memory: mem, MemorySwap: mem, NanoCPUs: max(nanoCPUs, 0)},
-	})
+	res := container.Resources{Memory: mem, MemorySwap: mem, NanoCPUs: max(nanoCPUs, 0)}
+	if pidsLimit > 0 {
+		res.PidsLimit = &pidsLimit
+	}
+	_, err = d.c.ContainerUpdate(ctx, c.ID, container.UpdateConfig{Resources: res})
 	return wrap(err)
 }
 

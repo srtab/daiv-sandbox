@@ -179,14 +179,30 @@ func TestStartBrowserFirstThenAgain(t *testing.T) {
 
 	n := len(f.journal())
 	wantStart(t, mustStartBrowser(t, m, id, ext.req(512<<20, 1.5), nil), startResponse(false, "empty"))
-	if c.memory != 512<<20 || c.cpus != 1_500_000_000 {
-		t.Fatalf("limits after the second start: %d bytes, %d nano CPUs", c.memory, c.cpus)
+	if c.memory != 512<<20 || c.cpus != 1_500_000_000 || c.pids != 576 {
+		t.Fatalf("limits after the second start: %d bytes, %d nano CPUs, %d pids", c.memory, c.cpus, c.pids)
 	}
 	if got := execsSince(f, n); !slices.Equal(got, []string{probeArgv}) {
 		t.Fatalf("second start ran %q, want only the probe", got)
 	}
 	if f.browserOf(id) != c || f.read(func(f *fakeDriver) int { return len(f.created) }) != 2 {
 		t.Fatal("the second start created a container")
+	}
+	mustStartBrowser(t, m, id, ext.req(2<<30, 1), nil)
+	if c.memory != 2<<30 || c.pids != 2048 {
+		t.Fatalf("limits after a start with 2 GiB: %d bytes, %d pids", c.memory, c.pids)
+	}
+}
+
+func TestBrowserPidsLimitFollowsMemory(t *testing.T) {
+	m, f := newTestManager(t, withBrowser(testConfig()))
+	for memory, want := range map[int64]int64{minBrowserMemory: 576, 576 << 20: 576, 1 << 30: 1024, 3 << 30: 3072} {
+		id, _ := create(t, m, api.StartSessionRequest{})
+		ext := newExtension(t, "a")
+		mustStartBrowser(t, m, id, ext.req(memory, 1), ext.archive)
+		if got := f.browserOf(id).browser.PidsLimit; got != want {
+			t.Errorf("%d bytes: pids limit %d, want %d", memory, got, want)
+		}
 	}
 }
 

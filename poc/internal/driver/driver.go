@@ -40,7 +40,7 @@ type Driver interface {
 	StartBrowser(ctx context.Context, id string) error
 	StopBrowser(ctx context.Context, id string, timeout time.Duration) error
 	RemoveBrowser(ctx context.Context, id string) error
-	UpdateBrowser(ctx context.Context, id string, memoryBytes, nanoCPUs int64) error
+	UpdateBrowser(ctx context.Context, id string, memoryBytes, nanoCPUs, pidsLimit int64) error
 	ExecAs(ctx context.Context, id, user string, argv []string) (code int, stdout, stderr []byte, err error)
 	CopyFiles(ctx context.Context, id string, files []InitFile) error
 	PathExists(ctx context.Context, id, path string) (bool, error)
