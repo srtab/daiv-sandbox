@@ -52,6 +52,23 @@ It takes about five hours. Each step logs to `<step>.log`; `summary.tsv` holds e
 and `round3.log` the timeline. A failed step does not stop the next. To run some steps only, repeat `--only STEP`; to
 leave some out, `--skip STEP`. `--out DIR` changes the evidence directory.
 
+### On a DigitalOcean droplet
+
+`poc/bench/do-round3.sh` runs the same script on a throwaway droplet, from a machine with `doctl` authenticated. It
+defaults to a CPU-Optimized droplet with 8 dedicated vCPUs and 16 GiB (`c-8`) on Rocky Linux 9, with Docker and this
+host's runsc release and arguments. It copies the current commit (not uncommitted changes), and DAIV's when
+`DAIV_DIR` names a checkout whose HEAD is on GitHub.
+
+```bash
+poc/bench/do-round3.sh create    # also starts a timer that deletes the droplet after 12 h
+DAIV_DIR=/path/to/daiv poc/bench/do-round3.sh setup
+poc/bench/do-round3.sh run       # then: status, until it says finished
+poc/bench/do-round3.sh destroy   # fetches the evidence, deletes the droplet, checks nothing is left
+```
+
+The droplet is billed until `destroy` (or the timer) deletes it, powered off or not. The timer runs on the machine
+that created it, so it fires only while that machine is on.
+
 ## The steps and their bars
 
 | Step          | Runs                                                                                       | Passes when                                                                 | Decides                   |
