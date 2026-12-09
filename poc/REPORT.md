@@ -71,7 +71,7 @@ Still open before the cutover:
 2. **One large-read cell.** Under runsc, `alpine read:512KB` on large is still 1.23x today's at p95 after its re-run, though 0.96x at p50 (see [P1 in round 2](#p1-in-round-2)).
 3. **Chromium under runsc.** On this host Chromium crashes now and then under runsc, today's setup at least as often as the POC's: in P9, 4 of today's 9 attempts and 3 of the POC's 8 ended in a fatal browser-process crash. It is not specific to the POC, but it leaves no browser verdict for runsc on this host (see [What the checks found](#what-the-checks-found)).
 4. **The default CPU quota.** Every session created without `cpus` is capped at 2 cores, where today's service sets no cap. The default of 2 was accepted after round 2, and the final pass measured one cost: on runsc a large egress download runs at 0.66x today. DAIV can send `cpus`, or round 3 can measure a higher default (see [Findings that need a decision](#findings-that-need-a-decision)).
-5. **Browser decisions.** `reset` after a forced stop, credentials for browser WebSockets, and the browser's pids limit under runsc (see [Findings that need a decision](#findings-that-need-a-decision)).
+5. **Browser decisions.** `reset` after a forced stop, credentials for browser WebSockets, the browser's pids limit (too low on runc for cross-site pages, B14; no bound on runsc), and a page out of memory killing the whole browser under runsc (B15) (see [Findings that need a decision](#findings-that-need-a-decision)).
 
 **What would change this verdict.**
 
@@ -164,6 +164,18 @@ POC_DEFAULT_CPUS=0 uv run python poc/bench/run_all.py --runtime runsc --only P4 
 ```
 
 The Sentry slices ran `make -C poc up e2e` with `COMPOSE` extended by `-f sentry/compose.sentry-override.yml` and `K` set as in each slice's log.
+
+## B14 and B15: the browser checks for round 3
+
+The runbook's round 3 asks for two browser checks that B1–B13 do not make. They were added on 2026-12-09 as e2e tests in `test_browser.py` and run on this host; [`ROUND3.md`](ROUND3.md#b14-and-b15) says what each does.
+
+| Check                                                                                                                     | runc                                                                                                                                                                    | runsc                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| B14: tabs of cross-site frames at DAIV's default browser limits (1 GiB, 1 CPU), until the browser holds 60% of its memory | **Fails at the default pids limit.** By the 4th tab the host had refused 35 forks at 576 (peak 588). At 1024 it passes: 4 tabs, 31 renderers, peak 582, no fork refused | No verdict on this host: Chromium's network service crashed during each of 5 attempts at a tab (the clock, see [S3](#s3-in-round-2)) |
+| B15: a page that allocates without end in a browser limited to 256 MiB                                                    | Passes. The host's peak reached the limit; the kernel killed one renderer (`oom_kill` 1)                                                                                | Passes. The host's peak reached the limit; the kernel killed gVisor's sentry (`oom_kill` 1)                                          |
+
+- **On runc the browser's pids limit binds before its memory.** At 1 GiB each tab of 6 cross-site frames adds about 7 renderers, 92 threads and 118 MiB. With the limit out of the way, memory ran out at the 8th tab with 901 pids. Round 2 sized 576 on a same-origin page ([the pids limit](#the-browsers-pids-limit)). Under runsc, the cutover's runtime, the limit does not bind Chromium.
+- **On both runtimes the memory limit holds**, which closes B12's gap on runsc. What it kills differs. Under runc the kernel kills the page's renderer and Chromium survives. Under runsc it can only kill gVisor's sentry, so every tab is lost, and Docker's `OOMKilled`, which the stop answer reports as `oom_killed`, stays false, as B12 found. A cross-site tab also costs more memory under runsc, about 170 MiB.
 
 ## Round 2: S3, large reads and the CPU quota
 
@@ -346,7 +358,7 @@ Each check drives Chromium as DAIV does, over the CDP tunnel through the router,
 
 The full suites (`e2e-b9-runsc.log`, `e2e-b9-runc.log`): **84 passed, 1 skipped (the soak), 1 expected failure (B3's two tabs)** on each runtime, in 959 s on runsc and 510 s on runc. Every Part A check still passes with browsers in the suite. On runsc, B4 without egress and B13 each repeated one action that overlapped a crash of Chromium's network service; no whole test was rerun. The earlier browser-only runs (`browser-runsc.log`, before B3 was split) reran B6 and B11 once each after a fatal crash of Chromium's browser process.
 
-B12 is weak on runsc. It counts any dropped CDP connection as the page's crash, and runsc's own Chromium crashes drop it too. It checks `oom_killed` against Docker's `OOMKilled`, which passes even if no limit applied, since both are then false. So on runsc B12 shows only that the sandbox's command outlives a page that dies, not that the memory limit bounds the browser. On runc it also checks that `oom_killed` is true.
+B12 is weak on runsc. It counts any dropped CDP connection as the page's crash, and runsc's own Chromium crashes drop it too. It checks `oom_killed` against Docker's `OOMKilled`, which passes even if no limit applied, since both are then false. So on runsc B12 shows only that the sandbox's command outlives a page that dies, not that the memory limit bounds the browser. On runc it also checks that `oom_killed` is true. B15, added for round 3, shows the bound on both runtimes (see [B14 and B15](#b14-and-b15-the-browser-checks-for-round-3)).
 
 ### What the checks found
 
@@ -434,7 +446,7 @@ The spec left the limit to a measurement: Chromium's peak on a heavy page under 
 - **The default is twice runc's peak, 538, rounded up to a multiple of 64: 576.** It is the node setting `POC_BROWSER_PIDS_LIMIT` (default in `poc/internal/node/config.go`).
 - The node sets it as the browser container's Docker pids limit, as is, on both runtimes, with no `nproc` ulimit (`TestCreateBrowser`). Sandboxes differ: under runsc their cap is an `nproc` ulimit (see [Findings](#findings-that-need-a-decision)). The B1–B13 runs and P9 used 576.
 - On runc it bounds Chromium's threads. On runsc the host cgroup counts only gVisor's own threads: 80 at the peak, while 197 ran inside. So on runsc the limit does not bound Chromium; only its memory limit applies, unproven by B12 (it asserts `oom_killed is docker_says`). That is still no weaker than today, which sets no limit.
-- The page was same-origin. A page that fans out across many sites starts more renderers, and the 2x margin was not tested against one.
+- The page was same-origin. B14 has since tested a page that fans out across sites: at DAIV's default 1 GiB, 576 binds before memory on runc (see [B14 and B15](#b14-and-b15-the-browser-checks-for-round-3)).
 
 ### `reset` after a forced stop
 
@@ -923,7 +935,9 @@ Each of these is covered by a test on this branch.
 - **The sandbox clock under runsc** (see S3). On a host whose CPUs disagree about the TSC, the clock inside a runsc sandbox steps by seconds, and timers in the sandbox can fire seconds early or late: the agent's and the user's own. Today's service is exposed through user commands only, because it runs no long-lived process of its own inside the sandbox. Chromium also crashes under runsc on this host, today's at least as often as the POC's; that this clock is the cause is unverified (see [Round 2: the browser](#what-the-checks-found)).
 - **`reset` after a forced stop.** Both implementations answer `profile: reset` on the start after a forced browser stop, while both schemas describe `reset` as a removal the service did not initiate. DAIV's use of the value stays accurate. **Recommendation: clear the browser marker on a forced stop, or change the description, in both** (see [`reset` after a forced stop](#reset-after-a-forced-stop)).
 - **Browser WebSockets get no credential.** Chromium 156 sends no `Sec-Fetch-Site` on a WebSocket handshake, so the ported rule treats every browser WebSocket as another origin's, same-origin pages included, as today's rule does. If DAIV's browser tools need credentialed WebSockets, the rule needs another signal for them, such as an `Origin` that matches the target.
-- **The browser's pids limit does not bound Chromium under runsc.** The host cgroup counts only gVisor's threads (80 at the peak, while 197 ran inside), so under runsc only its memory limit applies to Chromium, and B12 does not prove that bound (it asserts `oom_killed is docker_says`). runc is bounded at 576. Bounding it under runsc would need a limit inside the sandbox, such as RLIMIT_NPROC, sized for Chromium's threads (197 at the peak).
+- **The browser's pids limit does not bound Chromium under runsc.** The host cgroup counts only gVisor's threads (80 at the peak, while 197 ran inside), so under runsc only its memory limit applies to Chromium; B15 shows that bound holds. Bounding it under runsc would need a limit inside the sandbox, such as RLIMIT_NPROC, sized for Chromium's threads (197 at the peak).
+- **On runc, 576 is too low for cross-site pages at DAIV's default browser memory.** B14 had forks refused from the 4th tab of 6 cross-site frames, while 1 GiB holds 7. **Decision:** raise the default (at 1024 B14 passes; memory binds at about 900), or derive the limit from the memory DAIV sends. The cutover's runtime, runsc, is not affected.
+- **Under runsc a page that outgrows the browser's memory kills the whole browser,** every tab, and the stop answer's `oom_killed` reads false (B15, B12). Under runc only that page's renderer dies, and `oom_killed` is true. DAIV sees the difference as a browser that is gone rather than one tab that crashed.
 
 ## Follow-ups outside the POC
 

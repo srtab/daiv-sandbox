@@ -54,33 +54,40 @@ leave some out, `--skip STEP`. `--out DIR` changes the evidence directory.
 
 ## The steps and their bars
 
-| Step          | Runs                                                                                       | Passes when                                                                   | Decides                   |
-| ------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------- |
-| `build`       | The egress image, the POC images, today's baseline image                                   | It exits 0                                                                    |                           |
-| `e2e-runsc`   | The whole e2e suite on runsc with the soak, then the smoke                                 | Every test passes; `log-greps.txt` is all zeros                               | S1–S9, B1–B13 under runsc |
-| `e2e-runc`    | The same on runc, without the soak                                                         | The same                                                                      | S1–S9, B1–B13 under runc  |
-| `browser`     | The browser tests (`K=browser`) three times on runsc                                       | All three pass with no "browser process crashed" warning in `browser-<n>.log` | Chromium under runsc      |
-| `quota-sweep` | S5 and S7 at the default quota, with `POC_DEFAULT_CPUS` at 2, 3 and 4                      | Both pass at a given quota: the neighbour stays under 2x                      | The default quota         |
-| `s3`          | The S3 A/B, 20 rounds at the production timers, then 10 with the node's link timers at 4 s | 0 requests lost in every round of both (the last line of each `s3-*.jsonl`)   | S3; the 4 s stall         |
-| `contract`    | DAIV's contract suite against the POC (only with `--daiv-dir`)                             | 28 of 28 pass and the DAIV checkout is unchanged                              |                           |
-| `bench`       | P1–P8 on runsc and on runc                                                                 | `ok=True` in `bench-<runtime>.log`; P1 judged on its re-runs                  | Performance parity        |
-| `p4-sweep`    | P4 on runsc with `POC_DEFAULT_CPUS` at 0 (no quota), 3 and 4                               | P4's download at 0.8x today or better                                         | The default quota         |
-| `p9`          | P9, five rounds of today against the POC, on each runtime                                  | No failed load and no browser-process crash in `p9-<runtime>.json`            | Chromium under runsc      |
+| Step          | Runs                                                                                       | Passes when                                                                 | Decides                   |
+| ------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------------------- |
+| `build`       | The egress image, the POC images, today's baseline image                                   | It exits 0                                                                  |                           |
+| `e2e-runsc`   | The whole e2e suite on runsc with the soak, then the smoke                                 | Every test passes; `log-greps.txt` is all zeros                             | S1–S9, B1–B15 under runsc |
+| `e2e-runc`    | The same on runc, without the soak                                                         | The same                                                                    | S1–S9, B1–B15 under runc  |
+| `browser`     | The browser tests (`K=browser`) three times on runsc, then B14 and B15 once on runc        | All pass with no "browser process crashed" warning in `browser-*.log`       | Chromium under runsc      |
+| `quota-sweep` | S5 and S7 at the default quota, with `POC_DEFAULT_CPUS` at 2, 3 and 4                      | Both pass at a given quota: the neighbour stays under 2x                    | The default quota         |
+| `s3`          | The S3 A/B, 20 rounds at the production timers, then 10 with the node's link timers at 4 s | 0 requests lost in every round of both (the last line of each `s3-*.jsonl`) | S3; the 4 s stall         |
+| `contract`    | DAIV's contract suite against the POC (only with `--daiv-dir`)                             | 28 of 28 pass and the DAIV checkout is unchanged                            |                           |
+| `bench`       | P1–P8 on runsc and on runc                                                                 | `ok=True` in `bench-<runtime>.log`; P1 judged on its re-runs                | Performance parity        |
+| `p4-sweep`    | P4 on runsc with `POC_DEFAULT_CPUS` at 0 (no quota), 3 and 4                               | P4's download at 0.8x today or better                                       | The default quota         |
+| `p9`          | P9, five rounds of today against the POC, on each runtime                                  | No failed load and no browser-process crash in `p9-<runtime>.json`          | Chromium under runsc      |
 
 The quota decision reads `quota-sweep` and `p4-sweep` together: the highest default whose S5 and S7 stay under 2x is
 the most the node can default to, and P4 says whether that default is enough for a large download. If none is, the
 default stays at 2 and DAIV sends `cpus` for sessions that download.
 
-## Not covered by the script
+## B14 and B15
 
-The runbook's round 3 also names two browser checks that no script runs yet:
+The runbook's round 3 names two browser checks that B1–B13 do not make. They are e2e tests, run in every step that
+runs the browser tests, and each prints one line of measurements (`-s`, as the `browser` step runs them):
 
-- **A cross-site page with many tabs under the browser's pids limit.** Round 2 sized the limit (576) on a
-  same-origin page; a page that spans many sites starts a renderer per site.
-- **Chromium held by its memory limit under runsc.** B12 passes on runsc without showing a memory kill (see the
-  REPORT's [B1–B13](REPORT.md#b1b13)).
+- **B14, a cross-site page with many tabs under the browser's pids limit.** At DAIV's default browser limits (1 GiB,
+  1 CPU), it opens tabs until the browser holds 60% of its memory, at least 3. Each tab has 6 frames from other sites,
+  and each frame runs a worker and an animation. It passes when every frame answers at the end and the host refused
+  no fork (`pids.events`): the pids limit must not bind before memory does. Its line gives the tabs, the renderers,
+  the threads inside the container, and the host's pids peak against the limit.
+- **B15, Chromium held by its memory limit.** A page allocates without end in a browser limited to 256 MiB. It
+  passes when the page dies, the host cgroup's memory limit is the one asked for, and the host's peak reached at
+  least 90% of it without passing it: the limit, not something else, stopped the page. Its line gives the peak and
+  the cgroup's `oom_kill` count. Under runsc the host's OOM killer can only kill gVisor's sentry, so the whole
+  browser dies, where under runc only the page's renderer does.
 
-Until they have a check, record them as not run; the runbook treats a missing result as not passed.
+Both read the host cgroup of the browser container, v2 or v1.
 
 ## After the run
 
@@ -90,4 +97,4 @@ Until they have a check, record them as not run; the runbook treats a missing re
 3. Add a "Round 3" section to `REPORT.md`: the host, each step's outcome, and the answer to each question at the top.
    Update the verdict table and "Still open before the cutover" from it.
 4. Record the quota decision, and set `POC_DEFAULT_CPUS` in `deploy/stack.yml` if it changes.
-5. Tick the runbook's round 3 item only when every step passed, with the two browser checks above run as well.
+5. Tick the runbook's round 3 item only when every step passed.

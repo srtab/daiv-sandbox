@@ -174,10 +174,14 @@ run_browser() {
 	local i rc=0
 	POC_RUNTIME=runsc up || { down; return 1; }
 	for i in $(seq 1 $BROWSER_REPEATS); do
-		POC_RUNTIME=runsc make -C poc e2e K=browser >"$OUT/browser-$i.log" 2>&1 || rc=1
-		tail -1 "$OUT/browser-$i.log"
+		POC_RUNTIME=runsc PYTEST_ADDOPTS=-s make -C poc e2e K=browser >"$OUT/browser-$i.log" 2>&1 || rc=1
+		grep -oE 'B1[45] run[a-z]+: .*|[0-9]+ (passed|failed).*' "$OUT/browser-$i.log" | tail -3
 	done
 	collect_logs browser
+	down
+	POC_RUNTIME=runc up || { down; return 1; }
+	POC_RUNTIME=runc PYTEST_ADDOPTS=-s make -C poc e2e K="b14 or b15" >"$OUT/browser-runc.log" 2>&1 || rc=1
+	grep -oE 'B1[45] run[a-z]+: .*|[0-9]+ (passed|failed).*' "$OUT/browser-runc.log" | tail -3
 	down
 	return $rc
 }

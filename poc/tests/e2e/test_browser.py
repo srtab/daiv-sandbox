@@ -1,9 +1,10 @@
-"""Browser checks B1-B13 (round 2 spec) against the compose stack, on the runtime the nodes run.
+"""Browser checks B1-B13 (round 2 spec) and B14-B15 (round 3) against the compose stack, on the runtime the nodes run.
 
 Chromium is driven as DAIV drives it, over the CDP tunnel through the router (cdp.py), against a dev server in the
 sandbox and the echo upstream, which reports a sha256 of the Authorization it received, never the value.
 """
 
+import contextlib
 import functools
 import io
 import json
@@ -14,6 +15,7 @@ import tarfile
 import threading
 import time
 import warnings
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -65,6 +67,44 @@ HOG = (
     "window.hog = []; setInterval(() => { for (let i = 0; i < 20; i++)"
     " window.hog.push(new Array(1 << 20).fill(Math.random())); }, 10); 'started'"
 )
+DAIV_BROWSER_MEMORY = 1 << 30
+FILL = 0.6
+MAX_TABS = 12
+MIN_TABS = 3
+FRAMES = 6
+FAN_HOLD = 10
+FAN_TAB = """<!doctype html><title>fan</title><script>
+window.ready = new Set(); window.pongs = new Set();
+addEventListener('message', (e) => (e.data === 'ready' ? window.ready : window.pongs).add(e.origin));
+const tab = location.hostname.split('.')[0];
+for (let i = 0; i < FRAMES; i++) {
+  const frame = document.createElement('iframe');
+  frame.src = `http://${tab}f${i}.localhost:8000/frame.html`;
+  document.documentElement.appendChild(frame);
+}
+</script>""".replace("FRAMES", str(FRAMES))
+FAN_FRAME = """<!doctype html><canvas width="200" height="150"></canvas><script>
+const worker = new Worker('worker.js');
+let n = 0;
+worker.onmessage = (e) => { if (!n) parent.postMessage('ready', '*'); n = e.data; };
+addEventListener('message', (e) => { if (e.data === 'ping') parent.postMessage('pong', '*'); });
+const ctx = document.querySelector('canvas').getContext('2d');
+function draw(t) {
+  ctx.fillStyle = `hsl(${(t / 10) % 360}, 80%, 50%)`;
+  ctx.fillRect(0, 0, 200, 150);
+  ctx.fillText(String(n), 10, 20);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>"""
+FAN_WORKER = """let x = 0;
+setInterval(() => { for (let i = 0; i < 20000; i++) x += Math.sqrt(i); postMessage(x); }, 50);"""
+PING = """new Promise((resolve) => {
+  window.pongs = new Set();
+  for (const frame of document.querySelectorAll('iframe')) frame.contentWindow.postMessage('ping', '*');
+  setTimeout(() => resolve(window.pongs.size), 3000);
+})"""
+RENDERERS = "for f in /proc/[0-9]*/cmdline; do grep -qa -- '--type=rendere[r]' $f 2>/dev/null && echo; done | wc -l"
 WS_ECHO = """new Promise((resolve, reject) => {
   const ws = new WebSocket('wss://%s/ws');
   const timer = setTimeout(() => reject(new Error('no echo within 20 s')), 20000);
@@ -86,11 +126,15 @@ def stopped(client: httpx.Client, sid: str, *, force: bool = False) -> dict:
     return resp.json()
 
 
-def serve(client: httpx.Client, sid: str) -> None:
-    """Starts `python3 -m http.server 8000` on the sandbox's loopback through the exec API, serving an index.html."""
-    html = f"<html><head><title>{TITLE}</title></head><body>ok</body></html>"
-    rc, out = run(client, sid, f"mkdir -p {SITE} && printf '%s' '{html}' > {SITE}/index.html")
-    assert rc == 0, out
+def serve(client: httpx.Client, sid: str, files: dict[str, str] | None = None) -> None:
+    """Starts `python3 -m http.server 8000` on the sandbox's loopback through the exec API, serving `files`.
+
+    The default is an index.html titled TITLE.
+    """
+    files = files or {"index.html": f"<html><head><title>{TITLE}</title></head><body>ok</body></html>"}
+    for name, body in files.items():
+        rc, out = run(client, sid, f"mkdir -p {SITE} && cat > {SITE}/{name} <<'EOF'\n{body}\nEOF")
+        assert rc == 0, out
     command = f"cd {SITE} && exec python3 -m http.server 8000 --bind 127.0.0.1"
     resp = client.post(f"/session/{sid}/exec/", json={"command": command, "timeout": 0})
     assert resp.status_code == 200, resp.text
@@ -123,6 +167,73 @@ def limits(container: str) -> tuple[int, int, int]:
     fmt = "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}}"
     memory, swap, nano = inspect(container, fmt).split()
     return int(memory), int(swap), int(nano)
+
+
+def cgroup_file(container: str, v2: str, v1: str) -> Path | None:
+    """A file of the host cgroup holding the container's processes (under runsc, gVisor's), v2 or v1 by name."""
+    pid = inspect(container, "{{.State.Pid}}")
+    try:
+        lines = Path(f"/proc/{pid}/cgroup").read_text().splitlines() if pid != "0" else []
+    except FileNotFoundError:
+        lines = []
+    for line in lines:
+        _, controllers, path = line.split(":", 2)
+        if controllers == "":
+            candidate = Path("/sys/fs/cgroup") / path.lstrip("/") / v2
+        elif v1.split(".")[0] in controllers.split(","):
+            candidate = Path("/sys/fs/cgroup") / controllers / path.lstrip("/") / v1
+        else:
+            continue
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def cgroup_value(container: str, v2: str, v1: str) -> int | None:
+    path = cgroup_file(container, v2, v1)
+    if path is None:
+        return None
+    value = path.read_text().split()[0]
+    return None if value == "max" else int(value)
+
+
+def cgroup_events(container: str, v2: str, v1: str) -> dict[str, int]:
+    path = cgroup_file(container, v2, v1)
+    pairs = (line.split() for line in path.read_text().splitlines()) if path else ()
+    return {pair[0]: int(pair[1]) for pair in pairs if len(pair) == 2 and pair[1].isdigit()}
+
+
+def memory_current(container: str) -> int | None:
+    return cgroup_value(container, "memory.current", "memory.usage_in_bytes")
+
+
+def guest_threads(container: str) -> int:
+    """Threads inside the container, from its own /proc: under runsc the host cgroup counts gVisor's, not these."""
+    out = docker_out("exec", container, "sh", "-c", "cat /proc/[0-9]*/status 2>/dev/null; true")
+    return sum(int(line.split()[1]) for line in out.splitlines() if line.startswith("Threads:"))
+
+
+class Peak:
+    """The highest value `probe` returned, sampled every `interval` seconds in a thread while in the block."""
+
+    def __init__(self, probe: Callable[[], int | None], interval: float) -> None:
+        self.probe, self.interval, self.value = probe, interval, 0
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def _sample(self) -> None:
+        while not self._done.is_set():
+            with contextlib.suppress(subprocess.CalledProcessError, OSError, ValueError):
+                self.value = max(self.value, self.probe() or 0)
+            self._done.wait(self.interval)
+
+    def __enter__(self) -> Peak:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._done.set()
+        self._thread.join()
 
 
 def running_extension(container: str) -> str | None:
@@ -577,3 +688,69 @@ def test_b13_websockets(api, new_session):
         other = despite_network_crashes(container, functools.partial(ws_echo, c, target, "B13-other-origin"))
         assert (other["echo"], other["origin"]) == ("B13-other-origin", "http://localhost:8000"), other
         assert other["authorization_sha256"] is None
+
+
+def load_fan_tab(c: Cdp, target: str, tab: int) -> None:
+    load(c, target, f"http://t{tab}.localhost:8000/tab.html")
+    until(lambda: c.evaluate(target, "window.ready.size") == FRAMES, 60, f"tab {tab}'s frames to start their workers")
+
+
+@despite_browser_crashes
+def test_b14_cross_site_tabs(api, new_session):
+    """Tabs of frames from many sites, opened until the browser holds FILL of DAIV's default memory, stay up.
+
+    Each site gets its own renderer, about 13 threads, so the node's pids limit must not bind before memory does:
+    no fork may be refused.
+    """
+    sid = new_session()
+    serve(api, sid, {"tab.html": FAN_TAB, "frame.html": FAN_FRAME, "worker.js": FAN_WORKER})
+    started(api, sid, memory=DAIV_BROWSER_MEMORY)
+    container = browser_container(sid)
+    runtime = inspect(container, "{{.HostConfig.Runtime}}")
+    pids_limit = int(inspect(container, "{{.HostConfig.PidsLimit}}"))
+    assert pids_limit > 0, pids_limit
+
+    with Peak(functools.partial(guest_threads, container), 1) as threads, cdp(sid) as c:
+        tabs: list[str] = []
+        while len(tabs) < MAX_TABS and (memory_current(container) or 0) < FILL * DAIV_BROWSER_MEMORY:
+            tabs.append(c.new_page())
+            despite_network_crashes(container, functools.partial(load_fan_tab, c, tabs[-1], len(tabs) - 1))
+        time.sleep(FAN_HOLD)
+        answers = [c.evaluate(target, PING) for target in tabs]
+        counted = subprocess.run(["docker", "exec", container, "sh", "-c", RENDERERS], capture_output=True, text=True)
+    renderers = int(counted.stdout) if counted.returncode == 0 else None
+    pids_peak = cgroup_value(container, "pids.peak", "pids.peak")
+    refused = cgroup_events(container, "pids.events", "pids.events").get("max")
+    print(
+        f"B14 {runtime}: {len(tabs)} tabs, {renderers} renderers; threads inside, peak {threads.value};"
+        f" host pids.peak {pids_peak} of {pids_limit}, forks refused {refused}"
+    )
+    assert refused == 0, f"the host refused {refused} forks at the pids limit of {pids_limit}"
+    assert len(tabs) >= MIN_TABS, len(tabs)
+    assert answers == [FRAMES] * len(tabs), answers
+    assert renderers is not None and renderers > len(tabs), "the frames did not get renderers of their own"
+
+
+@despite_browser_crashes
+def test_b15_memory_bound(api, new_session):
+    """A page that allocates without end is stopped at the browser's memory limit, as the host's cgroup counts it."""
+    limit = 256 << 20
+    sid = new_session()
+    serve(api, sid)
+    started(api, sid, memory=limit)
+    container = browser_container(sid)
+    runtime = inspect(container, "{{.HostConfig.Runtime}}")
+    assert cgroup_value(container, "memory.max", "memory.limit_in_bytes") == limit
+
+    with Peak(functools.partial(memory_current, container), 0.1) as sampled, cdp(sid) as c:
+        target = c.new_page()
+        despite_network_crashes(container, functools.partial(load, c, target, LOCAL))
+        c.call("Inspector.enable", target=target)
+        assert c.evaluate(target, HOG, await_promise=False) == "started"
+        assert c.wait_crash(target, timeout=90), "the page outgrew the browser's memory limit without dying"
+    peak = max(sampled.value, cgroup_value(container, "memory.peak", "memory.max_usage_in_bytes") or 0)
+    oom_kills = cgroup_events(container, "memory.events", "memory.oom_control").get("oom_kill")
+    print(f"B15 {runtime}: host peak {peak / (1 << 20):.0f} MiB of {limit >> 20} MiB; oom_kill {oom_kills}")
+    # The kernel charges memory in per-CPU batches, so its peak can pass memory.max by a few pages.
+    assert peak <= limit + (1 << 20), peak
+    assert peak >= 0.9 * limit, f"the page died at {peak} bytes, before the limit"
