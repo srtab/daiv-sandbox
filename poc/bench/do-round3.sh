@@ -83,13 +83,15 @@ curl -fsSLO "https://storage.googleapis.com/gvisor/releases/release/$RUNSC_RELEA
 sha512sum -c gvisor.tar.bz2.sha512
 mkdir gvisor
 tar -xjf gvisor.tar.bz2 -C gvisor
-runsc=\$(find gvisor -type f -name runsc | head -1)
-test -n "\$runsc"
-install -m 0755 "\$runsc" /usr/bin/runsc
+install -m 0755 gvisor/runsc /usr/bin/runsc
+if [ -e gvisor/containerd-shim-runsc-v1 ]; then install -m 0755 gvisor/containerd-shim-runsc-v1 /usr/bin/; fi
+if [ -d gvisor/gvisor-bin ]; then install -d -m 0755 /usr/bin/gvisor-bin && install -m 0755 gvisor/gvisor-bin/* /usr/bin/gvisor-bin/; fi
+if command -v restorecon >/dev/null; then restorecon -R /usr/bin/runsc /usr/bin/gvisor-bin; fi
 /usr/bin/runsc --version
 mkdir -p /etc/docker
 echo '{"runtimes": {"runsc": {"path": "/usr/bin/runsc", "runtimeArgs": ["--overlay2=none", "--file-access=shared"]}}}' >/etc/docker/daemon.json
 systemctl enable --now docker
+docker run --rm --runtime runsc alpine true
 usermod -aG docker poc
 su - poc -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
 touch /var/lib/round3-ready
