@@ -56,8 +56,9 @@ leave some out, `--skip STEP`. `--out DIR` changes the evidence directory.
 
 `poc/bench/do-round3.sh` runs the same script on a throwaway droplet, from a machine with `doctl` authenticated. It
 defaults to a CPU-Optimized droplet with 8 dedicated vCPUs and 16 GiB (`c-8`) on Rocky Linux 9, with Docker and this
-host's runsc release and arguments. It copies the current commit (not uncommitted changes), and DAIV's when
-`DAIV_DIR` names a checkout whose HEAD is on GitHub.
+host's runsc release and arguments; `DO_SIZE` and `DO_REGION` change it (`poc/bench/do-round3.sh sizes` lists what
+the account offers, and a new account may offer dedicated CPUs only up to 4). It copies the current commit (not
+uncommitted changes), and DAIV's when `DAIV_DIR` names a checkout whose HEAD is on GitHub.
 
 ```bash
 poc/bench/do-round3.sh create    # also starts a timer that deletes the droplet after 12 h

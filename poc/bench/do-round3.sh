@@ -18,6 +18,9 @@ Runs round 3 (poc/ROUND3.md) on a throwaway DigitalOcean droplet. Needs doctl, a
                   fetch the evidence, delete the droplet and the timer, and check nothing is left;
                   --force deletes even when the fetch fails
 
+DigitalOcean requires an SSH key of the account (DO_SSH_KEYS, default the first); it lands on root, whose login is
+off. The droplet is reached as poc with a key made for it.
+
 Environment: DO_REGION (fra1), DO_SIZE (c-8), DO_IMAGE (rockylinux-9-x64), GUARD_HOURS (12),
 RUNSC_RELEASE (20261130.0, this host's), DAIV_DIR (a DAIV checkout whose HEAD is on GitHub, for the contract suite).
 EOF
@@ -42,7 +45,7 @@ ip() { [ -s "$STATE/ip" ] || die "no droplet recorded; run create"; cat "$STATE/
 
 remote() {
 	ssh -i "$KEY" -o UserKnownHostsFile="$STATE/known_hosts" -o StrictHostKeyChecking=accept-new \
-		-o ConnectTimeout=10 -o ServerAliveInterval=30 "poc@$(ip)" "$@"
+		-o ConnectTimeout=10 -o ServerAliveInterval=30 -o ForwardX11=no "poc@$(ip)" "$@"
 }
 
 droplets() { doctl compute droplet list --tag-name "$TAG" --format ID --no-header; }
@@ -108,9 +111,11 @@ cmd_create() {
 	local price
 	price=$(doctl compute size list --output json | jq -r --arg s "$DO_SIZE" '.[] | select(.slug == $s) | .price_hourly')
 	[ -n "$price" ] || die "no size $DO_SIZE"
+	local keys=${DO_SSH_KEYS:-$(doctl compute ssh-key list --format ID --no-header | head -1)}
+	[ -n "$keys" ] || die "the account has no SSH key, which DigitalOcean requires; import one or set DO_SSH_KEYS"
 	echo "creating $DO_SIZE in $DO_REGION from $DO_IMAGE, \$$price/h"
 	doctl compute droplet create "$TAG" --region "$DO_REGION" --size "$DO_SIZE" --image "$DO_IMAGE" \
-		--tag-name "$TAG" --user-data "$(user_data)" --wait --format PublicIPv4 --no-header >"$STATE/ip"
+		--tag-name "$TAG" --ssh-keys "$keys" --user-data "$(user_data)" --wait --format PublicIPv4 --no-header >"$STATE/ip"
 	echo "droplet up at $(ip)"
 	guard
 }
@@ -143,7 +148,7 @@ cmd_setup() {
 		echo "clocksource $(cat $cs/current_clocksource), available: $(cat $cs/available_clocksource)"
 		echo "cpu $(nproc) x $(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2-), kernel $(uname -r)"
 		echo "kvm: $(test -e /dev/kvm && echo /dev/kvm || echo none), vmx/svm flags: $(grep -cwE "vmx|svm" /proc/cpuinfo)"
-		docker info --format "docker {{.ServerVersion}}, runsc {{index .Runtimes \"runsc\"}}"'
+		docker info --format "docker {{.ServerVersion}}, runsc {{(index .Runtimes \"runsc\").Path}} {{(index .Runtimes \"runsc\").Args}}"'
 	if [ -n "$DAIV_DIR" ]; then
 		local url sha
 		url=$(git -C "$DAIV_DIR" remote get-url origin | sed -E 's#^git@github.com:#https://github.com/#')
