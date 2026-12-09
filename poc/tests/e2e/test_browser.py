@@ -160,7 +160,7 @@ def inspect(container: str, fmt: str) -> str:
 
 def removed(container: str) -> bool:
     proc = subprocess.run(["docker", "inspect", container], capture_output=True, text=True, check=False)
-    return proc.returncode != 0 and "No such object" in proc.stderr
+    return proc.returncode != 0 and "no such object" in proc.stderr.lower()
 
 
 def limits(container: str) -> tuple[int, int, int]:

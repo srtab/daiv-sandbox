@@ -145,7 +145,7 @@ cmd_setup() {
 	head=$(git -C "$ROOT" rev-parse HEAD)
 	git -C "$ROOT" bundle create "$STATE/sandbox.bundle" "$branch"
 	scp -q -i "$KEY" -o UserKnownHostsFile="$STATE/known_hosts" "$STATE/sandbox.bundle" "poc@$(ip):sandbox.bundle"
-	remote "rm -rf daiv-sandbox && git clone -q -b '$branch' sandbox.bundle daiv-sandbox && test \"\$(git -C daiv-sandbox rev-parse HEAD)\" = $head"
+	remote "if [ -d daiv-sandbox/.git ]; then git -C daiv-sandbox fetch -q ~/sandbox.bundle '$branch' && git -C daiv-sandbox checkout -q -B '$branch' FETCH_HEAD; else git clone -q -b '$branch' sandbox.bundle daiv-sandbox; fi && test \"\$(git -C daiv-sandbox rev-parse HEAD)\" = $head"
 	remote 'cs=/sys/devices/system/clocksource/clocksource0
 		echo "clocksource $(cat $cs/current_clocksource), available: $(cat $cs/available_clocksource)"
 		echo "cpu $(nproc) x $(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2-), kernel $(uname -r)"
