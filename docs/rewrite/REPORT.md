@@ -953,7 +953,8 @@ The POC is wire-compatible with today's API for every endpoint DAIV uses (the co
 
 | Pattern or case                                    | Today (`grep -E`)                      | POC (Go RE2)                                                |
 | -------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
-| Backreferences `\1`, GNU word boundaries `\<` `\>` | supported                              | `invalid_pattern`                                           |
+| Backreferences `\1`                                | supported                              | `invalid_pattern`                                           |
+| GNU word boundaries `\<` `\>`                      | supported                              | translated to `\b` since 1.0 (before, matched `<` and `>` literally) |
 | Nested repetition `a**`                            | accepted                               | `invalid_pattern`                                           |
 | Repeat count over 1000, e.g. `a{1001}`             | accepted                               | `invalid_pattern` (RE2 limit)                               |
 | `a{,2}`                                            | 0 to 2 repetitions (GNU)               | the literal text `a{,2}`                                    |

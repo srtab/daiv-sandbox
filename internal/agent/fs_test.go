@@ -929,3 +929,24 @@ func TestReadPageFastPathMatchesSlow(t *testing.T) {
 		})
 	}
 }
+
+func TestGnuWordBoundaries(t *testing.T) {
+	for in, want := range map[string]string{
+		`\<foo\>`:  `\bfoo\b`,
+		`[\<]x`:    `[\<]x`,
+		`\\<a`:     `\\<a`,
+		`a\>`:      `a\b`,
+		`[a\]\<]`:  `[a\]\<]`,
+		`[]\<]\<`:  `[]\<]\b`,
+		`[^]\>]\>`: `[^]\>]\b`,
+	} {
+		eq(t, gnuWordBoundaries(in), want)
+	}
+}
+
+func TestGrepWordBoundary(t *testing.T) {
+	w := newWS(t)
+	put(t, w, "tmp/a.txt", "a cat sat\nconcatenate\n")
+	g := w.Grep(api.FsGrepRequest{Pattern: `\<cat\>`, Path: "/workspace/tmp"})
+	eq(t, len(g.Matches), 1)
+}

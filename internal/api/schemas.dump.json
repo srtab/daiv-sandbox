@@ -37,7 +37,7 @@
         "type": "integer"
       },
       "profile": {
-        "description": "'empty' on the browser container's first start; 'reset' when its profile could not be read or the container was recreated after a removal the service did not initiate; 'restored' otherwise.",
+        "description": "'empty' on the browser container's first start; 'reset' when its profile could not be read or the container was recreated after a removal the service did not initiate or after a forced stop; 'restored' otherwise.",
         "enum": ["empty", "restored", "reset"],
         "title": "Profile",
         "type": "string"

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/srtab/daiv-sandbox/internal/api"
 )
@@ -44,7 +45,7 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	} else {
 		f.Close()
 	}
-	re, err := regexp.Compile(req.Pattern)
+	re, err := regexp.Compile(gnuWordBoundaries(req.Pattern))
 	if err != nil {
 		resp.Error = fsErr(api.FsInvalidPattern, "invalid regular expression: %s", pyRepr(req.Pattern))
 		return resp
@@ -107,4 +108,42 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 		resp.Error = fsErr(api.FsExecFailed, "grep failed for %s: a file could not be read", req.Path)
 	}
 	return resp
+}
+
+func gnuWordBoundaries(pattern string) string {
+	var sb strings.Builder
+	inClass := false
+	for i := 0; i < len(pattern); i++ {
+		c := pattern[i]
+		switch {
+		case c == '\\' && i+1 < len(pattern):
+			next := pattern[i+1]
+			i++
+			if !inClass && (next == '<' || next == '>') {
+				sb.WriteString(`\b`)
+			} else {
+				sb.WriteByte(c)
+				sb.WriteByte(next)
+			}
+		case inClass:
+			sb.WriteByte(c)
+			if c == ']' {
+				inClass = false
+			}
+		case c == '[':
+			inClass = true
+			sb.WriteByte(c)
+			if i+1 < len(pattern) && pattern[i+1] == '^' {
+				i++
+				sb.WriteByte('^')
+			}
+			if i+1 < len(pattern) && pattern[i+1] == ']' {
+				i++
+				sb.WriteByte(']')
+			}
+		default:
+			sb.WriteByte(c)
+		}
+	}
+	return sb.String()
 }
