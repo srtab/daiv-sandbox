@@ -35,6 +35,7 @@ from common import (
 
 IMAGE = "ghcr.io/srtab/daiv-sandbox:0.6.1"
 SIDECAR_IMAGE = "ghcr.io/srtab/daiv-sandbox-egress:0.6.1"
+BASELINE_SIDECAR = "poc-sidecar-baseline:latest"
 ACTIONS = ("start", "stop")
 LABEL = "daiv.poc.baseline"
 EGRESS_NETWORK = "poc-egress"
@@ -68,7 +69,7 @@ def start(runtime: str, results: Path) -> dict:
         "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": f"{CA_DIR}/egress-ca.crt",
         "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": f"{CA_DIR}/egress-ca.key",
         "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": EGRESS_NETWORK,
-        "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": SIDECAR_IMAGE,
+        "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": BASELINE_SIDECAR,
     }
     mounts = {
         DOCKER_SOCK: DOCKER_SOCK,

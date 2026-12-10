@@ -1,4 +1,4 @@
-"""P1: fs op latency, today vs POC-direct, through `python -m benchmarks` unchanged.
+"""P1: fs op latency, today vs POC-direct, through the workload runner (`poc.bench.workload`).
 
 Each round runs both targets, alternating which goes first. Samples pool per (image, suite, op, size, corpus)
 cell. Only spec §6's ops (ls, read, grep, glob, write, edit) are gated: seed cells (P3's numbers) and delete

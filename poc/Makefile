@@ -21,6 +21,7 @@ COMPOSE = POC_SECRETS_GID=$(shell id -g) docker compose -f compose.yml
 CTX = testinfra/context
 DJANGO_TARBALL = bench/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 K ?=
+SIDECAR_BASE = $(shell sed -n 's/^SIDECAR_IMAGE = "\(.*\)"/\1/p' bench/baseline.py)
 export DOCKER_GID POC_URL E2E_TARGET POC_RUNTIME POC_AGENT_DELIVERY POC_FRAME_TAP_FILE POC_NODE_A_DOCKER_HOST POC_LINK_KEEPALIVE_SECONDS POC_LINK_WRITE_TIMEOUT_SECONDS POC_DEFAULT_CPUS \
 	POC_BROWSER_IMAGE POC_BROWSER_PIDS_LIMIT POC_LOG_LEVEL POC_REAPER_ENABLED POC_REAPER_INTERVAL_SECONDS \
 	POC_SESSION_GRACE_SECONDS POC_MAX_STOPPED_SESSIONS POC_RUNNING_SESSION_MAX_IDLE_SECONDS
@@ -89,6 +90,7 @@ images: ca
 	$(BUILD) -f browser/Dockerfile -t poc-browser .
 
 bench-images: images
+	$(BUILD) -f testinfra/Dockerfile --build-arg SIDECAR_BASE=$(SIDECAR_BASE) --target sidecar-baseline -t poc-sidecar-baseline .
 
 check-images:
 	set -e; out=$$(docker run --rm --entrypoint id poc-sandboxd); echo "$$out"; \

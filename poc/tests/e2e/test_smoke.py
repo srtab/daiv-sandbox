@@ -51,7 +51,7 @@ def test_scratch_image(api, new_session):
 
 def test_today_compatible_harness(tmp_path):
     cmd = [
-        sys.executable, "-m", "benchmarks",
+        sys.executable, "-m", "poc.bench.workload",
         "--base-url", NODE_A_URL, "--api-key", node_key(),
         "--ops", "fs", "--corpora", "small", "--warmup", "1", "--iterations", "2",
         "--output-dir", str(tmp_path),

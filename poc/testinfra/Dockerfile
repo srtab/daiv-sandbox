@@ -32,7 +32,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 
 # The base image's CMD plus the test upstream's CA. ssl_verify_upstream_trusted_ca replaces mitmproxy's
 # default (certifi) bundle, so the file holds certifi's roots and the upstream CA together.
-FROM ghcr.io/srtab/daiv-sandbox-egress:dev AS sidecar-baseline
+ARG SIDECAR_BASE=ghcr.io/srtab/daiv-sandbox-egress:0.6.1
+FROM ${SIDECAR_BASE} AS sidecar-baseline
 RUN --mount=type=bind,source=testinfra/context/upstream-ca.crt,target=/tmp/upstream-ca.crt \
     cat "$(python3 -c 'import certifi; print(certifi.where())')" /tmp/upstream-ca.crt >/addon/upstream-trust.pem \
     && chmod 0644 /addon/upstream-trust.pem
