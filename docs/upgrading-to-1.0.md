@@ -78,7 +78,12 @@ First, on either path, move your settings across:
   used.
 
 Then take the path that matches your setup. Keep `failure_action: rollback` on Swarm: with the default, `pause`, a
-failed start-first update stops halfway and leaves replicas on different versions.
+failed start-first update stops halfway and leaves replicas on different versions. A rolled-back update still
+leaves 1.0's dialer and agent volume behind: the removal commands in step 7 clean them up.
+
+`docker service update` exits 0 and prints `converged` even when Swarm rolled the update back. Confirm that it landed:
+the IMAGE column of `docker service ps` shows 1.0, or `docker service inspect --format '{{.UpdateStatus.State}}'`
+does not print `rollback_completed`.
 
 ### One host (compose, or Swarm on one node)
 
@@ -152,7 +157,8 @@ Wait for the browser image first. `sandboxd` pulls it in the background at start
 until it is there.
 
 **Check:** `curl -s <service or router>/-/capabilities/` prints `{"browser":true}`. With several hosts the router asks
-one node, so also read the start log (`docker service logs <stack>_sandboxd`): a node that logged
+one node, so also read the start log (`docker service logs` of your service: `<stack>_sandbox` on the one-host
+path, `<stack>_sandboxd` with `stack.yml`): a node that logged
 `browser image is not present; pulling it, and reporting no browser until then` is ready once it logs
 `pulled the browser image`.
 
@@ -168,8 +174,8 @@ SMOKE_URL=http://localhost:8000 SMOKE_API_KEY=<the API key> python3 -I deploy/sm
 `run`, `read`, `egress`, `browser_start`, `cdp`, `browser_stop`, `close`). Against a lone `sandboxd`, `nodes` is
 `ok` with a note that it was skipped. A `FAIL <name>` line names the step that broke.
 
-Then read the start log (`docker compose -f deploy/compose.yml logs sandbox`, or
-`docker service logs <stack>_sandboxd`).
+Then read the start log (`docker compose -f deploy/compose.yml logs sandbox`, or `docker service logs` of your
+service, named as above).
 
 **Check:** it has a `runtime` line with `runsc` or `runc`, the one you decided on in step 1. A `settings ignored`
 line lists the retired and unknown settings still set; remove them, or accept the warning.
