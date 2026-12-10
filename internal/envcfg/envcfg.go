@@ -140,12 +140,14 @@ func (r *Reader) Boolean(name string, def bool) bool {
 	if v == "" {
 		return def
 	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		r.Fail("%s must be true or false, got %q", name, v)
-		return def
+	switch strings.ToLower(v) {
+	case "1", "t", "true", "y", "yes", "on":
+		return true
+	case "0", "f", "false", "n", "no", "off":
+		return false
 	}
-	return b
+	r.Fail("%s must be true or false, got %q", name, v)
+	return def
 }
 
 // Listen reads DAIV_SANDBOX_HOST and DAIV_SANDBOX_PORT as one host:port address.
@@ -185,12 +187,17 @@ func WarnUnused(used []string) {
 
 func (r *Reader) Err() error { return errors.Join(r.errs...) }
 
-// Unused reports environment variables and SecretsDir files under prefix that no setting read:
-// unknown ones, and those named in retired.
+// Unused reports environment variables and SecretsDir files under prefix that no setting read (unknown ones, and
+// those named in retired); a file that a used _FILE setting points at counts as read.
 func Unused(prefix string, used, retired []string) (unknown, retiredSet []string) {
-	usedSet := map[string]bool{}
+	usedSet, namedFiles := map[string]bool{}, map[string]bool{}
 	for _, n := range used {
 		usedSet[n] = true
+		for _, f := range []string{n, n + "_FILE"} {
+			if p := os.Getenv(f); p != "" && strings.HasSuffix(f, "_FILE") {
+				namedFiles[filepath.Clean(p)] = true
+			}
+		}
 	}
 	retiredNames := map[string]bool{}
 	for _, n := range retired {
@@ -217,7 +224,11 @@ func Unused(prefix string, used, retired []string) (unknown, retiredSet []string
 	}
 	entries, _ := os.ReadDir(obs.SecretsDir)
 	for _, e := range entries {
-		if info, err := os.Stat(filepath.Join(obs.SecretsDir, e.Name())); err == nil && info.Mode().IsRegular() {
+		path := filepath.Join(obs.SecretsDir, e.Name())
+		if namedFiles[path] {
+			continue
+		}
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			report(strings.ToUpper(e.Name()))
 		}
 	}
