@@ -67,6 +67,7 @@ type DialerSpec struct {
 
 type NodeService struct {
 	ID, Node, Kind string
+	Started        time.Time
 }
 
 type BrowserRef struct {

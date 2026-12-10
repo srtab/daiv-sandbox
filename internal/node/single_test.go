@@ -3,6 +3,7 @@ package node
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/driver"
 )
@@ -50,7 +51,9 @@ func TestSelfContainerID(t *testing.T) {
 }
 
 func TestCheckSingle(t *testing.T) {
-	err := CheckSingle("a", "n", "", []driver.NodeService{{ID: "a"}, {ID: "b", Node: "n"}})
+	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Second)
+	err := CheckSingle("a", "n", "", []driver.NodeService{{ID: "a", Started: t1}, {ID: "b", Node: "n", Started: t0}})
 	if err == nil {
 		t.Fatal("want an error")
 	}
@@ -59,10 +62,10 @@ func TestCheckSingle(t *testing.T) {
 			t.Errorf("error %q lacks %q", err, s)
 		}
 	}
-	if err := CheckSingle("a", "n", "", []driver.NodeService{{ID: "b", Node: "m"}}); err != nil {
+	if err := CheckSingle("a", "n", "", []driver.NodeService{{ID: "a", Started: t1}, {ID: "b", Node: "m", Started: t0}}); err != nil {
 		t.Errorf("different node: %v", err)
 	}
-	if err := CheckSingle("a", "n", "n", []driver.NodeService{{ID: "b"}}); err == nil {
+	if err := CheckSingle("a", "n", "n", []driver.NodeService{{ID: "a", Started: t1}, {ID: "b", Started: t0}}); err == nil {
 		t.Error("unset node name resolves to the default and must conflict")
 	}
 	if err := CheckSingle("a", "n", "", []driver.NodeService{{ID: "d", Kind: "dialer"}}); err != nil {
@@ -70,5 +73,31 @@ func TestCheckSingle(t *testing.T) {
 	}
 	if err := CheckSingle("a", "n", "n", []driver.NodeService{{ID: "d", Kind: "dialer"}}); err != nil {
 		t.Errorf("dialer, default node: %v", err)
+	}
+}
+
+func TestCheckSingleEarliestStays(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Millisecond)
+	for _, tc := range []struct {
+		name  string
+		self  driver.NodeService
+		other driver.NodeService
+		exit  bool
+	}{
+		{"other started earlier", driver.NodeService{ID: "b", Started: t1}, driver.NodeService{ID: "c", Node: "n", Started: t0}, true},
+		{"self started earlier", driver.NodeService{ID: "b", Started: t0}, driver.NodeService{ID: "a", Node: "n", Started: t1}, false},
+		{"same instant, other id lower", driver.NodeService{ID: "b", Started: t0}, driver.NodeService{ID: "a", Node: "n", Started: t0}, true},
+		{"same instant, other id higher", driver.NodeService{ID: "b", Started: t0}, driver.NodeService{ID: "c", Node: "n", Started: t0}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckSingle(tc.self.ID, "n", "", []driver.NodeService{tc.self, tc.other})
+			if (err != nil) != tc.exit {
+				t.Fatalf("CheckSingle = %v, want exit %v", err, tc.exit)
+			}
+		})
+	}
+	if err := CheckSingle("b", "n", "", []driver.NodeService{{ID: "c", Node: "n", Started: t1}}); err == nil {
+		t.Error("own container not listed: another sandboxd on the node must still conflict")
 	}
 }

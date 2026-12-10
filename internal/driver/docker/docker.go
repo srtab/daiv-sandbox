@@ -165,6 +165,9 @@ func (d *Driver) ListNodeServices(ctx context.Context) ([]driver.NodeService, er
 				}
 			}
 		}
+		if info.State != nil {
+			svc.Started = parseDockerTime(info.State.StartedAt)
+		}
 		out = append(out, svc)
 	}
 	return out, nil
