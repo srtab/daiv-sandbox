@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/srtab/daiv-sandbox/poc/internal/agent"
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
 )
 
@@ -58,6 +59,7 @@ func TestWriteFsReadMatchesWriteJSON(t *testing.T) {
 	}{
 		{"text", api.FsReadResponse{Encoding: &utf8Enc, TotalLines: &total, EndLine: &end}, []byte("say \"hi\" <b> & \\ \x00\n\u2028")},
 		{"truncated text", api.FsReadResponse{Encoding: &utf8Enc, TotalLines: &total, EndLine: &end, Truncated: true}, []byte(strings.Repeat("x", 512_000))},
+		{"text over the read limit", api.FsReadResponse{Encoding: &utf8Enc}, []byte(strings.Repeat("y", agent.ReadMaxBytes+1))},
 		{"binary", api.FsReadResponse{Encoding: &b64Enc}, []byte{0xff, 0x00, 0xfe, '<'}},
 		{"empty binary", api.FsReadResponse{Encoding: &b64Enc}, nil},
 		{"error", api.FsReadResponse{Error: &api.FsError{Code: api.FsNotFound, Message: "No such file: <x>"}}, nil},

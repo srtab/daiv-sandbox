@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/srtab/daiv-sandbox/poc/internal/agent"
 	"github.com/srtab/daiv-sandbox/poc/internal/api"
+	"github.com/srtab/daiv-sandbox/poc/internal/wire"
 )
 
 // withContent sets resp's content from the body of an agent read: the page's text, or a binary file's bytes.
@@ -27,12 +29,13 @@ const nullContent = `{"content":null`
 
 // writeFsRead writes exactly what writeJSON writes for withContent(resp, body), without building the content string.
 func writeFsRead(w http.ResponseWriter, resp api.FsReadResponse, body []byte) {
-	rest, err := json.Marshal(resp)
-	if resp.Encoding == nil || resp.Content != nil || err != nil || !bytes.HasPrefix(rest, []byte(nullContent)) {
+	meta, err := json.Marshal(resp)
+	rest, ok := bytes.CutPrefix(meta, []byte(nullContent))
+	if resp.Encoding == nil || resp.Content != nil || err != nil || !ok ||
+		len(rest) > wire.MaxMsgBytes || len(body) > agent.ReadMaxBytes {
 		writeJSON(w, http.StatusOK, withContent(resp, body))
 		return
 	}
-	rest = rest[len(nullContent):]
 	out := make([]byte, 0, len(`{"content":""`)+base64.StdEncoding.EncodedLen(len(body))+len(rest)+1)
 	out = append(out, `{"content":`...)
 	if *resp.Encoding == "base64" {
