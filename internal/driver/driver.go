@@ -23,6 +23,7 @@ var (
 )
 
 type Driver interface {
+	Runtimes(ctx context.Context) ([]string, error)
 	EnsureAgent(ctx context.Context, version string, binaries map[string][]byte) (volume string, err error)
 	Create(ctx context.Context, s SandboxSpec) (containerID string, err error)
 	Start(ctx context.Context, id string) error

@@ -44,7 +44,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Config{
-		Node: "node-a", Listen: "0.0.0.0:8000", APIKey: "k", Runtime: "runsc", StateDir: "/var/lib/daiv-sandbox",
+		Node: "node-a", Listen: "0.0.0.0:8000", APIKey: "k", Runtime: "auto", StateDir: "/var/lib/daiv-sandbox",
 		AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
 		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
 		BrowserImage: defaultBrowserImage, BrowserStartTimeout: 20 * time.Second,

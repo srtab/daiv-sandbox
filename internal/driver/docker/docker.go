@@ -115,6 +115,16 @@ func (d *Driver) Close() error {
 	return d.c.Close()
 }
 
+func (d *Driver) Runtimes(ctx context.Context) ([]string, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	info, err := d.c.Info(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("docker: reading registered runtimes: %w", err)
+	}
+	return slices.Sorted(maps.Keys(info.Runtimes)), nil
+}
+
 // EnsureAgent fills the volume through a helper container with a fixed name, so concurrent callers
 // on one daemon take turns and a sandbox never execs a half-written binary.
 func (d *Driver) EnsureAgent(ctx context.Context, version string, binaries map[string][]byte) (string, error) {

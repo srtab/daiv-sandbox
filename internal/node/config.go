@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,7 +77,7 @@ func LoadConfigUsed() (Config, []string, error) {
 		Node:                r.Str("DAIV_SANDBOX_NODE", ""),
 		Listen:              r.Listen(),
 		APIKey:              r.Secret("DAIV_SANDBOX_API_KEY"),
-		Runtime:             r.Str("DAIV_SANDBOX_RUNTIME", "runsc"),
+		Runtime:             r.Str("DAIV_SANDBOX_RUNTIME", "auto"),
 		StateDir:            r.Str("DAIV_SANDBOX_STATE_DIR", "/var/lib/daiv-sandbox"),
 		CACertFile:          r.Str("DAIV_SANDBOX_EGRESS_CA_CERT_FILE", ""),
 		CAKeyFile:           r.Str("DAIV_SANDBOX_EGRESS_CA_KEY_FILE", ""),
@@ -132,6 +133,9 @@ func LoadConfigUsed() (Config, []string, error) {
 	}
 	if (c.CACertFile == "") != (c.CAKeyFile == "") {
 		r.Fail("DAIV_SANDBOX_EGRESS_CA_CERT_FILE and DAIV_SANDBOX_EGRESS_CA_KEY_FILE must be set together")
+	}
+	if !slices.Contains([]string{"auto", "runsc", "runc"}, c.Runtime) {
+		r.Fail("DAIV_SANDBOX_RUNTIME must be auto, runsc or runc, got %q", c.Runtime)
 	}
 	validateAnnounce(&r, &c)
 	return c, r.Used(), r.Err()

@@ -111,6 +111,18 @@ func run(cfg node.Config) error {
 		return fmt.Errorf("agent binary: %w", err)
 	}
 	cfg.AgentBinary = bin
+	registered, err := d.Runtimes(ctx)
+	if err != nil {
+		return err
+	}
+	var runtimeWarning string
+	if cfg.Runtime, runtimeWarning, err = node.ResolveRuntime(cfg.Runtime, registered); err != nil {
+		return err
+	}
+	slog.Info("runtime", "runtime", cfg.Runtime)
+	if runtimeWarning != "" {
+		slog.Warn("runtime warning", "detail", runtimeWarning)
+	}
 	cfg.Clocksource, cfg.ClockWarning = node.CheckClock(cfg.Runtime)
 	if cfg.ClockWarning != "" {
 		slog.Warn("clock warning", "detail", cfg.ClockWarning)

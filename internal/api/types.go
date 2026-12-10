@@ -190,6 +190,7 @@ type NodeStatus struct {
 	Goroutines int    `json:"goroutines"`
 	RSSBytes   int64  `json:"rss_bytes"`
 	Draining   bool   `json:"draining"`
+	Runtime    string `json:"runtime"`
 
 	Clocksource  string `json:"clocksource"`
 	ClockWarning string `json:"clock_warning,omitempty"`

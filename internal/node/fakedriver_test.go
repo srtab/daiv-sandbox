@@ -105,6 +105,10 @@ func randomContainerID() string {
 	return hex.EncodeToString(b)
 }
 
+func (f *fakeDriver) Runtimes(context.Context) ([]string, error) {
+	return []string{"runc", "runsc"}, nil
+}
+
 func (f *fakeDriver) EnsureAgent(context.Context, string, map[string][]byte) (string, error) {
 	return "daiv-sandbox-agent-fake", nil
 }

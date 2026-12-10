@@ -434,6 +434,7 @@ func (h *handler) nodeStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, api.NodeStatus{
 		Node: h.cfg.Node, Sessions: n, Goroutines: runtime.NumGoroutine(), RSSBytes: rssBytes(), Draining: h.m.Draining(),
+		Runtime:     h.cfg.Runtime,
 		Clocksource: h.cfg.Clocksource, ClockWarning: h.cfg.ClockWarning,
 	})
 }
