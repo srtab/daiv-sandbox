@@ -91,8 +91,6 @@ func TestLoadConfig(t *testing.T) {
 	}
 
 	for _, bad := range []map[string]string{
-		{"DAIV_SANDBOX_NODE": ""},
-		{"DAIV_SANDBOX_NODE": "node.a"},
 		{"DAIV_SANDBOX_API_KEY": ""},
 		{"DAIV_SANDBOX_AGENT_DELIVERY": "scp"},
 		{"DAIV_SANDBOX_RUN_UID": "x"},

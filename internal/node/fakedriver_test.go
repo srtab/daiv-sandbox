@@ -109,6 +109,12 @@ func (f *fakeDriver) Runtimes(context.Context) ([]string, error) {
 	return []string{"runc", "runsc"}, nil
 }
 
+func (f *fakeDriver) DaemonName(context.Context) (string, error) { return "fake-host", nil }
+
+func (f *fakeDriver) ListNodeServices(context.Context) ([]driver.NodeService, error) {
+	return nil, nil
+}
+
 func (f *fakeDriver) EnsureAgent(context.Context, string, map[string][]byte) (string, error) {
 	return "daiv-sandbox-agent-fake", nil
 }

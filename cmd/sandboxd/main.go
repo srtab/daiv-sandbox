@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/dialer"
+	"github.com/srtab/daiv-sandbox/internal/driver"
 	"github.com/srtab/daiv-sandbox/internal/driver/docker"
 	"github.com/srtab/daiv-sandbox/internal/egress"
 	"github.com/srtab/daiv-sandbox/internal/envcfg"
@@ -27,6 +28,7 @@ import (
 const (
 	agentBinaryPath   = "/usr/local/lib/daiv-sandbox/daiv-agent"
 	agentFileName     = "daiv-agent"
+	mountInfoPath     = "/proc/self/mountinfo"
 	readHeaderTimeout = 30 * time.Second
 	shutdownTimeout   = 30 * time.Second
 	healthTimeout     = 3 * time.Second
@@ -106,6 +108,10 @@ func run(cfg node.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
+	if err := claimNode(ctx, &cfg, d); err != nil {
+		return err
+	}
+
 	bin, err := os.ReadFile(agentBinaryPath)
 	if err != nil {
 		return fmt.Errorf("agent binary: %w", err)
@@ -173,6 +179,36 @@ func run(cfg node.Config) error {
 		return err
 	}
 	return nil
+}
+
+func claimNode(ctx context.Context, cfg *node.Config, d driver.Driver) error {
+	daemon, err := d.DaemonName(ctx)
+	if err != nil {
+		return err
+	}
+	defaultNode := node.DefaultNodeName(daemon)
+	if cfg.Node == "" {
+		cfg.Node = defaultNode
+	}
+	if err := cfg.ValidateNode(); err != nil {
+		return err
+	}
+	f, err := os.Open(mountInfoPath)
+	if err != nil {
+		slog.Debug("not checking for another sandboxd: no mountinfo", "error", err)
+		return nil
+	}
+	defer f.Close()
+	selfID, ok := node.SelfContainerID(f)
+	if !ok {
+		slog.Debug("not checking for another sandboxd: not running in a container")
+		return nil
+	}
+	others, err := d.ListNodeServices(ctx)
+	if err != nil {
+		return err
+	}
+	return node.CheckSingle(selfID, cfg.Node, defaultNode, others)
 }
 
 func startReaper(ctx context.Context, cfg node.Config, m *node.Manager) {

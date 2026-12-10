@@ -36,12 +36,16 @@ import (
 const (
 	labelNode      = "daiv.sandbox.node"
 	labelKind      = "daiv.sandbox.kind"
+	labelComponent = "daiv.sandbox.component"
 	labelWorkspace = "daiv.sandbox.workspace"
 	labelOwner     = "daiv.sandbox.owner"
 	kindSandbox    = "sandbox"
 	kindBrowser    = "browser"
 	kindWorkspace  = "workspace"
 	kindAgent      = "agent"
+
+	componentSandboxd = "sandboxd"
+	nodeEnvPrefix     = "DAIV_SANDBOX_NODE="
 
 	agentVolumePrefix = "daiv-sandbox-agent-"
 	workspacePrefix   = "daiv-sandbox-ws-"
@@ -123,6 +127,47 @@ func (d *Driver) Runtimes(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("docker: reading registered runtimes: %w", err)
 	}
 	return slices.Sorted(maps.Keys(info.Runtimes)), nil
+}
+
+func (d *Driver) DaemonName(ctx context.Context) (string, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	info, err := d.c.Info(ctx)
+	if err != nil {
+		return "", fmt.Errorf("docker: reading the daemon name: %w", err)
+	}
+	return info.Name, nil
+}
+
+func (d *Driver) ListNodeServices(ctx context.Context) ([]driver.NodeService, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	cs, err := d.c.ContainerList(ctx, container.ListOptions{
+		Filters: filters.NewArgs(filters.Arg("label", labelComponent+"="+componentSandboxd)),
+	})
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	out := make([]driver.NodeService, 0, len(cs))
+	for _, c := range cs {
+		svc := driver.NodeService{ID: c.ID, Kind: c.Labels[labelKind]}
+		info, err := d.c.ContainerInspect(ctx, c.ID)
+		if cerrdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		if info.Config != nil {
+			for _, e := range info.Config.Env {
+				if v, ok := strings.CutPrefix(e, nodeEnvPrefix); ok {
+					svc.Node = v
+				}
+			}
+		}
+		out = append(out, svc)
+	}
+	return out, nil
 }
 
 // EnsureAgent fills the volume through a helper container with a fixed name, so concurrent callers

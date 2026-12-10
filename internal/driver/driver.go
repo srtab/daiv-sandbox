@@ -24,6 +24,8 @@ var (
 
 type Driver interface {
 	Runtimes(ctx context.Context) ([]string, error)
+	DaemonName(ctx context.Context) (string, error)
+	ListNodeServices(ctx context.Context) ([]NodeService, error)
 	EnsureAgent(ctx context.Context, version string, binaries map[string][]byte) (volume string, err error)
 	Create(ctx context.Context, s SandboxSpec) (containerID string, err error)
 	Start(ctx context.Context, id string) error
@@ -51,6 +53,10 @@ type Driver interface {
 	ListBrowsers(ctx context.Context, node string) ([]BrowserRef, error)
 	ListWorkspaces(ctx context.Context, node string) ([]Workspace, error)
 	RemoveWorkspace(ctx context.Context, name string) error
+}
+
+type NodeService struct {
+	ID, Node, Kind string
 }
 
 type BrowserRef struct {

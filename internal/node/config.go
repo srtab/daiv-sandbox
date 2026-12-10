@@ -1,6 +1,7 @@
 package node
 
 import (
+	"fmt"
 	"log/slog"
 	"math"
 	"net"
@@ -66,6 +67,13 @@ var Retired = envcfg.Retired
 
 func WarnUnused(used []string) { envcfg.WarnUnused(used) }
 
+func (c Config) ValidateNode() error {
+	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
+		return fmt.Errorf("DAIV_SANDBOX_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)
+	}
+	return nil
+}
+
 func LoadConfig() (Config, error) {
 	c, _, err := LoadConfigUsed()
 	return c, err
@@ -121,9 +129,6 @@ func LoadConfigUsed() (Config, []string, error) {
 	c.LogLevel = r.Level("DAIV_SANDBOX_LOG_LEVEL")
 	if c.Environment != EnvProduction && c.Environment != EnvLocal {
 		r.Fail("DAIV_SANDBOX_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
-	}
-	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
-		r.Fail("DAIV_SANDBOX_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)
 	}
 	if c.APIKey == "" {
 		r.Fail("DAIV_SANDBOX_API_KEY is required")
