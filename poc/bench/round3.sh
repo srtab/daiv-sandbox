@@ -11,7 +11,8 @@ Steps, in order: build e2e-runsc e2e-runc browser quota-sweep s3 contract bench 
 Each step logs to the output directory (default poc/evidence/round3/<UTC timestamp>) and records its exit status
 in summary.tsv. A failed step does not stop the next one. The preflight always runs, and it stops the run when the
 host's clocksource is not tsc (unless --allow-non-tsc), runsc is not registered, or POC resources are left over.
-contract runs only with --daiv-dir.
+contract runs only with --daiv-dir. p1 runs only when named with --only: P1 alone on runsc, to re-run the file
+operations without the rest of bench.
 EOF
 }
 
@@ -53,6 +54,7 @@ wanted() {
 		for s in "${ONLY[@]}"; do [ "$s" = "$1" ] && return 0; done
 		return 1
 	fi
+	[[ " ${STEPS[*]} " == *" $1 "* ]] || return 1
 	for s in "${SKIP[@]}"; do [ "$s" = "$1" ] && return 1; done
 	return 0
 }
@@ -234,6 +236,12 @@ run_bench() {
 	return $rc
 }
 
+run_p1() {
+	uv run python poc/bench/run_all.py --runtime runsc --only P1 --p1-images "${P1_IMAGES[@]}" --no-build \
+		>"$OUT/bench-runsc-p1.log" 2>&1
+	keep_bench "$OUT/bench-runsc-p1.log" "bench/runsc-p1"
+}
+
 run_p4_sweep() {
 	local c rc=0
 	for c in "${P4_QUOTAS[@]}"; do
@@ -271,6 +279,7 @@ step quota-sweep run_quota_sweep
 step s3 run_s3
 step contract run_contract
 step bench run_bench
+step p1 run_p1
 step p4-sweep run_p4_sweep
 step p9 run_p9
 down

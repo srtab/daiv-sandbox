@@ -72,18 +72,19 @@ that created it, so it fires only while that machine is on.
 
 ## The steps and their bars
 
-| Step          | Runs                                                                                       | Passes when                                                                 | Decides                   |
-| ------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------------------- |
-| `build`       | The egress image, the POC images, today's baseline image                                   | It exits 0                                                                  |                           |
-| `e2e-runsc`   | The whole e2e suite on runsc with the soak, then the smoke                                 | Every test passes; `log-greps.txt` is all zeros                             | S1–S9, B1–B15 under runsc |
-| `e2e-runc`    | The same on runc, without the soak                                                         | The same                                                                    | S1–S9, B1–B15 under runc  |
-| `browser`     | The browser tests (`K=browser`) three times on runsc, then B14 and B15 once on runc        | All pass with no "browser process crashed" warning in `browser-*.log`       | Chromium under runsc      |
-| `quota-sweep` | S5 and S7 at the default quota, with `POC_DEFAULT_CPUS` at 2, 3 and 4                      | Both pass at a given quota: the neighbour stays under 2x                    | The default quota         |
-| `s3`          | The S3 A/B, 20 rounds at the production timers, then 10 with the node's link timers at 4 s | 0 requests lost in every round of both (the last line of each `s3-*.jsonl`) | S3; the 4 s stall         |
-| `contract`    | DAIV's contract suite against the POC (only with `--daiv-dir`)                             | 28 of 28 pass and the DAIV checkout is unchanged                            |                           |
-| `bench`       | P1–P8 on runsc and on runc                                                                 | `ok=True` in `bench-<runtime>.log`; P1 judged on its re-runs                | Performance parity        |
-| `p4-sweep`    | P4 on runsc with `POC_DEFAULT_CPUS` at 0 (no quota), 3 and 4                               | P4's download at 0.8x today or better                                       | The default quota         |
-| `p9`          | P9, five rounds of today against the POC, on each runtime                                  | No failed load and no browser-process crash in `p9-<runtime>.json`          | Chromium under runsc      |
+| Step          | Runs                                                                                                | Passes when                                                                 | Decides                   |
+| ------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------- |
+| `build`       | The egress image, the POC images, today's baseline image                                            | It exits 0                                                                  |                           |
+| `e2e-runsc`   | The whole e2e suite on runsc with the soak, then the smoke                                          | Every test passes; `log-greps.txt` is all zeros                             | S1–S9, B1–B15 under runsc |
+| `e2e-runc`    | The same on runc, without the soak                                                                  | The same                                                                    | S1–S9, B1–B15 under runc  |
+| `browser`     | The browser tests (`K=browser`) three times on runsc, then B14 and B15 once on runc                 | All pass with no "browser process crashed" warning in `browser-*.log`       | Chromium under runsc      |
+| `quota-sweep` | S5 and S7 at the default quota, with `POC_DEFAULT_CPUS` at 2, 3 and 4                               | Both pass at a given quota: the neighbour stays under 2x                    | The default quota         |
+| `s3`          | The S3 A/B, 20 rounds at the production timers, then 10 with the node's link timers at 4 s          | 0 requests lost in every round of both (the last line of each `s3-*.jsonl`) | S3; the 4 s stall         |
+| `contract`    | DAIV's contract suite against the POC (only with `--daiv-dir`)                                      | 28 of 28 pass and the DAIV checkout is unchanged                            |                           |
+| `bench`       | P1–P8 on runsc and on runc                                                                          | `ok=True` in `bench-<runtime>.log`; P1 judged on its re-runs                | Performance parity        |
+| `p4-sweep`    | P4 on runsc with `POC_DEFAULT_CPUS` at 0 (no quota), 3 and 4                                        | P4's download at 0.8x today or better                                       | The default quota         |
+| `p9`          | P9, five rounds of today against the POC, on each runtime                                           | No failed load and no browser-process crash in `p9-<runtime>.json`          | Chromium under runsc      |
+| `p1`          | Only with `--only p1`: P1 alone on runsc, to re-run the file operations without the rest of `bench` | `ok=True` in `bench-runsc-p1.log`; judged on its re-runs                    | Performance parity        |
 
 The quota decision reads `quota-sweep` and `p4-sweep` together: the highest default whose S5 and S7 stay under 2x is
 the most the node can default to, and P4 says whether that default is enough for a large download. If none is, the
