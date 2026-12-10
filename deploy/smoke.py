@@ -1,6 +1,9 @@
-"""Smoke check of the whole session path through the router; stdlib only, run inside DAIV's app container.
+"""Smoke check of the whole session path against a router or a lone sandboxd; stdlib only.
 
-python -I - < smoke.py     (SMOKE_URL, SMOKE_API_KEY, SMOKE_BASE_IMAGE, SMOKE_EGRESS_HOST, SMOKE_TIMEOUT_SECONDS)
+python -I smoke.py     (SMOKE_URL, SMOKE_API_KEY, SMOKE_BASE_IMAGE, SMOKE_EGRESS_HOST, SMOKE_TIMEOUT_SECONDS)
+
+SMOKE_API_KEY, or the file /run/secrets/daiv_sandbox_api_key, is the key of the service at SMOKE_URL.
+Without a router (GET /-/nodes/ is 404 and GET /-/node/ is 200) the nodes check is skipped.
 """
 
 from __future__ import annotations
@@ -118,6 +121,8 @@ class Smoke:
         deadline = time.monotonic() + self.nodes_wait
         while True:
             status, body = self.json_request("GET", "/-/nodes/")
+            if status == 404 and self.json_request("GET", "/-/node/")[0] == 200:
+                return "skipped: no router, this is a lone sandboxd"
             try:
                 return self.live_nodes(status, body)
             except CheckFailedError:

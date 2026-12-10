@@ -89,6 +89,8 @@ def fake_router():
                 return None
             if self.command == "GET" and path == "/-/health/":
                 return self.reply(200, {})
+            if self.command == "GET" and path == "/-/node/":
+                return self.reply(200, {"name": "node-a"})
             if self.command == "GET" and path == "/-/nodes/":
                 return self.reply(200, fake.listings.pop(0) if fake.listings else fake.listing)
             if self.command == "GET" and path.startswith("/session/") and "." not in path:
@@ -227,6 +229,27 @@ def test_bad_key_reports_nodes_403_without_waiting(fake_router):
     assert "FAIL nodes: 403" in lines
     assert fake_router.count("GET", "/-/nodes/") == 1
     assert not any(call[0] == "DELETE" for call in fake_router.calls)
+
+
+def test_nodes_is_skipped_against_a_lone_sandboxd(fake_router):
+    fake_router.overrides[("GET", "/-/nodes/")] = 404
+
+    code, lines = run_smoke(fake_router, nodes_wait=30)
+
+    assert code == 0, lines
+    assert [line.split()[1] for line in lines] == CHECKS
+    assert "skipped" in lines[1]
+    assert fake_router.count("GET", "/-/nodes/") == 1
+
+
+def test_nodes_404_without_a_node_endpoint_fails(fake_router):
+    fake_router.overrides[("GET", "/-/nodes/")] = 404
+    fake_router.overrides[("GET", "/-/node/")] = 404
+
+    code, lines = run_smoke(fake_router, nodes_wait=0.3)
+
+    assert code == 1
+    assert "FAIL nodes: 404" in lines
 
 
 def test_nodes_waits_for_a_live_node(fake_router):

@@ -1,100 +1,70 @@
----
-x-deploy-defaults: &deploy_defaults
-  replicas: 1
-  update_config:
-    order: start-first
-    delay: 60s
-    failure_action: rollback
-  rollback_config:
-    parallelism: 0
-  restart_policy:
-    condition: any
-    window: 120s
-
+# Swarm, more than one host: a replicated router in front of one sandboxd per node.
+# Create the secrets first (docker secret create <name> -):
+#   daiv_sandbox_api_key         the API key clients send to the router
+#   daiv_sandbox_node_api_key    the key the router and the nodes share
+#   daiv_sandbox_egress_ca_cert  the egress CA certificate (PEM)
+#   daiv_sandbox_egress_ca_key   the egress CA private key (PEM)
+# Deploy with: docker stack deploy -c deploy/stack.yml daiv-sandbox
+# Every setting is listed in env.example.
 services:
-  sandbox:
-    image: ghcr.io/srtab/daiv-sandbox-router:main
-    environment:
-      DAIV_SANDBOX_API_KEY_FILE: /run/secrets/daiv_sandbox_api_key
-      DAIV_SANDBOX_NODE_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
-      DAIV_SANDBOX_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
-      SSL_CERT_FILE: /etc/daiv-sandbox/cabundle.pem
+  router:
+    image: ghcr.io/srtab/daiv-sandbox-router:1.0
+    ports:
+      - "8000:8000"
     networks:
       - internal
     secrets:
       - daiv_sandbox_api_key
       - daiv_sandbox_node_api_key
-      - source: sentry_dsn
-        target: daiv_sandbox_sentry_dsn
-    volumes:
-      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/daiv-sandbox/cabundle.pem:ro
     stop_grace_period: 35s
     deploy:
-      <<: *deploy_defaults
       replicas: 2
+      update_config:
+        order: start-first
 
   sandboxd:
-    image: ghcr.io/srtab/daiv-sandbox-sandboxd:main
+    image: ghcr.io/srtab/daiv-sandbox:1.0
     environment:
-      # Node hostnames may contain dots, which a node name does not allow.
-      DAIV_SANDBOX_NODE: "{{.Node.ID}}"
-      DAIV_SANDBOX_ROUTERS: tasks.sandbox:8000
-      DAIV_SANDBOX_RUNTIME: runsc
-      DAIV_SANDBOX_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
-      DAIV_SANDBOX_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
-      DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv_sandbox_egress_ca_cert
-      DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv_sandbox_egress_ca_key
-      DAIV_SANDBOX_DOCKER_CONFIG: /etc/daiv-sandbox/docker-config.json
-      SSL_CERT_FILE: /etc/daiv-sandbox/cabundle.pem
+      DAIV_SANDBOX_NODE: "{{.Node.Hostname}}"
+      DAIV_SANDBOX_ROUTERS: tasks.router:8000
+      DAIV_SANDBOX_EGRESS_PROXY_NETWORK: daiv-sandbox-egress
+      DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/egress_ca.crt
+      DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/egress_ca.key
     networks:
       - internal
+      - egress
     secrets:
       - source: daiv_sandbox_node_api_key
-        uid: "1001"
-        mode: 0400
-      - source: sentry_dsn
-        target: daiv_sandbox_sentry_dsn
-        uid: "1001"
-        mode: 0400
+        target: daiv_sandbox_api_key
       - source: daiv_sandbox_egress_ca_cert
-        uid: "1001"
-        mode: 0400
+        target: egress_ca.crt
       - source: daiv_sandbox_egress_ca_key
-        uid: "1001"
-        mode: 0400
+        target: egress_ca.key
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - $HOME/.docker/config.json:/etc/daiv-sandbox/docker-config.json:ro
-      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/daiv-sandbox/cabundle.pem:ro
       - daiv-sandbox-state:/var/lib/daiv-sandbox
     stop_grace_period: 45s
     deploy:
       mode: global
       update_config:
         order: stop-first
-        delay: 60s
-        failure_action: rollback
-      rollback_config:
-        parallelism: 0
-      restart_policy:
-        condition: any
-        window: 120s
 
 networks:
   internal:
-    # Set driver_opts: {encrypted: "true"} before a second host joins the Swarm.
     driver: overlay
+    # Set driver_opts: {encrypted: "true"} to encrypt traffic between hosts.
+  egress:
+    name: daiv-sandbox-egress
+    driver: overlay
+    attachable: true
 
 volumes:
   daiv-sandbox-state:
-    driver: local
 
 secrets:
   daiv_sandbox_api_key:
     external: true
   daiv_sandbox_node_api_key:
-    external: true
-  sentry_dsn:
     external: true
   daiv_sandbox_egress_ca_cert:
     external: true

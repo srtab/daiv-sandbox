@@ -183,3 +183,4 @@ docs/*
 /testinfra/context/
 !/docs/rewrite/
 !/docs/rewrite/evidence/**/*.log
+/deploy/secrets/
