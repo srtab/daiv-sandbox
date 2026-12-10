@@ -7,9 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -94,10 +92,6 @@ func run(cfg node.Config) error {
 	if err != nil {
 		return err
 	}
-	proxy, err := newProxy(cfg, store)
-	if err != nil {
-		return err
-	}
 	d, err := docker.New(docker.Options{
 		CallTimeout: cfg.DockerTimeout, PullTimeout: cfg.ImagePullTimeout, DockerConfig: cfg.DockerConfig,
 	})
@@ -109,7 +103,8 @@ func run(cfg node.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	if err := claimNode(ctx, &cfg, d); err != nil {
+	selfID := selfContainerID()
+	if err := claimNode(ctx, &cfg, d, selfID); err != nil {
 		return err
 	}
 
@@ -141,6 +136,10 @@ func run(cfg node.Config) error {
 		}
 	}
 
+	proxy, err := newProxy(ctx, cfg, store, d, selfID)
+	if err != nil {
+		return err
+	}
 	m := node.NewManager(cfg, d, store, proxy)
 	obs.Go("probe browser image", func() { m.ProbeBrowserImage(ctx) })
 	startReaper(ctx, cfg, m)
@@ -182,7 +181,18 @@ func run(cfg node.Config) error {
 	return nil
 }
 
-func claimNode(ctx context.Context, cfg *node.Config, d driver.Driver) error {
+func selfContainerID() string {
+	f, err := os.Open(mountInfoPath)
+	if err != nil {
+		slog.Debug("no mountinfo: sandboxd runs outside a container", "error", err)
+		return ""
+	}
+	defer f.Close()
+	id, _ := node.SelfContainerID(f)
+	return id
+}
+
+func claimNode(ctx context.Context, cfg *node.Config, d driver.Driver, selfID string) error {
 	daemon, err := d.DaemonName(ctx)
 	if err != nil {
 		return err
@@ -194,14 +204,7 @@ func claimNode(ctx context.Context, cfg *node.Config, d driver.Driver) error {
 	if err := cfg.ValidateNode(); err != nil {
 		return err
 	}
-	f, err := os.Open(mountInfoPath)
-	if err != nil {
-		slog.Debug("not checking for another sandboxd: no mountinfo", "error", err)
-		return nil
-	}
-	defer f.Close()
-	selfID, ok := node.SelfContainerID(f)
-	if !ok {
+	if selfID == "" {
 		slog.Debug("not checking for another sandboxd: not running in a container")
 		return nil
 	}
@@ -222,12 +225,9 @@ func startReaper(ctx context.Context, cfg node.Config, m *node.Manager) {
 	obs.Go("reaper", func() { m.RunReaper(ctx) })
 }
 
-func newProxy(cfg node.Config, store *egress.Store) (*egress.Proxy, error) {
+func newProxy(ctx context.Context, cfg node.Config, store *egress.Store, d driver.Driver, selfID string) (*egress.Proxy, error) {
 	if cfg.CACertFile == "" {
 		return nil, nil
-	}
-	if cfg.DialerSocket == "" {
-		return nil, errors.New("DAIV_SANDBOX_DIALER_SOCKET is required when the egress CA is set")
 	}
 	certPEM, err := os.ReadFile(cfg.CACertFile)
 	if err != nil {
@@ -243,9 +243,9 @@ func newProxy(cfg node.Config, store *egress.Store) (*egress.Proxy, error) {
 			return nil, err
 		}
 	}
-	dial := dialer.NewClient(func(ctx context.Context) (io.ReadWriteCloser, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "unix", cfg.DialerSocket)
-	}).Dial
-	return egress.NewProxy(store, certPEM, keyPEM, dial, extraRoots)
+	sup, err := node.StartDialer(ctx, d, cfg, selfID)
+	if err != nil {
+		return nil, err
+	}
+	return egress.NewProxy(store, certPEM, keyPEM, dialer.NewClient(sup.Open).Dial, extraRoots)
 }

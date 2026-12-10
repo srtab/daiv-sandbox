@@ -2,10 +2,8 @@ package obs_test
 
 import (
 	"bytes"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -40,21 +38,6 @@ func TestHealthcheckHTTP(t *testing.T) {
 	}
 	if time.Since(start) > time.Second {
 		t.Fatalf("stalled check took %s", time.Since(start))
-	}
-}
-
-func TestHealthcheckUnix(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "d.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	if got := obs.HealthcheckUnix(sock, time.Second); got != 0 {
-		t.Fatalf("listening: got %d, want 0", got)
-	}
-	if got := obs.HealthcheckUnix(filepath.Join(t.TempDir(), "missing.sock"), time.Second); got != 1 {
-		t.Fatalf("missing: got %d, want 1", got)
 	}
 }
 

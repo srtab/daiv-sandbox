@@ -550,7 +550,7 @@ def test_b8_no_network(api, new_session):
     out = docker_out("exec", container, "cat", "/proc/net/dev")
     assert [line.split(":")[0].strip() for line in out.splitlines()[2:] if ":" in line] == ["lo"], out
 
-    upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
+    upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-dev-egress")
     for host, port in (("1.1.1.1", 80), (upstream_ip, 443)):
         script = f"import socket; socket.create_connection(({host!r}, {port}), timeout=3)"
         proc = subprocess.run(["docker", "exec", container, "python3", "-c", script], capture_output=True, text=True)

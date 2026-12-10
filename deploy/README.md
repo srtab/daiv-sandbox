@@ -1,11 +1,14 @@
 # Production stack
 
-`stack.yml` replaces the `sandbox` service of `daiv-stack/stack.yml`. Three services:
+`stack.yml` replaces the `sandbox` service of `daiv-stack/stack.yml`. Two services:
 
 - `sandbox`: the router, 2 replicas, on `internal`. DAIV keeps calling `http://sandbox:8000`.
 - `sandboxd`: one per host (`mode: global`), reaches the host's Docker socket and starts the sandboxes.
-- `dialer`: one per host, on the dedicated `egress` network. It shares only the `daiv-sandbox-dialer` volume with
-  sandboxd, so egress dials cannot resolve stack services such as `db` or `redis`.
+
+sandboxd launches and supervises its own egress dialer, container `daiv-sandbox-dialer-<node>`, on the host's default
+bridge (or `DAIV_SANDBOX_EGRESS_PROXY_NETWORK`). It is on none of the stack's networks, so egress dials cannot
+resolve stack services such as `db` or `redis`. `docker stack rm` leaves it: remove it with
+`docker rm -f $(docker ps -aq --filter label=daiv.sandbox.kind=dialer)`.
 
 Settings and the retired names are in `env.example`. The one-time switch from today's service is in
 [CUTOVER.md](CUTOVER.md). `make check-docs` keeps the `DAIV_SANDBOX_*` names in these files in step with the code.
@@ -43,10 +46,9 @@ Prerequisites on the host:
   must exist on every host.
 - `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` exists.
 
-Then join the host to the Swarm. The global services (`sandboxd`, `dialer`) start there and sandboxd announces
-itself to the routers within a few seconds. They start on every Swarm node; to keep sandboxes off some nodes,
-label the ones that should run them and add a placement constraint to both services, which share a host-local
-volume:
+Then join the host to the Swarm. The global `sandboxd` service starts there and announces itself to the routers
+within a few seconds. It starts on every Swarm node; to keep sandboxes off some nodes, label the ones that should
+run them and add a placement constraint to it:
 
 ```bash
 docker node update --label-add daiv.sandbox=true <node>

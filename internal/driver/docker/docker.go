@@ -596,9 +596,13 @@ func (d *Driver) Attach(ctx context.Context, id string) (io.ReadWriteCloser, err
 	if user == "" {
 		user = defaultUser
 	}
-	ex, err := d.c.ContainerExecCreate(ctx, c.ID, container.ExecOptions{
-		User: user, Cmd: []string{agentPath, "attach"},
-		AttachStdin: true, AttachStdout: true, AttachStderr: true,
+	return d.attachExec(ctx, c.ID, user, []string{agentPath, "attach"}, "agent attach")
+}
+
+// attachExec runs argv with its stdio as the returned stream, which ctx does not bound: only Close ends it.
+func (d *Driver) attachExec(ctx context.Context, cid, user string, argv []string, name string) (io.ReadWriteCloser, error) {
+	ex, err := d.c.ContainerExecCreate(ctx, cid, container.ExecOptions{
+		User: user, Cmd: argv, AttachStdin: true, AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
 		return nil, wrap(err)
@@ -607,14 +611,14 @@ func (d *Driver) Attach(ctx context.Context, id string) (io.ReadWriteCloser, err
 	if err != nil {
 		return nil, wrap(err)
 	}
-	if err := d.awaitExecStart(ctx, ex.ID, &resp); err != nil {
+	if err := d.awaitExecStart(ctx, ex.ID, &resp, name); err != nil {
 		resp.Close()
 		return nil, err
 	}
-	return newAttachConn(resp, c.ID), nil
+	return newAttachConn(resp, cid, name), nil
 }
 
-func (d *Driver) awaitExecStart(ctx context.Context, execID string, resp *types.HijackedResponse) error {
+func (d *Driver) awaitExecStart(ctx context.Context, execID string, resp *types.HijackedResponse, name string) error {
 	ctx, cancel := context.WithTimeout(ctx, attachStartLimit)
 	defer cancel()
 	for {
@@ -629,8 +633,8 @@ func (d *Driver) awaitExecStart(ctx context.Context, execID string, resp *types.
 			_ = resp.Conn.SetReadDeadline(time.Now().Add(time.Second))
 			tail := &cappedBuffer{limit: stderrTailCap}
 			_, _ = stdcopy.StdCopy(tail, tail, resp.Reader)
-			return fmt.Errorf("%w: agent attach exited with code %d: %s",
-				driver.ErrUnavailable, st.ExitCode, strings.TrimSpace(tail.String()))
+			return fmt.Errorf("%w: %s exited with code %d: %s",
+				driver.ErrUnavailable, name, st.ExitCode, strings.TrimSpace(tail.String()))
 		}
 		if err := sleep(ctx, pollInterval); err != nil {
 			return unavailable(err)
@@ -644,13 +648,13 @@ type attachConn struct {
 	closeOnce sync.Once
 }
 
-func newAttachConn(resp types.HijackedResponse, containerID string) *attachConn {
+func newAttachConn(resp types.HijackedResponse, containerID, name string) *attachConn {
 	pr, pw := io.Pipe()
 	a := &attachConn{resp: resp, r: pr}
-	obs.Go("agent attach reader", func() {
-		stderr := &stderrLog{id: containerID[:min(12, len(containerID))], tail: cappedBuffer{limit: stderrTailCap}}
+	obs.Go(name+" reader", func() {
+		stderr := &stderrLog{msg: name + " stderr", id: containerID[:min(12, len(containerID))], tail: cappedBuffer{limit: stderrTailCap}}
 		_, err := stdcopy.StdCopy(nonEmptyWriter{pw}, stderr, resp.Reader)
-		msg := "agent attach ended"
+		msg := name + " ended"
 		if err != nil {
 			msg += ": " + err.Error()
 		}
@@ -694,8 +698,8 @@ func (n nonEmptyWriter) Write(p []byte) (int, error) {
 }
 
 type stderrLog struct {
-	id   string
-	tail cappedBuffer
+	msg, id string
+	tail    cappedBuffer
 }
 
 func (s *stderrLog) Write(p []byte) (int, error) {
@@ -703,7 +707,7 @@ func (s *stderrLog) Write(p []byte) (int, error) {
 	if len(line) > maxStderrLogBytes {
 		line = line[:maxStderrLogBytes]
 	}
-	slog.Info("agent attach stderr", "container", s.id, "stderr", string(line))
+	slog.Info(s.msg, "container", s.id, "stderr", string(line))
 	return s.tail.Write(p)
 }
 

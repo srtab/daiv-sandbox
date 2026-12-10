@@ -230,7 +230,7 @@ def test_s1_no_network(api, new_session):
     interfaces = [line.split(":")[0].strip() for line in out.splitlines()[2:] if ":" in line]
     assert interfaces == ["lo"], out
 
-    upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
+    upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-dev-egress")
     for target in (f"https://{UPSTREAM}/echo", f"https://{upstream_ip}/echo", "http://1.1.1.1/"):
         rc, out = run(api, sid, f"curl -sS -k --max-time 10 --noproxy '*' {target}")
         assert rc != 0, f"direct connection to {target} succeeded: {out}"
@@ -460,7 +460,7 @@ POLICY_CASES = [
     [pytest.param(*case[1:], id=case[0]) for case in POLICY_CASES],
 )
 def test_s4_policy_matrix(api, new_session, rules, args, connect, codes, injected, needs_upstream):
-    ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
+    ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-dev-egress")
     _, token = new_token()
     rules = json.loads(json.dumps(rules).replace("{ip}", ip))
     sid = new_session(image=BENCH_IMAGE, egress=egress(token, rules))
@@ -1014,6 +1014,6 @@ def test_s9_node_internals_unreachable(api, new_session, intercept):
     connect, code, body = curl(api, sid, f"{insecure} https://{UPSTREAM}/echo")
     assert (connect, code) == (200, 200), body
     if intercept == "credentialed":
-        upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
+        upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-dev-egress")
         connect, code, body = curl(api, sid, f"-k https://{upstream_ip}/echo")
         assert (connect, code) == (200, 200), body

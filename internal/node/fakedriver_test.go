@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"path"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/agent"
+	"github.com/srtab/daiv-sandbox/internal/dialer"
 	"github.com/srtab/daiv-sandbox/internal/driver"
 )
 
@@ -62,6 +64,30 @@ type fakeDriver struct {
 	removeErr     map[string]error
 	listErr       map[string]error // by method: List, ListBrowsers or ListWorkspaces
 	listHangs     bool
+
+	dialers                        map[string]*fakeDialer
+	dialersCreated, dialersRemoved []string
+	dialerAttachErrs               int
+	selfImages                     map[string]string
+}
+
+type fakeDialer struct {
+	spec    driver.DialerSpec
+	running bool
+	links   []*fakeLink
+}
+
+// fakeLink is sandboxd's end of a dialer link, peer the dialer's; closed is closed once sandboxd's end is.
+type fakeLink struct {
+	net.Conn
+	peer   net.Conn
+	once   sync.Once
+	closed chan struct{}
+}
+
+func (l *fakeLink) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return l.Conn.Close()
 }
 
 type fakeContainer struct {
@@ -96,7 +122,8 @@ type fakeContainer struct {
 var _ driver.Driver = (*fakeDriver)(nil)
 
 func newFakeDriver(t *testing.T) *fakeDriver {
-	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{}, volumes: map[string]time.Time{}}
+	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{},
+		volumes: map[string]time.Time{}, dialers: map[string]*fakeDialer{}, selfImages: map[string]string{}}
 }
 
 func randomContainerID() string {
@@ -774,4 +801,127 @@ func (f *fakeDriver) addVolume(name string, created time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.volumes[name] = created
+}
+
+// EnsureDialer plays the Docker driver: it keeps one running dialer of the spec's image and node, and removes the rest.
+func (f *fakeDriver) EnsureDialer(_ context.Context, s driver.DialerSpec) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ops = append(f.ops, "EnsureDialer "+s.Image)
+	keep := ""
+	for _, id := range slices.Sorted(maps.Keys(f.dialers)) {
+		dl := f.dialers[id]
+		if dl.spec.Node != s.Node {
+			continue
+		}
+		if keep == "" && dl.running && dl.spec.Image == s.Image {
+			keep = id
+			continue
+		}
+		f.removeDialerLocked(id)
+	}
+	if keep != "" {
+		return keep, nil
+	}
+	id := randomContainerID()
+	f.dialers[id] = &fakeDialer{spec: s, running: true}
+	f.dialersCreated = append(f.dialersCreated, id)
+	return id, nil
+}
+
+func (f *fakeDriver) AttachDialer(_ context.Context, id string) (io.ReadWriteCloser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ops = append(f.ops, "AttachDialer "+id)
+	dl := f.dialers[id]
+	if dl == nil {
+		return nil, fmt.Errorf("%w: dialer %s", driver.ErrNotFound, id)
+	}
+	if f.dialerAttachErrs > 0 {
+		f.dialerAttachErrs--
+		return nil, fmt.Errorf("%w: dialer link exited with code 1", driver.ErrUnavailable)
+	}
+	if !dl.running {
+		return nil, fmt.Errorf("%w: dialer %s is not running", driver.ErrUnavailable, id)
+	}
+	nodeEnd, dialerEnd := net.Pipe()
+	link := &fakeLink{Conn: nodeEnd, peer: dialerEnd, closed: make(chan struct{})}
+	dl.links = append(dl.links, link)
+	go func() {
+		_ = dialer.ServeLink(dialerEnd, time.Second)
+		dialerEnd.Close()
+	}()
+	return link, nil
+}
+
+func (f *fakeDriver) RemoveDialer(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ops = append(f.ops, "RemoveDialer "+id)
+	if f.dialers[id] == nil {
+		return fmt.Errorf("%w: dialer %s", driver.ErrNotFound, id)
+	}
+	f.removeDialerLocked(id)
+	return nil
+}
+
+func (f *fakeDriver) removeDialerLocked(id string) {
+	f.dropDialerLocked(id)
+	f.dialersRemoved = append(f.dialersRemoved, id)
+}
+
+func (f *fakeDriver) dropDialerLocked(id string) {
+	for _, l := range f.dialers[id].links {
+		l.peer.Close()
+	}
+	delete(f.dialers, id)
+}
+
+func (f *fakeDriver) SelfImage(_ context.Context, selfID string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	img, ok := f.selfImages[selfID]
+	if !ok {
+		return "", fmt.Errorf("%w: container %s", driver.ErrNotFound, selfID)
+	}
+	return img, nil
+}
+
+// addDialer puts a dialer in place as an earlier sandboxd would have, outside the created list.
+func (f *fakeDriver) addDialer(s driver.DialerSpec, running bool) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := randomContainerID()
+	f.dialers[id] = &fakeDialer{spec: s, running: running}
+	return id
+}
+
+// removeDialerByHand is `docker rm -f` on the dialer, and waits until sandboxd's end of every link has shut down.
+func (f *fakeDriver) removeDialerByHand(id string) {
+	f.mu.Lock()
+	links := slices.Clone(f.dialers[id].links)
+	f.dropDialerLocked(id)
+	f.mu.Unlock()
+	for _, l := range links {
+		select {
+		case <-l.closed:
+		case <-time.After(5 * time.Second):
+			f.t.Fatal("sandboxd's end of the dialer link stayed open")
+		}
+	}
+}
+
+func (f *fakeDriver) dialerSpecOf(id string) (driver.DialerSpec, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if dl := f.dialers[id]; dl != nil {
+		return dl.spec, true
+	}
+	return driver.DialerSpec{}, false
+}
+
+func (f *fakeDriver) dialerLists() (created, removed []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.dialersCreated), slices.Clone(f.dialersRemoved)
 }

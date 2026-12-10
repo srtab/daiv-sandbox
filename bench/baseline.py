@@ -38,7 +38,7 @@ SIDECAR_IMAGE = "ghcr.io/srtab/daiv-sandbox-egress:0.6.1"
 BASELINE_SIDECAR = "daiv-sandbox-test-sidecar-baseline:latest"
 ACTIONS = ("start", "stop")
 LABEL = "daiv.sandbox.baseline"
-EGRESS_NETWORK = "daiv-sandbox-egress"
+EGRESS_NETWORK = "daiv-sandbox-dev-egress"
 DOCKER_SOCK = "/var/run/docker.sock"
 CA_DIR = "/run/secrets/daiv-sandbox-egress"
 

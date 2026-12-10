@@ -20,7 +20,7 @@ x-node-env: &node-env
   DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv-sandbox/egress-ca.crt
   DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv-sandbox/egress-ca.key
   DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE: /run/secrets/daiv-sandbox/upstream-ca.crt
-  DAIV_SANDBOX_DIALER_SOCKET: /run/daiv-sandbox-dialer/dialer.sock
+  DAIV_SANDBOX_EGRESS_PROXY_NETWORK: daiv-sandbox-dev-egress
   DAIV_SANDBOX_ROUTERS: router-1:8000,router-2:8000
 
 x-node: &node
@@ -68,12 +68,6 @@ x-router: &router
     start_period: 60s
     start_interval: 1s
 
-x-dialer: &dialer
-  image: daiv-sandbox-dialer:dev
-  environment:
-    DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
-  networks: [default, daiv-sandbox-egress]
-
 services:
   router-1:
     <<: *router
@@ -93,10 +87,8 @@ services:
     ports: ["127.0.0.1:9101:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - dialer-a:/run/daiv-sandbox-dialer
       - state-a:/var/lib/daiv-sandbox
       - docker-fault:/run/daiv-sandbox-docker
-    depends_on: [dialer-a]
 
   node-b:
     <<: *node
@@ -107,17 +99,7 @@ services:
     ports: ["127.0.0.1:9102:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - dialer-b:/run/daiv-sandbox-dialer
       - state-b:/var/lib/daiv-sandbox
-    depends_on: [dialer-b]
-
-  dialer-a:
-    <<: *dialer
-    volumes: [dialer-a:/run/daiv-sandbox-dialer]
-
-  dialer-b:
-    <<: *dialer
-    volumes: [dialer-b:/run/daiv-sandbox-dialer]
 
   # R5 points node-a at this forwarder (E2E_NODE_A_DOCKER_HOST) and stops it to take Docker away.
   docker-fault:
@@ -171,7 +153,7 @@ networks:
   daiv-sandbox-internal:
     name: daiv-sandbox-internal
   daiv-sandbox-egress:
-    name: daiv-sandbox-egress
+    name: daiv-sandbox-dev-egress
 
 secrets:
   api-key: { file: ./.secrets/api-key }
@@ -183,8 +165,6 @@ secrets:
   upstream.key: { file: ./.secrets/upstream.key }
 
 volumes:
-  dialer-a:
-  dialer-b:
   state-a:
   state-b:
   docker-fault:

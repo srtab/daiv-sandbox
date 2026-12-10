@@ -57,6 +57,7 @@ func runTests(m *testing.M) int {
 	}
 	defer testDriver.Close()
 	defer sweep()
+	defer sweepDialers()
 
 	version := "test-" + randomHex(8)
 	defer removeVolume(agentVolumePrefix + version)

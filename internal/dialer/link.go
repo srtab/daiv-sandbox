@@ -18,7 +18,10 @@ import (
 
 const openTimeout = 5 * time.Second
 
-var errClosed = errors.New("dialer unavailable: client closed")
+var (
+	ErrUnavailable = errors.New("dialer unavailable")
+	errClosed      = fmt.Errorf("%w: client closed", ErrUnavailable)
+)
 
 func ServeLink(rw io.ReadWriteCloser, dialTimeout time.Duration) error {
 	sess, err := wire.ServerSession(rw)
@@ -91,7 +94,7 @@ func (c *Client) Dial(ctx context.Context, hostport string) (net.Conn, error) {
 		}
 		return dialStream(ctx, st, hostport)
 	}
-	return nil, fmt.Errorf("dialer unavailable: %w", lastErr)
+	return nil, fmt.Errorf("%w: %w", ErrUnavailable, lastErr)
 }
 
 func dialStream(ctx context.Context, st *yamux.Stream, hostport string) (net.Conn, error) {
@@ -125,7 +128,7 @@ func (c *Client) session(ctx context.Context) (sess *yamux.Session, fresh bool, 
 		case <-op.done:
 			return op.sess, false, op.err
 		case <-ctx.Done():
-			return nil, false, fmt.Errorf("dialer unavailable: %w", ctx.Err())
+			return nil, false, fmt.Errorf("%w: %w", ErrUnavailable, ctx.Err())
 		}
 	}
 	op := &opening{done: make(chan struct{})}
@@ -157,13 +160,16 @@ func (c *Client) openLink(ctx context.Context) (*yamux.Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
 	rw, err := c.open(ctx)
+	if errors.Is(err, ErrUnavailable) {
+		return nil, err
+	}
 	if err != nil {
-		return nil, fmt.Errorf("dialer unavailable: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	sess, err := wire.ClientSession(rw)
 	if err != nil {
 		rw.Close()
-		return nil, fmt.Errorf("dialer unavailable: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return sess, nil
 }

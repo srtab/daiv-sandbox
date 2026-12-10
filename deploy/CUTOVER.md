@@ -56,12 +56,12 @@ Never run `docker stack deploy` by hand as another user or from another director
 - The relative paths (`./skills`, `env_files/...`, `configs/...`) resolve from the current directory, and only
   `/home/daiv` holds the copies the role made.
 - A deploy of a `stack.yml` that is not merged into `master` is undone by the next pipeline run. Its `--prune`
-  removes `sandboxd` and `dialer`, a silent rollback, or it restarts `worker` and `scheduler` mid-cutover.
+  removes `sandboxd`, a silent rollback, or it restarts `worker` and `scheduler` mid-cutover.
 
 ## 1. Before the day
 
-- The branch is merged to `main`, so CI has published the `:main` tags of the four new images. The four ghcr packages
-  (`daiv-sandbox-sandboxd`, `daiv-sandbox-router`, `daiv-sandbox-dialer`, `daiv-sandbox-next-browser`) are pullable
+- The branch is merged to `main`, so CI has published the `:main` tags of the three new images. The three ghcr packages
+  (`daiv-sandbox-sandboxd`, `daiv-sandbox-router`, `daiv-sandbox-next-browser`) are pullable
   with `daiv`'s registry logins, which `--with-registry-auth` sends. New ghcr packages usually start private: make
   them public, or log `daiv` in to ghcr.
 
@@ -157,7 +157,7 @@ Never run `docker stack deploy` by hand as another user or from another director
      project's pipeline schedules, not in the repository. Deactivate any active one for the window; the hold's end
      reactivates it.
    - Nothing is merged into daiv-sandbox's `main` either. Each deploy resolves `:main` again, so a merge there would
-     move the router, sandboxd and dialer onto a build the smoke never saw.
+     move the router and sandboxd onto a build the smoke never saw.
    - Everyone else who merges into daiv-stack or daiv-sandbox knows about the hold.
 
    **Check:** GitLab lists no open daiv-stack MR with auto-merge set, and no active pipeline schedule.
@@ -211,10 +211,9 @@ Never run `docker stack deploy` by hand as another user or from another director
    ```
 
 2. The switch MR, merged into daiv-stack's `master`. Starting from the drain MR, it makes exactly these additions:
-   - in `services:`, the three services of `deploy/stack.yml` (`sandbox`, the router, then `sandboxd` and
-     `dialer`) in place of today's `sandbox`;
-   - in `networks:`, `egress` (`driver: overlay`), beside `internal` and `daiv`;
-   - in `volumes:`, `daiv-sandbox-state` and `daiv-sandbox-dialer` (`driver: local`);
+   - in `services:`, the two services of `deploy/stack.yml` (`sandbox`, the router, then `sandboxd`) in place of
+     today's `sandbox`;
+   - in `volumes:`, `daiv-sandbox-state` (`driver: local`);
    - in `secrets:`, the one new secret: `daiv_sandbox_node_api_key` (`external: true`).
 
    Nothing else is copied:
@@ -251,12 +250,13 @@ Never run `docker stack deploy` by hand as another user or from another director
   `rollback_started`, `rollback_completed`, `rollback_paused` or `paused` means the update failed: go to step 7.
 - `docker service ps daiv_sandbox -f desired-state=running --format '{{.Image}} {{.CurrentState}}'` lists only
   `ghcr.io/srtab/daiv-sandbox-router:main` lines, each `Running`.
-- `docker service ls -f name=daiv_` shows `daiv_sandbox` at 2/2, `daiv_sandboxd` and `daiv_dialer` at one per host,
-  and `daiv_worker` and `daiv_scheduler` at 0/0.
+- `docker service ls -f name=daiv_` shows `daiv_sandbox` at 2/2, `daiv_sandboxd` at one per host, and `daiv_worker`
+  and `daiv_scheduler` at 0/0. On every host, `docker ps -f label=daiv.sandbox.kind=dialer` lists one running
+  `daiv-sandbox-dialer-<node>`, the egress dialer sandboxd launched.
 - If `internal` was encrypted now, `docker network inspect daiv_internal -f '{{index .Options "encrypted"}}'` prints
   `true`.
-- `docker service inspect daiv_sandbox daiv_sandboxd daiv_dialer -f '{{.Spec.TaskTemplate.ContainerSpec.Image}}'`
-  prints three `ghcr.io/srtab/daiv-sandbox-<router|sandboxd|dialer>:main@sha256:<digest>` values. Record them.
+- `docker service inspect daiv_sandbox daiv_sandboxd -f '{{.Spec.TaskTemplate.ContainerSpec.Image}}'`
+  prints two `ghcr.io/srtab/daiv-sandbox-<router|sandboxd>:main@sha256:<digest>` values. Record them.
 
 ## 4. Smoke check
 
@@ -322,14 +322,14 @@ and the Renovate hold stay. Deploy it.
 - `docker service ls -f name=daiv_` shows `daiv_worker` at 4/4 and `daiv_scheduler` at 1/1.
 - A DAIV job that uses a sandbox completes, and so does a chat turn.
 - Sentry shows no new error from `sandboxd` or `router`.
-- The router, sandboxd and dialer images print the digests recorded in step 3 (same command).
+- The router and sandboxd images print the digests recorded in step 3 (same command).
 
 The chat window ends here. Then end the hold. An MR puts `ghcr.io/srtab/daiv:main` back as the image of `app`,
 `worker` and `scheduler`, and removes `"enabled": false` from `renovate.json`. Deploy it; DAIV moves to the current
 `:main` if it moved. Reactivate any pipeline schedule deactivated in step 2.
 
-**Check:** `docker service ls -f name=daiv_` shows every service at its full replica count, and the router,
-sandboxd and dialer images still print the digests recorded in step 3. Then daiv-sandbox's `main` may move again.
+**Check:** `docker service ls -f name=daiv_` shows every service at its full replica count, and the router and
+sandboxd images still print the digests recorded in step 3. Then daiv-sandbox's `main` may move again.
 
 ## 6. Clean up today's resources
 
@@ -380,14 +380,14 @@ merged MR, or with `git revert -m 1 <merge>` on a branch and an MR of its own; m
    **Check:** step 2's first two checks: the replicas print `0` twice, and no `worker` or `scheduler` container runs
    on any host.
 
-2. Revert the switch MR and deploy. The deploy's `--prune` removes `sandboxd` and `dialer`, and `sandbox` returns to
+2. Revert the switch MR and deploy. The deploy's `--prune` removes `sandboxd`, and `sandbox` returns to
    today's image. If `internal` was encrypted in step 3, it stays encrypted; that is harmless.
 
    **Check:**
    - `docker service inspect daiv_sandbox -f '{{.UpdateStatus.State}}'` prints `completed`. Repeat until it does.
    - `docker service ps daiv_sandbox -f desired-state=running --format '{{.Image}} {{.CurrentState}}'` lists only
      `ghcr.io/srtab/daiv-sandbox:main` lines, each `Running`.
-   - `docker service ls -f name=daiv_` shows no `daiv_sandboxd` or `daiv_dialer`, and `daiv_worker` and
+   - `docker service ls -f name=daiv_` shows no `daiv_sandboxd`, and `daiv_worker` and
      `daiv_scheduler` at 0/0.
 
 3. Remove the new service's resources by label, on every host. These filters match the label with any value, as

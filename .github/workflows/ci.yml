@@ -156,9 +156,6 @@ jobs:
           - name: router
             image: ghcr.io/srtab/daiv-sandbox-router
             target: router
-          - name: dialer
-            image: ghcr.io/srtab/daiv-sandbox-dialer
-            target: dialer
 
     steps:
       - uses: actions/checkout@v7

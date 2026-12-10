@@ -13,7 +13,7 @@ import (
 
 var configEnv = []string{
 	"DAIV_SANDBOX_NODE", "DAIV_SANDBOX_HOST", "DAIV_SANDBOX_PORT", "DAIV_SANDBOX_API_KEY", "DAIV_SANDBOX_RUNTIME", "DAIV_SANDBOX_STATE_DIR", "DAIV_SANDBOX_EGRESS_CA_CERT_FILE", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE",
-	"DAIV_SANDBOX_DIALER_SOCKET", "DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", "DAIV_SANDBOX_AGENT_DELIVERY", "DAIV_SANDBOX_RUN_UID",
+	"DAIV_SANDBOX_DIALER_IMAGE", "DAIV_SANDBOX_EGRESS_PROXY_NETWORK", "DAIV_SANDBOX_NETWORK", "DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", "DAIV_SANDBOX_AGENT_DELIVERY", "DAIV_SANDBOX_RUN_UID",
 	"DAIV_SANDBOX_RUN_GID", "DAIV_SANDBOX_PIDS_LIMIT", "DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS", "DAIV_SANDBOX_COMMAND_TIMEOUT",
 	"DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS", "DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS", "DAIV_SANDBOX_DEFAULT_CPUS",
 	"DAIV_SANDBOX_BROWSER_IMAGE", "DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS", "DAIV_SANDBOX_BROWSER_PIDS_LIMIT",
@@ -45,7 +45,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 	want := Config{
 		Node: "node-a", Listen: "0.0.0.0:8000", APIKey: "k", Runtime: "auto", StateDir: "/var/lib/daiv-sandbox",
-		AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
+		EgressNetwork: "bridge", AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
 		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
 		BrowserImage: defaultBrowserImage, BrowserStartTimeout: 20 * time.Second,
 		BrowserPidsLimit: 576, LogLevel: slog.LevelInfo, Environment: EnvProduction,
@@ -60,8 +60,9 @@ func TestLoadConfig(t *testing.T) {
 
 	setEnv(t, map[string]string{
 		"DAIV_SANDBOX_NODE": "node-b", "DAIV_SANDBOX_HOST": "10.0.0.2", "DAIV_SANDBOX_PORT": "9102", "DAIV_SANDBOX_API_KEY": "k2", "DAIV_SANDBOX_RUNTIME": "runc", "DAIV_SANDBOX_STATE_DIR": "/s",
-		"DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/ca.crt", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/ca.key", "DAIV_SANDBOX_DIALER_SOCKET": "/d.sock",
-		"DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE": "/up.crt", "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE": "/tap", "DAIV_SANDBOX_AGENT_DELIVERY": "copy",
+		"DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/ca.crt", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/ca.key", "DAIV_SANDBOX_DIALER_IMAGE": "daiv-sandbox:dev",
+		"DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "egress", "DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE": "/up.crt",
+		"DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE": "/tap", "DAIV_SANDBOX_AGENT_DELIVERY": "copy",
 		"DAIV_SANDBOX_RUN_UID": "1001", "DAIV_SANDBOX_RUN_GID": "1002", "DAIV_SANDBOX_PIDS_LIMIT": "64", "DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS": "0.5",
 		"DAIV_SANDBOX_COMMAND_TIMEOUT": "600", "DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS": "20", "DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS": "5",
 		"DAIV_SANDBOX_DEFAULT_CPUS": "0.5", "DAIV_SANDBOX_BROWSER_IMAGE": "browser:dev", "DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS": "2.5",
@@ -77,7 +78,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 	want = Config{
 		Node: "node-b", Listen: "10.0.0.2:9102", APIKey: "k2", Runtime: "runc", StateDir: "/s", CACertFile: "/ca.crt",
-		CAKeyFile: "/ca.key", DialerSocket: "/d.sock", UpstreamExtraCAFile: "/up.crt", FrameTapFile: "/tap",
+		CAKeyFile: "/ca.key", DialerImage: "daiv-sandbox:dev", EgressNetwork: "egress", UpstreamExtraCAFile: "/up.crt", FrameTapFile: "/tap",
 		AgentDelivery: DeliveryCopy, RunUID: 1001, RunGID: 1002, PidsLimit: 64, LockWait: 500 * time.Millisecond,
 		CommandTimeout: 10 * time.Minute, LinkKeepAlive: 20 * time.Second, LinkWriteTimeout: 5 * time.Second,
 		DefaultCpus: 0.5, BrowserImage: "browser:dev", BrowserStartTimeout: 2500 * time.Millisecond, BrowserPidsLimit: 256,
@@ -352,6 +353,28 @@ func TestConfigBrowserImageDefault(t *testing.T) {
 	}
 	if cfg.BrowserImage != defaultBrowserImage {
 		t.Fatalf("BrowserImage = %q, want %q", cfg.BrowserImage, defaultBrowserImage)
+	}
+}
+
+func TestEgressNetworkFallback(t *testing.T) {
+	for _, tc := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{}, "bridge"},
+		{map[string]string{"DAIV_SANDBOX_NETWORK": "a"}, "a"},
+		{map[string]string{"DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "b"}, "b"},
+		{map[string]string{"DAIV_SANDBOX_NETWORK": "a", "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "b"}, "b"},
+	} {
+		tc.env["DAIV_SANDBOX_NODE"], tc.env["DAIV_SANDBOX_API_KEY"] = "n", "k"
+		setEnv(t, tc.env)
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.EgressNetwork != tc.want {
+			t.Errorf("%v: EgressNetwork = %q, want %q", tc.env, cfg.EgressNetwork, tc.want)
+		}
 	}
 }
 

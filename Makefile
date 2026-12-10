@@ -83,8 +83,7 @@ images: ca
 	@test -f $(DJANGO_TARBALL) || { echo "missing $(DJANGO_TARBALL): run the benchmarks once to fetch it" >&2; exit 1; }
 	install -D -m 0644 $(DJANGO_TARBALL) $(CTX)/django.tar.gz
 	install -D -m 0644 .secrets/upstream-ca.crt $(CTX)/upstream-ca.crt
-	set -e; for t in router dialer; do \
-		$(BUILD) --build-arg VERSION=dev-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target $$t -t daiv-sandbox-$$t:dev .; done
+	$(BUILD) --build-arg VERSION=dev-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target router -t daiv-sandbox-router:dev .
 	$(BUILD) --build-arg VERSION=dev-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target sandboxd -t daiv-sandbox:dev .
 	set -e; for t in upstream bench-sandbox; do \
 		$(BUILD) -f testinfra/Dockerfile --target $$t -t daiv-sandbox-test-$$t .; done
@@ -98,7 +97,8 @@ check-images:
 	set -e; out=$$(docker run --rm --entrypoint id daiv-sandbox:dev); echo "$$out"; \
 		echo "$$out" | grep -q "[^0-9]$(DOCKER_GID)(" \
 		|| { echo "daiv-sandbox:dev: user app is not in a group with GID $(DOCKER_GID)" >&2; exit 1; }
-	set -e; for i in daiv-sandbox:dev daiv-sandbox-router:dev daiv-sandbox-dialer:dev; do \
+	docker run --rm --user 1001:1001 --read-only --entrypoint /usr/local/bin/egress-dialer daiv-sandbox:dev healthcheck
+	set -e; for i in daiv-sandbox:dev daiv-sandbox-router:dev; do \
 		hc=$$(docker inspect -f '{{json .Config.Healthcheck}}' $$i); echo "$$i healthcheck: $$hc"; \
 		case "$$hc" in ""|null) echo "$$i has no HEALTHCHECK" >&2; exit 1;; esac; \
 		docker run --rm --entrypoint test $$i -s /etc/ssl/certs/ca-certificates.crt; done
@@ -117,9 +117,11 @@ fault-up:
 fault-rm:
 	$(COMPOSE) --profile fault rm -fsv docker-fault
 
+# The nodes stop first so none recreates its dialer, which keeps the egress network in use until it is removed.
 down:
-	$(COMPOSE) --profile fault down -v --remove-orphans
+	$(COMPOSE) --profile fault stop
 	ids=$$(docker ps -aq --filter label=daiv.sandbox.kind); [ -z "$$ids" ] || docker rm -f -v $$ids
+	$(COMPOSE) --profile fault down -v --remove-orphans
 	vols=$$(docker volume ls -q --filter label=daiv.sandbox.kind); [ -z "$$vols" ] || docker volume rm $$vols
 
 e2e:

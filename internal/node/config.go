@@ -28,7 +28,8 @@ const (
 var defaultBrowserImage = "daiv-sandbox-browser:dev"
 
 type Config struct {
-	Node, Listen, APIKey, Runtime, StateDir, CACertFile, CAKeyFile, DialerSocket, UpstreamExtraCAFile, FrameTapFile, AgentDelivery string
+	Node, Listen, APIKey, Runtime, StateDir, FrameTapFile, AgentDelivery   string
+	CACertFile, CAKeyFile, UpstreamExtraCAFile, DialerImage, EgressNetwork string
 
 	RunUID, RunGID                  int
 	PidsLimit                       int64
@@ -89,7 +90,8 @@ func LoadConfigUsed() (Config, []string, error) {
 		StateDir:            r.Str("DAIV_SANDBOX_STATE_DIR", "/var/lib/daiv-sandbox"),
 		CACertFile:          r.Str("DAIV_SANDBOX_EGRESS_CA_CERT_FILE", ""),
 		CAKeyFile:           r.Str("DAIV_SANDBOX_EGRESS_CA_KEY_FILE", ""),
-		DialerSocket:        r.Str("DAIV_SANDBOX_DIALER_SOCKET", ""),
+		DialerImage:         r.Str("DAIV_SANDBOX_DIALER_IMAGE", ""),
+		EgressNetwork:       r.Str("DAIV_SANDBOX_EGRESS_PROXY_NETWORK", r.Str("DAIV_SANDBOX_NETWORK", "bridge")),
 		UpstreamExtraCAFile: r.Str("DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", ""),
 		FrameTapFile:        r.Str("DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", ""),
 		AgentDelivery:       r.Str("DAIV_SANDBOX_AGENT_DELIVERY", DeliveryVolume),

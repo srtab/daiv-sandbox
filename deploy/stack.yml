@@ -44,7 +44,6 @@ services:
       DAIV_SANDBOX_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
       DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv_sandbox_egress_ca_cert
       DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv_sandbox_egress_ca_key
-      DAIV_SANDBOX_DIALER_SOCKET: /run/daiv-sandbox-dialer/dialer.sock
       DAIV_SANDBOX_DOCKER_CONFIG: /etc/daiv-sandbox/docker-config.json
       SSL_CERT_FILE: /etc/daiv-sandbox/cabundle.pem
     networks:
@@ -68,26 +67,7 @@ services:
       - $HOME/.docker/config.json:/etc/daiv-sandbox/docker-config.json:ro
       - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/daiv-sandbox/cabundle.pem:ro
       - daiv-sandbox-state:/var/lib/daiv-sandbox
-      - daiv-sandbox-dialer:/run/daiv-sandbox-dialer
     stop_grace_period: 45s
-    deploy:
-      mode: global
-      update_config:
-        order: stop-first
-        delay: 60s
-        failure_action: rollback
-      rollback_config:
-        parallelism: 0
-      restart_policy:
-        condition: any
-        window: 120s
-
-  dialer:
-    image: ghcr.io/srtab/daiv-sandbox-dialer:main
-    networks:
-      - egress
-    volumes:
-      - daiv-sandbox-dialer:/run/daiv-sandbox-dialer
     deploy:
       mode: global
       update_config:
@@ -104,13 +84,9 @@ networks:
   internal:
     # Set driver_opts: {encrypted: "true"} before a second host joins the Swarm.
     driver: overlay
-  egress:
-    driver: overlay
 
 volumes:
   daiv-sandbox-state:
-    driver: local
-  daiv-sandbox-dialer:
     driver: local
 
 secrets:

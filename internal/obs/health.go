@@ -33,16 +33,6 @@ func HealthcheckHTTP(url string, timeout time.Duration) int {
 	return 0
 }
 
-// HealthcheckUnix returns 0 when the socket accepts a connection within timeout, else 1.
-func HealthcheckUnix(socket string, timeout time.Duration) int {
-	conn, err := net.DialTimeout("unix", socket, timeout)
-	if err != nil {
-		return 1
-	}
-	conn.Close()
-	return 0
-}
-
 // SetDrain sets (POST) or clears (DELETE) the node's drain flag at baseURL and returns the process exit code.
 // Failures go to stderr as a status or a fixed message, never with the key.
 func SetDrain(baseURL, key string, on bool, timeout time.Duration) int {

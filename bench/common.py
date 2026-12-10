@@ -202,7 +202,6 @@ def environment(runtime: str, quick: bool) -> dict:
     images = [
         "daiv-sandbox:dev",
         "daiv-sandbox-router:dev",
-        "daiv-sandbox-dialer:dev",
         "daiv-sandbox-test-upstream",
         BENCH_IMAGE,
         baseline.IMAGE,
