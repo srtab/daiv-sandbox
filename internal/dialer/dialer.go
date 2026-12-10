@@ -1,7 +1,6 @@
 package dialer
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,19 +20,6 @@ const (
 )
 
 type closeWriter interface{ CloseWrite() error }
-
-func Serve(ln net.Listener, dialTimeout time.Duration) error {
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return nil
-			}
-			return err
-		}
-		obs.Go("dialer connection", func() { handle(c, dialTimeout) })
-	}
-}
 
 func readRequest(c net.Conn) (string, error) {
 	c.SetReadDeadline(time.Now().Add(requestTimeout))
@@ -122,28 +108,6 @@ func pipe(wg *sync.WaitGroup, dst, src net.Conn) {
 			return
 		}
 	}
-}
-
-func Dial(ctx context.Context, socketPath, hostport string) (net.Conn, error) {
-	if len(hostport) > maxRequestLine || strings.ContainsAny(hostport, "\r\n") {
-		return nil, errors.New("dialer: invalid target")
-	}
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "unix", socketPath)
-	if err != nil {
-		return nil, fmt.Errorf("dialer: %w", err)
-	}
-	stop := context.AfterFunc(ctx, func() { c.SetDeadline(time.Unix(1, 0)) })
-	err = handshake(c, hostport)
-	if !stop() || err != nil {
-		c.Close()
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("dialer: %w", ctxErr)
-		}
-		return nil, err
-	}
-	c.SetDeadline(time.Time{})
-	return c, nil
 }
 
 func handshake(c net.Conn, hostport string) error {

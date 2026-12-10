@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -242,8 +243,9 @@ func newProxy(cfg node.Config, store *egress.Store) (*egress.Proxy, error) {
 			return nil, err
 		}
 	}
-	dial := func(ctx context.Context, hostport string) (net.Conn, error) {
-		return dialer.Dial(ctx, cfg.DialerSocket, hostport)
-	}
+	dial := dialer.NewClient(func(ctx context.Context) (io.ReadWriteCloser, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", cfg.DialerSocket)
+	}).Dial
 	return egress.NewProxy(store, certPEM, keyPEM, dial, extraRoots)
 }

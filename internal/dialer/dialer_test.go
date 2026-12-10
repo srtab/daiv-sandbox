@@ -4,28 +4,22 @@ import (
 	"context"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
-func startServer(t *testing.T) string {
+func linkClient(t *testing.T) *Client {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "d")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "s.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
-	go Serve(ln, 2*time.Second)
-	return sock
+	c := NewClient(func(context.Context) (io.ReadWriteCloser, error) {
+		a, b := net.Pipe()
+		go ServeLink(b, 2*time.Second)
+		return a, nil
+	})
+	t.Cleanup(func() { c.Close() })
+	return c
 }
 
 func echoServer(t *testing.T) string {
@@ -51,8 +45,7 @@ func echoServer(t *testing.T) string {
 }
 
 func TestDialEcho(t *testing.T) {
-	sock := startServer(t)
-	conn, err := Dial(context.Background(), sock, echoServer(t))
+	conn, err := linkClient(t).Dial(context.Background(), echoServer(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +60,7 @@ func TestDialEcho(t *testing.T) {
 }
 
 func TestDialHalfClose(t *testing.T) {
-	sock := startServer(t)
-	conn, err := Dial(context.Background(), sock, echoServer(t))
+	conn, err := linkClient(t).Dial(context.Background(), echoServer(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,76 +74,82 @@ func TestDialHalfClose(t *testing.T) {
 }
 
 func TestDialRefused(t *testing.T) {
-	sock := startServer(t)
+	cl := linkClient(t)
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
-	_, err := Dial(context.Background(), sock, addr)
+	_, err := cl.Dial(context.Background(), addr)
 	if err == nil || !strings.Contains(err.Error(), "ERR") {
 		t.Fatalf("want ERR error, got %v", err)
 	}
 }
 
 func TestInvalidTargets(t *testing.T) {
-	sock := startServer(t)
+	cl := linkClient(t)
 	for _, target := range []string{"nohost", "host:0", "host:65536", "host:abc", ":80"} {
-		if _, err := Dial(context.Background(), sock, target); err == nil || !strings.Contains(err.Error(), "ERR") {
+		if _, err := cl.Dial(context.Background(), target); err == nil || !strings.Contains(err.Error(), "ERR") {
 			t.Errorf("%q: want ERR, got %v", target, err)
 		}
 	}
 }
 
-func rawRequest(t *testing.T, sock string, n int) string {
+func rawRequest(t *testing.T, n int) string {
 	t.Helper()
-	c, err := net.Dial("unix", sock)
+	a, b := net.Pipe()
+	go ServeLink(b, 2*time.Second)
+	sess, err := wire.ClientSession(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.Close()
-	c.Write([]byte(strings.Repeat("a", n-3) + ":80\n"))
-	c.SetReadDeadline(time.Now().Add(5 * time.Second))
-	got, _ := io.ReadAll(c)
+	defer sess.Close()
+	st, err := sess.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Write([]byte(strings.Repeat("a", n-3) + ":80\n"))
+	st.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got, _ := io.ReadAll(st)
 	return string(got)
 }
 
 func TestRequestTooLong(t *testing.T) {
-	sock := startServer(t)
-	if got := rawRequest(t, sock, 513); got != "" {
+	if got := rawRequest(t, 513); got != "" {
 		t.Fatalf("513-byte line: want silent close, got %q", got)
 	}
-	if got := rawRequest(t, sock, 600); got != "" {
+	if got := rawRequest(t, 600); got != "" {
 		t.Fatalf("600-byte line: want silent close, got %q", got)
 	}
-	if got := rawRequest(t, sock, 512); !strings.HasPrefix(got, "ERR ") {
+	if got := rawRequest(t, 512); !strings.HasPrefix(got, "ERR ") {
 		t.Fatalf("512-byte line: want ERR reply (accepted, dial fails), got %q", got)
 	}
 }
 
 func TestLongErrorStillReportsERR(t *testing.T) {
-	sock := startServer(t)
-	_, err := Dial(context.Background(), sock, strings.Repeat("a", 509)+":80")
+	_, err := linkClient(t).Dial(context.Background(), strings.Repeat("a", 509)+":80")
 	if err == nil || !strings.Contains(err.Error(), "ERR") || strings.Contains(err.Error(), "too long") {
 		t.Fatalf("got %v", err)
 	}
 }
 
 func TestDialHonoursContext(t *testing.T) {
-	dir, _ := os.MkdirTemp("", "d")
-	defer os.RemoveAll(dir)
-	sock := filepath.Join(dir, "s.sock")
-	ln, _ := net.Listen("unix", sock)
-	defer ln.Close()
+	a, b := net.Pipe()
+	defer b.Close()
 	go func() {
-		c, err := ln.Accept()
+		sess, err := wire.ServerSession(b)
+		if err != nil {
+			return
+		}
+		st, err := sess.AcceptStream()
 		if err == nil {
-			defer c.Close()
-			io.Copy(io.Discard, c)
+			io.Copy(io.Discard, st)
 		}
 	}()
+	cl := NewClient(func(context.Context) (io.ReadWriteCloser, error) { return a, nil })
+	defer cl.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := Dial(ctx, sock, "example.com:80"); err == nil {
+	if _, err := cl.Dial(ctx, "example.com:80"); err == nil {
 		t.Fatal("want error")
 	}
 	if time.Since(start) > time.Second {

@@ -4,10 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -16,34 +14,33 @@ import (
 	"github.com/srtab/daiv-sandbox/internal/obs"
 )
 
-const (
-	defaultSocket = "/run/daiv-sandbox-dialer/dialer.sock"
-	healthTimeout = 3 * time.Second
-)
-
 type options struct {
-	socket      string
+	mode        string
 	dialTimeout time.Duration
-	healthcheck bool
 }
 
-// parseArgs takes the flags before or after the healthcheck subcommand, so a check never starts a server.
 func parseArgs(args []string) (options, error) {
 	var o options
 	fs := flag.NewFlagSet("egress-dialer", flag.ContinueOnError)
-	fs.StringVar(&o.socket, "socket", defaultSocket, "unix socket path")
 	fs.DurationVar(&o.dialTimeout, "dial-timeout", 10*time.Second, "upstream connect timeout")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
-	if fs.Arg(0) == "healthcheck" {
-		o.healthcheck = true
+	o.mode = "wait"
+	if fs.NArg() > 0 {
+		switch fs.Arg(0) {
+		case "wait", "link", "healthcheck":
+			o.mode = fs.Arg(0)
+		}
+		if o.mode == "wait" && fs.Arg(0) != "wait" {
+			return o, fmt.Errorf("unknown command %q; usage: egress-dialer [-dial-timeout d] [wait|link|healthcheck]", fs.Arg(0))
+		}
 		if err := fs.Parse(fs.Args()[1:]); err != nil {
 			return o, err
 		}
 	}
 	if fs.NArg() > 0 {
-		return o, fmt.Errorf("unexpected arguments %q; usage: egress-dialer [-socket path] [-dial-timeout d] [healthcheck]", fs.Args())
+		return o, fmt.Errorf("unexpected arguments %q; usage: egress-dialer [-dial-timeout d] [wait|link|healthcheck]", fs.Args())
 	}
 	return o, nil
 }
@@ -54,16 +51,29 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if o.healthcheck {
-		os.Exit(obs.HealthcheckUnix(o.socket, healthTimeout))
+	if o.mode == "healthcheck" {
+		os.Exit(0)
 	}
-	if err := run(o.socket, o.dialTimeout); err != nil {
+	if o.mode == "wait" {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+		<-sig
+		return
+	}
+	if err := serveLink(o.dialTimeout); err != nil {
 		slog.Error("egress-dialer stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(socket string, timeout time.Duration) error {
+type stdio struct{}
+
+func (stdio) Read(p []byte) (int, error)  { return os.Stdin.Read(p) }
+func (stdio) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
+func (stdio) Close() error                { return os.Stdin.Close() }
+
+// stdout is the link, so logs go to stderr only.
+func serveLink(timeout time.Duration) error {
 	var r envcfg.Reader
 	level := r.Level("DAIV_SANDBOX_LOG_LEVEL")
 	if err := r.Err(); err != nil {
@@ -72,26 +82,5 @@ func run(socket string, timeout time.Duration) error {
 	if _, err := obs.Setup(obs.Options{Service: "egress-dialer", Level: level}); err != nil {
 		return err
 	}
-
-	if err := os.MkdirAll(filepath.Dir(socket), 0o755); err != nil {
-		return err
-	}
-	if err := os.Remove(socket); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		return err
-	}
-	if err := os.Chmod(socket, 0o660); err != nil {
-		return err
-	}
-
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
-	obs.Go("close listener on signal", func() {
-		<-sig
-		ln.Close()
-	})
-	return dialer.Serve(ln, timeout)
+	return dialer.ServeLink(stdio{}, timeout)
 }
