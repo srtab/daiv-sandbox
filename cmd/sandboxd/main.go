@@ -44,7 +44,7 @@ func subcommand(args []string) int {
 	case len(args) == 1 && args[0] == "status":
 		return obs.NodeStatus(obs.LocalURL(listen, ""), os.Stdout, statusTimeout)
 	case len(args) == 2 && args[0] == "drain" && (args[1] == "on" || args[1] == "off"):
-		key, err := obs.SecretFromEnv("POC_API_KEY")
+		key, _, err := obs.Lookup("POC_API_KEY")
 		if err != nil || key == "" {
 			fmt.Fprintln(os.Stderr, "drain: POC_API_KEY or POC_API_KEY_FILE must be set")
 			return 1

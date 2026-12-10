@@ -4,30 +4,54 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/obs"
 )
 
 // Reader collects every bad setting so a misconfiguration is reported once, whole.
-type Reader struct{ errs []error }
+type Reader struct {
+	errs []error
+	used map[string]struct{}
+}
+
+func (r *Reader) lookup(name string) string {
+	if r.used == nil {
+		r.used = map[string]struct{}{}
+	}
+	r.used[name] = struct{}{}
+	v, _, err := obs.Lookup(name)
+	if err != nil {
+		r.Fail("%v", err)
+	}
+	return v
+}
+
+// Used lists, sorted, every setting name read so far.
+func (r *Reader) Used() []string {
+	return slices.Sorted(maps.Keys(r.used))
+}
 
 func (r *Reader) Fail(format string, args ...any) {
 	r.errs = append(r.errs, fmt.Errorf("config: "+format, args...))
 }
 
 func (r *Reader) Str(name, def string) string {
-	if v := os.Getenv(name); v != "" {
+	if v := r.lookup(name); v != "" {
 		return v
 	}
 	return def
 }
 
 func (r *Reader) Int(name string, def, lo, hi int64) int64 {
-	v := os.Getenv(name)
+	v := r.lookup(name)
 	if v == "" {
 		return def
 	}
@@ -39,7 +63,7 @@ func (r *Reader) Int(name string, def, lo, hi int64) int64 {
 }
 
 func (r *Reader) Int32(name string, def, lo, hi int32) int {
-	v := os.Getenv(name)
+	v := r.lookup(name)
 	if v == "" {
 		return int(def)
 	}
@@ -52,7 +76,7 @@ func (r *Reader) Int32(name string, def, lo, hi int32) int {
 }
 
 func (r *Reader) Seconds(name string, def float64) time.Duration {
-	v := os.Getenv(name)
+	v := r.lookup(name)
 	if v == "" {
 		return time.Duration(def * float64(time.Second))
 	}
@@ -73,7 +97,7 @@ func (r *Reader) PositiveSeconds(name string, def float64) time.Duration {
 }
 
 func (r *Reader) NonNegativeFloat(name string, def float64) float64 {
-	v := os.Getenv(name)
+	v := r.lookup(name)
 	if v == "" {
 		return def
 	}
@@ -86,15 +110,11 @@ func (r *Reader) NonNegativeFloat(name string, def float64) float64 {
 }
 
 func (r *Reader) Secret(name string) string {
-	v, err := obs.SecretFromEnv(name)
-	if err != nil {
-		r.Fail("%v", err)
-	}
-	return v
+	return r.lookup(name)
 }
 
 func (r *Reader) Level(name string) slog.Level {
-	l, err := obs.ParseLevel(os.Getenv(name))
+	l, err := obs.ParseLevel(r.lookup(name))
 	if err != nil {
 		r.Fail("%s: %v", name, err)
 	}
@@ -102,7 +122,7 @@ func (r *Reader) Level(name string) slog.Level {
 }
 
 func (r *Reader) Rate(name string) float64 {
-	v := os.Getenv(name)
+	v := r.lookup(name)
 	if v == "" {
 		return 0
 	}
@@ -115,7 +135,7 @@ func (r *Reader) Rate(name string) float64 {
 }
 
 func (r *Reader) Boolean(name string, def bool) bool {
-	v := os.Getenv(name)
+	v := r.lookup(name)
 	if v == "" {
 		return def
 	}
@@ -128,3 +148,44 @@ func (r *Reader) Boolean(name string, def bool) bool {
 }
 
 func (r *Reader) Err() error { return errors.Join(r.errs...) }
+
+// Unused reports environment variables and SecretsDir files under prefix that no setting read:
+// unknown ones, and those named in retired.
+func Unused(prefix string, used, retired []string) (unknown, retiredSet []string) {
+	usedSet := map[string]bool{}
+	for _, n := range used {
+		usedSet[n] = true
+	}
+	retiredNames := map[string]bool{}
+	for _, n := range retired {
+		retiredNames[n] = true
+	}
+	seen := map[string]bool{}
+	report := func(name string) {
+		if !strings.HasPrefix(name, prefix) || seen[name] {
+			return
+		}
+		seen[name] = true
+		base := strings.TrimSuffix(name, "_FILE")
+		switch {
+		case usedSet[name] || usedSet[base]:
+		case retiredNames[name] || retiredNames[base]:
+			retiredSet = append(retiredSet, base)
+		default:
+			unknown = append(unknown, name)
+		}
+	}
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		report(name)
+	}
+	entries, _ := os.ReadDir(obs.SecretsDir)
+	for _, e := range entries {
+		if info, err := os.Stat(filepath.Join(obs.SecretsDir, e.Name())); err == nil && info.Mode().IsRegular() {
+			report(strings.ToUpper(e.Name()))
+		}
+	}
+	slices.Sort(unknown)
+	slices.Sort(retiredSet)
+	return slices.Compact(unknown), slices.Compact(retiredSet)
+}

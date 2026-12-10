@@ -393,35 +393,51 @@ func TestMiddlewareKeepsHijackAndFlush(t *testing.T) {
 	}
 }
 
-func TestSecretFromEnv(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "s")
-	if err := os.WriteFile(file, []byte("v\n"), 0o600); err != nil {
-		t.Fatal(err)
+func TestLookupOrder(t *testing.T) {
+	secrets := t.TempDir()
+	old := obs.SecretsDir
+	obs.SecretsDir = secrets
+	t.Cleanup(func() { obs.SecretsDir = old })
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	t.Setenv("NAME", "")
-	t.Setenv("NAME_FILE", "")
-	if got, err := obs.SecretFromEnv("NAME"); got != "" || err != nil {
-		t.Errorf("neither: %q, %v", got, err)
+	check := func(label, wantValue string, wantFound, wantErr bool) {
+		t.Helper()
+		got, found, err := obs.Lookup("X")
+		if got != wantValue || found != wantFound || (err != nil) != wantErr {
+			t.Errorf("%s: got (%q, %v, %v), want (%q, %v, err=%v)", label, got, found, err, wantValue, wantFound, wantErr)
+		}
 	}
-	t.Setenv("NAME", "v")
-	if got, err := obs.SecretFromEnv("NAME"); got != "v" || err != nil {
-		t.Errorf("env: %q, %v", got, err)
+	t.Setenv("X", "")
+	t.Setenv("X_FILE", "")
+
+	check("nothing", "", false, false)
+
+	write(filepath.Join(secrets, "x"), "file\r\n")
+	check("secrets dir", "file", true, false)
+
+	t.Setenv("X", "env")
+	check("env wins over secrets dir", "env", true, false)
+
+	other := filepath.Join(t.TempDir(), "other")
+	write(other, "named\n")
+	t.Setenv("X", "")
+	t.Setenv("X_FILE", other)
+	check("_FILE wins over secrets dir", "named", true, false)
+
+	t.Setenv("X", "env")
+	_, _, err := obs.Lookup("X")
+	if err == nil || !strings.Contains(err.Error(), "X_FILE") || !strings.Contains(err.Error(), "X and") {
+		t.Errorf("both set: %v", err)
 	}
-	t.Setenv("NAME", "")
-	t.Setenv("NAME_FILE", file)
-	if got, err := obs.SecretFromEnv("NAME"); got != "v" || err != nil {
-		t.Errorf("file: %q, %v", got, err)
-	}
-	t.Setenv("NAME", "v")
-	_, err := obs.SecretFromEnv("NAME")
-	if err == nil || !strings.Contains(err.Error(), "NAME") || !strings.Contains(err.Error(), "NAME_FILE") {
-		t.Errorf("both: %v", err)
-	}
-	t.Setenv("NAME", "")
-	t.Setenv("NAME_FILE", filepath.Join(dir, "missing"))
-	if _, err := obs.SecretFromEnv("NAME"); err == nil {
-		t.Error("unreadable file must fail")
+
+	t.Setenv("X", "")
+	t.Setenv("X_FILE", filepath.Join(secrets, "missing"))
+	if _, _, err := obs.Lookup("X"); err == nil {
+		t.Error("unreadable _FILE must fail")
 	}
 }
 
