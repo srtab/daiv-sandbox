@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -932,15 +933,26 @@ func TestReadPageFastPathMatchesSlow(t *testing.T) {
 
 func TestGnuWordBoundaries(t *testing.T) {
 	for in, want := range map[string]string{
-		`\<foo\>`:  `\bfoo\b`,
-		`[\<]x`:    `[\<]x`,
-		`\\<a`:     `\\<a`,
-		`a\>`:      `a\b`,
-		`[a\]\<]`:  `[a\]\<]`,
-		`[]\<]\<`:  `[]\<]\b`,
-		`[^]\>]\>`: `[^]\>]\b`,
+		`\<foo\>`:         `\bfoo\b`,
+		`[\<]x`:           `[\<]x`,
+		`\\<a`:            `\\<a`,
+		`a\>`:             `a\b`,
+		`[a\]\<]`:         `[a\]\<]`,
+		`[]\<]\<`:         `[]\<]\b`,
+		`[^]\>]\>`:        `[^]\>]\b`,
+		`[[:alpha:]\<]`:   `[[:alpha:]\<]`,
+		`[^[:space:]\>]*`: `[^[:space:]\>]*`,
+		`[[:alpha:]]\<x`:  `[[:alpha:]]\bx`,
+		`[[.a.]\<]`:       `[[.a.]\<]`,
+		`[[=a=]\>]`:       `[[=a=]\>]`,
 	} {
-		eq(t, gnuWordBoundaries(in), want)
+		got := gnuWordBoundaries(in)
+		eq(t, got, want)
+		if _, err := regexp.Compile(in); err == nil {
+			if _, err := regexp.Compile(got); err != nil {
+				t.Fatalf("%q rewrote to %q which does not compile: %v", in, got, err)
+			}
+		}
 	}
 }
 
@@ -949,4 +961,6 @@ func TestGrepWordBoundary(t *testing.T) {
 	put(t, w, "tmp/a.txt", "a cat sat\nconcatenate\n")
 	g := w.Grep(api.FsGrepRequest{Pattern: `\<cat\>`, Path: "/workspace/tmp"})
 	eq(t, len(g.Matches), 1)
+	eq(t, g.Matches[0].Line, 1)
+	eq(t, g.Matches[0].Text, "a cat sat")
 }

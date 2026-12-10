@@ -125,6 +125,15 @@ func gnuWordBoundaries(pattern string) string {
 				sb.WriteByte(c)
 				sb.WriteByte(next)
 			}
+		case inClass && c == '[' && i+1 < len(pattern) && strings.IndexByte(":.=", pattern[i+1]) >= 0:
+			end := strings.Index(pattern[i+2:], pattern[i+1:i+2]+"]")
+			if end < 0 {
+				sb.WriteByte(c)
+				break
+			}
+			stop := i + 2 + end + 2
+			sb.WriteString(pattern[i:stop])
+			i = stop - 1
 		case inClass:
 			sb.WriteByte(c)
 			if c == ']' {
