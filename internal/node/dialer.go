@@ -60,7 +60,7 @@ func StartDialer(ctx context.Context, d driver.Driver, cfg Config, selfID string
 				"is not on the Docker daemon it controls: %w", err)
 		}
 	}
-	if !cfg.EgressNetworkNamed && selfID != "" {
+	if selfID != "" {
 		warnSharedNetwork(ctx, d, selfID, cfg.EgressNetwork)
 	}
 	s := NewDialerSupervisor(d, driver.DialerSpec{
@@ -82,7 +82,7 @@ func warnSharedNetwork(ctx context.Context, d driver.Driver, selfID, network str
 		return
 	}
 	if slices.Contains(nets, network) {
-		slog.Warn("the egress dialer joins "+network+", a network sandboxd is on; "+
-			"set DAIV_SANDBOX_EGRESS_PROXY_NETWORK to a dedicated network", "network", network)
+		slog.Warn("the egress dialer joins "+network+", a network sandboxd is on, so sessions can reach sandboxd; "+
+			"set DAIV_SANDBOX_EGRESS_PROXY_NETWORK to a network sandboxd is not on", "network", network)
 	}
 }

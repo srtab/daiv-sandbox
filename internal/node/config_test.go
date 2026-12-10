@@ -78,7 +78,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 	want = Config{
 		Node: "node-b", Listen: "10.0.0.2:9102", APIKey: "k2", Runtime: "runc", StateDir: "/s", CACertFile: "/ca.crt",
-		CAKeyFile: "/ca.key", DialerImage: "daiv-sandbox:dev", EgressNetwork: "egress", EgressNetworkNamed: true,
+		CAKeyFile: "/ca.key", DialerImage: "daiv-sandbox:dev", EgressNetwork: "egress",
 		UpstreamExtraCAFile: "/up.crt", FrameTapFile: "/tap",
 		AgentDelivery: DeliveryCopy, RunUID: 1001, RunGID: 1002, PidsLimit: 64, LockWait: 500 * time.Millisecond,
 		CommandTimeout: 10 * time.Minute, LinkKeepAlive: 20 * time.Second, LinkWriteTimeout: 5 * time.Second,
@@ -359,15 +359,13 @@ func TestConfigBrowserImageDefault(t *testing.T) {
 
 func TestEgressNetworkFallback(t *testing.T) {
 	for _, tc := range []struct {
-		env   map[string]string
-		want  string
-		named bool
+		env  map[string]string
+		want string
 	}{
-		{map[string]string{}, "bridge", false},
-		{map[string]string{"DAIV_SANDBOX_NETWORK": "a"}, "a", true},
-		{map[string]string{"DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "b"}, "b", true},
-		{map[string]string{"DAIV_SANDBOX_NETWORK": "a", "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "b"}, "b", true},
-		{map[string]string{"DAIV_SANDBOX_NETWORK": "bridge"}, "bridge", true},
+		{map[string]string{}, "bridge"},
+		{map[string]string{"DAIV_SANDBOX_NETWORK": "a"}, "a"},
+		{map[string]string{"DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "b"}, "b"},
+		{map[string]string{"DAIV_SANDBOX_NETWORK": "a", "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "b"}, "b"},
 	} {
 		tc.env["DAIV_SANDBOX_NODE"], tc.env["DAIV_SANDBOX_API_KEY"] = "n", "k"
 		setEnv(t, tc.env)
@@ -375,8 +373,8 @@ func TestEgressNetworkFallback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.EgressNetwork != tc.want || cfg.EgressNetworkNamed != tc.named {
-			t.Errorf("%v: EgressNetwork = %q named %v, want %q named %v", tc.env, cfg.EgressNetwork, cfg.EgressNetworkNamed, tc.want, tc.named)
+		if cfg.EgressNetwork != tc.want {
+			t.Errorf("%v: EgressNetwork = %q, want %q", tc.env, cfg.EgressNetwork, tc.want)
 		}
 	}
 }

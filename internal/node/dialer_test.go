@@ -236,12 +236,12 @@ func TestDialerImageFromSelf(t *testing.T) {
 
 func TestDialerOnSandboxdNetworkWarns(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		named bool
-		warn  bool
+		name, network string
+		warn          bool
 	}{
-		{"default network that sandboxd is on", false, true},
-		{"network the operator named", true, false},
+		{"default network that sandboxd is on", "bridge", true},
+		{"named network that sandboxd is on", "internal", true},
+		{"network that sandboxd is not on", "egress", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := &logRecorder{}
@@ -254,7 +254,7 @@ func TestDialerOnSandboxdNetworkWarns(t *testing.T) {
 				f.selfNetworks["self"] = []string{"bridge", "internal"}
 			})
 			cfg := egressConfig()
-			cfg.EgressNetwork, cfg.EgressNetworkNamed = "bridge", tc.named
+			cfg.EgressNetwork = tc.network
 			if _, err := StartDialer(testCtx(t), f, cfg, "self"); err != nil {
 				t.Fatal(err)
 			}
@@ -272,9 +272,9 @@ func TestDialerOnSandboxdNetworkWarns(t *testing.T) {
 				}
 				return
 			}
-			if len(warnings) != 1 || !strings.Contains(warnings[0], "bridge") ||
+			if len(warnings) != 1 || !strings.Contains(warnings[0], cfg.EgressNetwork) ||
 				!strings.Contains(warnings[0], "DAIV_SANDBOX_EGRESS_PROXY_NETWORK") {
-				t.Fatalf("warnings %q, want one naming bridge and DAIV_SANDBOX_EGRESS_PROXY_NETWORK", warnings)
+				t.Fatalf("warnings %q, want one naming %s and DAIV_SANDBOX_EGRESS_PROXY_NETWORK", warnings, cfg.EgressNetwork)
 			}
 		})
 	}
