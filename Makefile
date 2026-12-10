@@ -58,14 +58,17 @@ check-docs:
 	@code=$$(grep -rhoE --include='*.go' --exclude='*_test.go' '"DAIV_SANDBOX_[A-Z0-9_]+' cmd internal | tr -d '"' | sort -u); \
 	norm() { while read -r n; do case $$n in *_FILE) printf '%s\n' "$$code" | grep -qx "$$n" \
 		|| ! printf '%s\n' "$$code" | grep -qx "$${n%_FILE}" || n=$${n%_FILE};; esac; echo $$n; done | sort -u; }; \
-	docs=$$(grep -hoE 'DAIV_SANDBOX_[A-Z0-9_]+' docs/upgrading-to-1.0.md deploy/compose.yml deploy/stack.yml deploy/env.example | norm); \
+	docs=$$(grep -hoE 'DAIV_SANDBOX_[A-Z0-9_]+' README.md docs/upgrading-to-1.0.md deploy/compose.yml deploy/stack.yml deploy/env.example | norm); \
 	example=$$(grep -hoE 'DAIV_SANDBOX_[A-Z0-9_]+' deploy/env.example | norm); \
+	readme=$$(grep -hoE 'DAIV_SANDBOX_[A-Z0-9_]+' README.md | norm); \
 	bad=$$( \
 		for n in $$docs; do \
 			printf '%s\n' "$$example" | grep -qx "$$n" || echo "$$n: in the docs or stack.yml, missing from env.example"; \
 			printf '%s\n' "$$code" | grep -qx "$$n" || echo "$$n: in the docs, not read by the code"; done; \
 		for n in $$code; do \
-			printf '%s\n' "$$example" | grep -qx "$$n" || echo "$$n: read by the code, missing from env.example"; done); \
+			printf '%s\n' "$$example" | grep -qx "$$n" || echo "$$n: read by the code, missing from env.example"; done; \
+		for n in $$example; do \
+			printf '%s\n' "$$readme" | grep -qx "$$n" || echo "$$n: in env.example, missing from README.md"; done); \
 	if test -n "$$bad"; then printf '%s\n' "$$bad" | sort -u >&2; exit 1; fi; echo "check-docs: ok"
 
 fuzz:
