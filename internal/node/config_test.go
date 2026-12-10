@@ -58,6 +58,10 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", cfg, want)
 	}
 
+	dockerConfig := filepath.Join(t.TempDir(), "cfg.json")
+	if err := os.WriteFile(dockerConfig, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	setEnv(t, map[string]string{
 		"DAIV_SANDBOX_NODE": "node-b", "DAIV_SANDBOX_HOST": "10.0.0.2", "DAIV_SANDBOX_PORT": "9102", "DAIV_SANDBOX_API_KEY": "k2", "DAIV_SANDBOX_RUNTIME": "runc", "DAIV_SANDBOX_STATE_DIR": "/s",
 		"DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/ca.crt", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/ca.key", "DAIV_SANDBOX_DIALER_IMAGE": "daiv-sandbox:dev",
@@ -69,7 +73,7 @@ func TestLoadConfig(t *testing.T) {
 		"DAIV_SANDBOX_BROWSER_PIDS_LIMIT": "256", "DAIV_SANDBOX_LOG_LEVEL": "debug", "DAIV_SANDBOX_SENTRY_DSN": "https://k@o.example/1",
 		"DAIV_SANDBOX_ENVIRONMENT": "local", "DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "0.25", "DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII": "true",
 		"DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS": "30", "DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS": "120", "DAIV_SANDBOX_STOP_TIMEOUT_SECONDS": "5",
-		"DAIV_SANDBOX_DOCKER_CONFIG": "/cfg.json", "DAIV_SANDBOX_REAPER_ENABLED": "0", "DAIV_SANDBOX_REAPER_INTERVAL_SECONDS": "60",
+		"DAIV_SANDBOX_DOCKER_CONFIG": dockerConfig, "DAIV_SANDBOX_REAPER_ENABLED": "0", "DAIV_SANDBOX_REAPER_INTERVAL_SECONDS": "60",
 		"DAIV_SANDBOX_SESSION_GRACE_SECONDS": "0", "DAIV_SANDBOX_MAX_STOPPED_SESSIONS": "0", "DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS": "0",
 	})
 	cfg, err = LoadConfig()
@@ -85,7 +89,7 @@ func TestLoadConfig(t *testing.T) {
 		DefaultCpus: 0.5, BrowserImage: "browser:dev", BrowserStartTimeout: 2500 * time.Millisecond, BrowserPidsLimit: 256,
 		LogLevel: slog.LevelDebug, SentryDSN: "https://k@o.example/1", Environment: EnvLocal,
 		SentryTracesSampleRate: 0.25, SentrySendDefaultPII: true,
-		DockerTimeout: 30 * time.Second, ImagePullTimeout: 120 * time.Second, StopTimeout: 5 * time.Second, DockerConfig: "/cfg.json",
+		DockerTimeout: 30 * time.Second, ImagePullTimeout: 120 * time.Second, StopTimeout: 5 * time.Second, DockerConfig: dockerConfig,
 		ReaperInterval: 60 * time.Second, AnnounceInterval: 5 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -234,34 +238,61 @@ func TestConfigStopTimeoutZeroAllowed(t *testing.T) {
 }
 
 func TestConfigDockerConfigDefault(t *testing.T) {
-	base := map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k"}
+	touch := func(t *testing.T, path string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
 	cases := []struct {
-		name string
-		env  map[string]string
-		want string
+		name  string
+		setup func(t *testing.T, home, dir string) (env map[string]string, want string)
 	}{
-		{"home", map[string]string{"HOME": "/h"}, "/h/.docker/config.json"},
-		{"docker config dir", map[string]string{"HOME": "/h", "DOCKER_CONFIG": "/d"}, "/d/config.json"},
-		{"explicit wins", map[string]string{"HOME": "/h", "DOCKER_CONFIG": "/d", "DAIV_SANDBOX_DOCKER_CONFIG": "/x.json"}, "/x.json"},
+		{"home, missing", func(t *testing.T, home, _ string) (map[string]string, string) {
+			return map[string]string{"HOME": home}, filepath.Join(home, ".docker", "config.json")
+		}},
+		{"docker config dir", func(t *testing.T, home, dir string) (map[string]string, string) {
+			touch(t, filepath.Join(home, ".docker", "config.json"))
+			return map[string]string{"HOME": home, "DOCKER_CONFIG": dir}, touch(t, filepath.Join(dir, "config.json"))
+		}},
+		{"docker config dir without a file falls back to home", func(t *testing.T, home, dir string) (map[string]string, string) {
+			return map[string]string{"HOME": home, "DOCKER_CONFIG": dir}, touch(t, filepath.Join(home, ".docker", "config.json"))
+		}},
+		{"neither exists", func(t *testing.T, home, dir string) (map[string]string, string) {
+			return map[string]string{"HOME": home, "DOCKER_CONFIG": dir}, filepath.Join(dir, "config.json")
+		}},
+		{"explicit wins", func(t *testing.T, home, dir string) (map[string]string, string) {
+			touch(t, filepath.Join(dir, "config.json"))
+			x := touch(t, filepath.Join(t.TempDir(), "x.json"))
+			return map[string]string{"HOME": home, "DOCKER_CONFIG": dir, "DAIV_SANDBOX_DOCKER_CONFIG": x}, x
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			env := map[string]string{}
-			for k, v := range base {
-				env[k] = v
-			}
-			for k, v := range tc.env {
-				env[k] = v
-			}
+			env, want := tc.setup(t, t.TempDir(), t.TempDir())
+			env["DAIV_SANDBOX_NODE"], env["DAIV_SANDBOX_API_KEY"] = "node-a", "k"
 			setEnv(t, env)
 			cfg, err := LoadConfig()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.DockerConfig != tc.want {
-				t.Fatalf("DockerConfig = %q, want %q", cfg.DockerConfig, tc.want)
+			if cfg.DockerConfig != want {
+				t.Fatalf("DockerConfig = %q, want %q", cfg.DockerConfig, want)
 			}
 		})
+	}
+}
+
+func TestConfigExplicitDockerConfigMustExist(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "config.json")
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_DOCKER_CONFIG": missing})
+	_, err := LoadConfig()
+	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DOCKER_CONFIG") || !strings.Contains(err.Error(), missing) {
+		t.Fatalf("err = %v, want one naming DAIV_SANDBOX_DOCKER_CONFIG and %s", err, missing)
 	}
 }
 

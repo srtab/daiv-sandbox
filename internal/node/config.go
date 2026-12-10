@@ -1,7 +1,9 @@
 package node
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math"
 	"net"
@@ -113,7 +115,7 @@ func LoadConfigUsed() (Config, []string, error) {
 		DockerTimeout:    r.PositiveSeconds("DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS", 60),
 		ImagePullTimeout: r.PositiveSeconds("DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS", 900),
 		StopTimeout:      r.Seconds("DAIV_SANDBOX_STOP_TIMEOUT_SECONDS", 2),
-		DockerConfig:     r.Str("DAIV_SANDBOX_DOCKER_CONFIG", defaultDockerConfig()),
+		DockerConfig:     r.Str("DAIV_SANDBOX_DOCKER_CONFIG", ""),
 
 		ReaperEnabled:  r.Boolean("DAIV_SANDBOX_REAPER_ENABLED", true),
 		ReaperInterval: r.PositiveSeconds("DAIV_SANDBOX_REAPER_INTERVAL_SECONDS", 600),
@@ -133,6 +135,11 @@ func LoadConfigUsed() (Config, []string, error) {
 		SentrySendDefaultPII:   r.Boolean("DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII", false),
 	}
 	c.LogLevel = r.Level("DAIV_SANDBOX_LOG_LEVEL")
+	if c.DockerConfig == "" {
+		c.DockerConfig = defaultDockerConfig()
+	} else if _, err := os.Stat(c.DockerConfig); errors.Is(err, fs.ErrNotExist) {
+		r.Fail("DAIV_SANDBOX_DOCKER_CONFIG is %s, which does not exist", c.DockerConfig)
+	}
 	if c.Environment != EnvProduction && c.Environment != EnvLocal {
 		r.Fail("DAIV_SANDBOX_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
 	}
@@ -193,12 +200,22 @@ func localAddrToward(router string) (string, error) {
 	return host, err
 }
 
+// defaultDockerConfig picks the first file that exists, as docker-py did in 0.6.1.
 func defaultDockerConfig() string {
+	var paths []string
 	if dir := os.Getenv("DOCKER_CONFIG"); dir != "" {
-		return filepath.Join(dir, "config.json")
+		paths = append(paths, filepath.Join(dir, "config.json"))
 	}
 	if home := os.Getenv("HOME"); home != "" {
-		return filepath.Join(home, ".docker", "config.json")
+		paths = append(paths, filepath.Join(home, ".docker", "config.json"))
 	}
-	return ""
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if len(paths) == 0 {
+		return ""
+	}
+	return paths[0]
 }

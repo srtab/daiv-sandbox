@@ -13,7 +13,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     -X github.com/srtab/daiv-sandbox/internal/node.defaultBrowserImage=${BROWSER_IMAGE}" -o /out/ ./cmd/...
 # A named volume takes the owner of the image directory it is first mounted over.
 FROM debian:trixie-slim AS base
-RUN groupadd -g 1001 app && useradd -u 1001 -g app -M -d /nonexistent -s /usr/sbin/nologin app \
+RUN groupadd -g 1001 app && useradd -u 1001 -g app -M -d /home/app -s /usr/sbin/nologin app \
     && install -d -o app -g app -m 0750 /var/lib/daiv-sandbox \
     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
