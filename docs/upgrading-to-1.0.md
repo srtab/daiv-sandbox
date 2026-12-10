@@ -17,13 +17,8 @@ a new one.
 ## 1. Before
 
 - Pin today's version, so you choose the moment. `:main` moves at release. Set the service image to
-  `ghcr.io/srtab/daiv-sandbox:0.6.1` and pin the browser image it starts, in the service's environment:
-
-  ```yaml
-  DAIV_SANDBOX_BROWSER_IMAGE: ghcr.io/srtab/daiv-sandbox-browser:0.6.1
-  ```
-
-  Deploy it.
+  `ghcr.io/srtab/daiv-sandbox:0.6.1`. If you set `DAIV_SANDBOX_BROWSER_IMAGE` (for example to `:main`), pin it to
+  `ghcr.io/srtab/daiv-sandbox-browser:0.6.1`; 0.6.1's default already is. Deploy it.
 
   **Check:** `docker service inspect <stack>_sandbox -f '{{.Spec.TaskTemplate.ContainerSpec.Image}}'` prints the
   `0.6.1` image (on compose: `docker compose images sandbox` shows tag `0.6.1`).
@@ -65,7 +60,8 @@ Start from the file that matches your setup and keep your own changes: [`compose
 for one host, [`stack.yml`](../deploy/stack.yml) for Swarm.
 
 1. Change the image tag to `ghcr.io/srtab/daiv-sandbox:1.0`.
-2. Move your settings across. Remove the retired ones, or leave them and read the warning at start (step 4). They are
+2. Move your settings across. Remove any `DAIV_SANDBOX_BROWSER_IMAGE` pin: 1.0 starts the browser image of its own
+   version. Remove the retired ones, or leave them and read the warning at start (step 4). They are
    `DAIV_SANDBOX_API_V1_STR`, `DAIV_SANDBOX_EGRESS_PROXY_IMAGE`, `DAIV_SANDBOX_EGRESS_PROXY_PORT`,
    `DAIV_SANDBOX_EGRESS_PROXY_START_TIMEOUT_SECONDS`, `DAIV_SANDBOX_EGRESS_PROXY_RUNTIME`,
    `DAIV_SANDBOX_EGRESS_PROXY_MEMORY_BYTES`, `DAIV_SANDBOX_EGRESS_PROXY_CPUS`, `DAIV_SANDBOX_REDIS_URL`,
@@ -112,6 +108,8 @@ for one host, [`stack.yml`](../deploy/stack.yml) for Swarm.
 Run the smoke check from a checkout of this repository. It creates a session and runs a command, then checks
 files, egress and the browser, and closes the session. It needs Python 3 and no packages:
 
+`SMOKE_URL` is the host and published port of the service (compose), or of the router (Swarm).
+
 ```bash
 SMOKE_URL=http://localhost:8000 SMOKE_API_KEY=<the API key> python3 -I deploy/smoke.py
 ```
@@ -145,6 +143,9 @@ docker network ls -q --filter label=daiv.sandbox.type=egress_network | xargs -r 
 ```
 
 Remove Redis too, if nothing else uses it: 1.0 does not.
+
+0.6.1 could leak anonymous volumes. List them with `docker volume ls -f dangling=true` and review them before you
+remove anything; do not prune blindly.
 
 **Check:** both filters print nothing: `docker ps -aq --filter label=daiv.sandbox.type`, and
 `docker network ls -q --filter label=daiv.sandbox.type=egress_network`.
