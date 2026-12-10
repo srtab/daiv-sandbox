@@ -10,7 +10,7 @@ Runs round 3 (docs/rewrite/ROUND3.md) on a throwaway DigitalOcean droplet. Needs
   sizes           the CPU-Optimized sizes and their prices
   create          create the droplet, and a timer that deletes it after GUARD_HOURS
   setup           wait for the droplet's setup, copy this commit (and DAIV's), print the host's clock and CPU
-  run [ARGS]      start bench/round3.sh in tmux on the droplet, passing ARGS
+  run [ARGS]      start bench/round3.sh in tmux on the droplet, passing ARGS (for example --only p4-ab)
   status          the run's timeline and summary so far
   fetch           copy the evidence to docs/rewrite/evidence/round3/
   ssh [CMD]       a shell, or a command, on the droplet

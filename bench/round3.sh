@@ -11,8 +11,10 @@ Steps, in order: build e2e-runsc e2e-runc browser quota-sweep s3 contract bench 
 Each step logs to the output directory (default docs/rewrite/evidence/round3/<UTC timestamp>) and records its exit status
 in summary.tsv. A failed step does not stop the next one. The preflight always runs, and it stops the run when the
 host's clocksource is not tsc (unless --allow-non-tsc), runsc is not registered, or dev stack resources are left over.
-contract runs only with --daiv-dir. p1 runs only when named with --only: P1 alone on runsc, to re-run the file
-operations without the rest of bench.
+contract runs only with --daiv-dir. p1 and p4-ab run only when named with --only. p1 is P1 alone on runsc, to
+re-run the file operations without the rest of bench. p4-ab is the A/B of the egress download throughput against the
+pre-1.0 build (a temporary worktree with its own images and compose project) on runsc and runc: it
+writes p4-ab.tsv and fails when a ratio is below 0.9.
 EOF
 }
 
@@ -41,6 +43,8 @@ while [ $# -gt 0 ]; do
 done
 
 cd "$(git rev-parse --show-toplevel)" || exit 2
+# shellcheck source=bench/premove.sh
+. bench/premove.sh
 OUT=${OUT:-docs/rewrite/evidence/round3/$(date -u +%Y%m%dT%H%M%SZ)}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -240,6 +244,38 @@ run_p1() {
 	keep_bench "$OUT/bench-runsc-p1.log" "bench/runsc-p1"
 }
 
+P4_AB_ROUNDS=5
+
+p4_ab_rounds() {
+	local r rc=0
+	for r in $(seq 1 $P4_AB_ROUNDS); do
+		uv run python bench/p4_egress.py --target poc --round "$r" --iterations 1 --internet-iterations 0 \
+			--results-dir "$1" || rc=1
+	done
+	return $rc
+}
+
+run_p4_ab() {
+	local dir=$OUT/p4-ab old rt rc=0 runs=()
+	old=$(mktemp -d "${TMPDIR:-/tmp}/premove.XXXXXX") || return 1
+	(
+		trap 'down; premove_remove "$old"' EXIT
+		trap 'exit 143' INT TERM
+		down
+		make images || exit 1
+		premove_prepare "$old" || exit 1
+		premove_images "$old" || exit 1
+		for rt in runsc runc; do
+			if DAIV_SANDBOX_RUNTIME=$rt up; then p4_ab_rounds "$dir/$rt-new"; fi
+			down
+			if premove_up "$old" "$rt"; then p4_ab_rounds "$dir/$rt-old"; fi
+			premove_down "$old"
+			runs+=(--run "$rt" "$dir/$rt-new" "$dir/$rt-old")
+		done
+		python3 bench/p4_ab.py --out "$OUT/p4-ab.tsv" "${runs[@]}"
+	)
+}
+
 run_p4_sweep() {
 	local c rc=0
 	for c in "${P4_QUOTAS[@]}"; do
@@ -278,6 +314,7 @@ step s3 run_s3
 step contract run_contract
 step bench run_bench
 step p1 run_p1
+step p4-ab run_p4_ab
 step p4-sweep run_p4_sweep
 step p9 run_p9
 down
