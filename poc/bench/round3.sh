@@ -144,9 +144,9 @@ preflight() {
 		log "preflight: S3's A/B pins sessions to CPUs 0-3 and needs at least 4 CPUs"
 		exit 1
 	fi
-	local tarball=benchmarks/.cache/django-django-$DJANGO_SHA.tar.gz
+	local tarball=poc/bench/.cache/django-django-$DJANGO_SHA.tar.gz
 	if [ ! -f "$tarball" ]; then
-		mkdir -p benchmarks/.cache
+		mkdir -p poc/bench/.cache
 		curl -fsSL -o "$tarball" "https://codeload.github.com/django/django/tar.gz/$DJANGO_SHA" || {
 			log "preflight: cannot fetch the Django archive"
 			exit 1
@@ -156,9 +156,7 @@ preflight() {
 }
 
 run_build() {
-	make build-egress-proxy &&
-		make -C poc bench-images check-images &&
-		uv run --all-extras python poc/bench/baseline.py build
+	make -C poc bench-images check-images
 }
 
 run_e2e() {

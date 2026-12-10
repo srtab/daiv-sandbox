@@ -105,7 +105,6 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
     if not args.no_build:
-        baseline.build()
         make_poc("bench-images")
     env = environment(args.runtime, args.quick)
     write_json(out / "environment.json", env)

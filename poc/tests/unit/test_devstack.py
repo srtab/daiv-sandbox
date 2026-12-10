@@ -67,7 +67,7 @@ def test_stopped_with_the_flag_stops_and_restarts_what_was_running(stack, tmp_pa
 def test_run_all_aborts_before_building_when_the_stack_is_up(stack, monkeypatch, tmp_path, capsys):
     stack.states["daiv-sandbox"] = UP
     monkeypatch.setattr(sys, "argv", ["run_all.py", "--runtime", "runc", "--results-dir", str(tmp_path / "out")])
-    monkeypatch.setattr(baseline, "build", lambda: pytest.fail("built with the dev stack up"))
+    monkeypatch.setattr(baseline, "start", lambda *_: pytest.fail("started with the dev stack up"))
     assert run_all.main() == 2
     assert "--stop-devstack" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()

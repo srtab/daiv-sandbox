@@ -95,3 +95,12 @@ def test_stop_never_passes_a_malformed_ledger_value_to_docker_or_the_api(recorde
     assert any(f"id={sid}" in args for sid in GOOD)
     assert len(report["invalid_ledger_entries"]) == len(BAD_IDS) + len(BAD_TOKENS)
     assert report["tracked_sessions"] == len(GOOD)
+
+
+def test_baseline_uses_released_images():
+    assert baseline.IMAGE == "ghcr.io/srtab/daiv-sandbox:0.6.1"
+    assert baseline.SIDECAR_IMAGE == "ghcr.io/srtab/daiv-sandbox-egress:0.6.1"
+
+
+def test_build_action_is_gone():
+    assert "build" not in baseline.ACTIONS

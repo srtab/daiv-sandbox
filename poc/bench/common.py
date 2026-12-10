@@ -30,7 +30,12 @@ POC_DIR = REPO_ROOT / "poc"
 BENCH_DIR = POC_DIR / "bench"
 SECRETS = POC_DIR / ".secrets"
 RESULTS_ROOT = BENCH_DIR / "results"
-CORPUS_CACHE = REPO_ROOT / "benchmarks" / ".cache"
+CORPUS_CACHE = BENCH_DIR / ".cache"
+CORPORA = {
+    "small": "psf-requests-6f66281a1d6326b1b9c4ac09ca30de0fc4e6ef43",
+    "medium": "pallets-flask-36e4a824f340fdee7ed50937ba8e7f6bc7d17f81",
+    "large": "django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c",
+}
 
 TODAY_PORT = int(os.environ.get("POC_TODAY_PORT") or 8888)
 TODAY_URL = f"http://localhost:{TODAY_PORT}"
@@ -232,13 +237,8 @@ def environment(runtime: str, quick: bool) -> dict:
 
 
 def corpus(name: str) -> bytes:
-    """A pinned corpus tarball (benchmarks/repos.py) from the cache python -m benchmarks fills."""
-    if str(REPO_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPO_ROOT))
-    from benchmarks.repos import REPOS
-
-    [repo] = [r for r in REPOS if r.name == name]
-    return (CORPUS_CACHE / f"{repo.owner}-{repo.repo}-{repo.sha}.tar.gz").read_bytes()
+    """A pinned corpus tarball from the cache."""
+    return (CORPUS_CACHE / f"{CORPORA[name]}.tar.gz").read_bytes()
 
 
 def run_benchmarks(

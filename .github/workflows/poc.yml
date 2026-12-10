@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DJANGO_ARCHIVE: benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
+  DJANGO_ARCHIVE: poc/bench/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 
 jobs:
   checks:

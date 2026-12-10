@@ -1,7 +1,7 @@
 [project]
-name = "daiv-sandbox"
-version = "0.6.0"
-description = "Runtime sandbox to empower DAIV agents to run arbitrary commands."
+name = "daiv-sandbox-harness"
+version = "1.0.0"
+description = "Test and benchmark harness for the daiv-sandbox Go service."
 readme = "README.md"
 license = { file = "LICENSE" }
 maintainers = [
@@ -10,19 +10,16 @@ maintainers = [
 authors = [
   { name = "Sandro Rodrigues", email = "srtabs@gmail.com" },
 ]
-requires-python = ">=3.14,<3.15"
+requires-python = ">=3.14"
 classifiers = [
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-  "docker==7.2.0",
-  "fastapi[standard]==0.165.2",
-  "ipython==9.19.1",
+  "httpx>=0.28",
   "pydantic==2.14.4",
-  "pydantic-settings==2.16.4",
-  "redis>=8.0.1",
-  "sentry-sdk==3.0.2",
+  "pytest>=9",
+  "websockets>=15",
 ]
 urls.changelog = "https://github.com/srtab/daiv-sandbox/blob/main/CHANGELOG.md"
 urls.issues = "https://github.com/srtab/daiv-sandbox/issues"
@@ -30,15 +27,8 @@ urls.source = "https://github.com/srtab/daiv-sandbox"
 
 [dependency-groups]
 dev = [
-  "mypy==2.4.1",
   "prek>=0.4.10",
-  "pyopenssl==26.5.1",
   "pyproject-fmt==2.31.4",
-  "pytest-asyncio==1.5.0",
-  "pytest-cov==7.1.0",
-  "pytest-env==1.9.0",
-  "pytest-mock==3.17.0",
-  "pytest-xdist==3.8.0",
   "ruff==0.17.6",
 ]
 
@@ -86,14 +76,14 @@ lint.select = [
   "W",
 ]
 lint.ignore = [ "N812", "S101" ]
-# Scripts run inside the browser image: CLIs that print JSON and run Chromium/certutil.
-lint.per-file-ignores."browser/*.py" = [ "S404", "S603", "S607", "T20" ]
 # Go POC helper scripts: CLIs that print and shell out to docker.
 lint.per-file-ignores."poc/**/*.py" = [ "S108", "S311", "S404", "S603", "S607", "T20" ]
+# Scripts run inside the browser image: CLIs that print JSON and run Chromium/certutil.
+lint.per-file-ignores."poc/browser/*.py" = [ "S404", "S603", "S607", "T20" ]
 # Scripts recorded as evidence of what ran, not maintained code.
 lint.per-file-ignores."poc/evidence/**" = [ "ALL" ]
 lint.isort.known-first-party = [
-  "daiv_sandbox",
+  "tests",
 ]
 lint.isort.section-order = [
   "future",
@@ -104,30 +94,10 @@ lint.isort.section-order = [
 ]
 lint.isort.split-on-trailing-comma = false
 # The browser image runs Debian trixie's python3 (3.13), which lacks 3.14-only syntax.
-per-file-target-version."browser/*.py" = "py313"
+per-file-target-version."poc/browser/*.py" = "py313"
 
 [tool.pyproject-fmt]
 keep_full_version = true
 
-[tool.mypy]
-python_version = "3.14"
-check_untyped_defs = true
-
-[[tool.mypy.overrides]]
-module = [
-  "docker.*",
-  "fastapi.*",
-  "pydantic.*",
-  "pydantic_settings.*",
-  "sentry_sdk.*",
-]
-ignore_missing_imports = true
-
 [tool.pytest]
-ini_options.addopts = "--cov --cov-config=.coveragerc"
-ini_options.asyncio_mode = "auto"
-
-[tool.pytest_env]
-DAIV_SANDBOX_API_KEY = "notsosecret"
-# The locally built image (`make build-browser`): the release tag is not published from a branch.
-DAIV_SANDBOX_BROWSER_IMAGE = "ghcr.io/srtab/daiv-sandbox-browser:dev"
+ini_options.testpaths = [ "poc/tests" ]
