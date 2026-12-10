@@ -67,3 +67,28 @@ make build-egress-proxy  # builds the mitmproxy sidecar image
   `RUN_UID/RUN_GID`; the stream spools through a `SpooledTemporaryFile`.
 - **Ruff:** line length 120, target Python 3.14, `preview = true`. Update `CHANGELOG.md` (Keep a
   Changelog) for any user-facing/functional change. `make lint-fix` before committing.
+
+## Cryptography (quantum-safe)
+
+Status and open items: `QUANTUM_SAFE.md`. The repo has no app-level crypto today: TLS comes from the
+service image's OpenSSL, the mitmproxy sidecar and Chromium.
+
+- Never implement cryptographic primitives. If app-level crypto is ever needed, put it in one module that
+  wraps a vetted library (pyca/cryptography>=48 on OpenSSL 3.5+) and import crypto libraries nowhere else.
+- Key exchange must stay hybrid ML-KEM (`X25519MLKEM768`). Don't move any image (service `Dockerfile`,
+  `egress_proxy/Dockerfile`, `browser/Dockerfile`) to an OpenSSL older than 3.5, don't pin a
+  classical-only group list (`set_ecdh_curve`, mitmproxy `tls_ecdh_curve_client/server`, `GODEBUG=tlsmlkem=0`),
+  and keep the classical fallback.
+- Signatures: ML-DSA-65 (SLH-DSA for long-lived roots) where supported; otherwise classical behind an
+  algorithm ID with `TODO(pqc)`.
+- Symmetric: AES-256-GCM or ChaCha20-Poly1305. Hashes: SHA-384+ for new security uses (SHA-256 only where a
+  protocol requires it). Passwords: argon2id. Randomness: `secrets` / OS CSPRNG only.
+- Never use MD5, SHA-1, DES/3DES, RC4, ECB mode, TLS < 1.2, or RSA/ECDH/ECDSA/EdDSA in new code without a
+  recorded reason.
+- Every ciphertext, signature, wrapped key and stored public key carries a format version, algorithm ID and
+  key ID. Readers accept an allow-list; unknown IDs fail closed. Never remove an algorithm from a reader in
+  the change that stops writing it.
+- Never read, print, commit, rotate or delete real keys or secrets (e.g. the egress CA). Write rotation steps
+  in `QUANTUM_SAFE.md` instead.
+- If something can't be post-quantum yet, leave `TODO(pqc): <what> — blocked on <library/version>` and add it
+  to `QUANTUM_SAFE.md`.
