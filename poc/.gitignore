@@ -1,3 +1,0 @@
-/bin/
-/testinfra/context/
-!/evidence/**/*.log

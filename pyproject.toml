@@ -77,11 +77,11 @@ lint.select = [
 ]
 lint.ignore = [ "N812", "S101" ]
 # Go POC helper scripts: CLIs that print and shell out to docker.
-lint.per-file-ignores."poc/**/*.py" = [ "S108", "S311", "S404", "S603", "S607", "T20" ]
+lint.per-file-ignores."**/*.py" = [ "S108", "S311", "S404", "S603", "S607", "T20" ]
 # Scripts run inside the browser image: CLIs that print JSON and run Chromium/certutil.
-lint.per-file-ignores."poc/browser/*.py" = [ "S404", "S603", "S607", "T20" ]
+lint.per-file-ignores."browser/*.py" = [ "S404", "S603", "S607", "T20" ]
 # Scripts recorded as evidence of what ran, not maintained code.
-lint.per-file-ignores."poc/evidence/**" = [ "ALL" ]
+lint.per-file-ignores."docs/rewrite/evidence/**" = [ "ALL" ]
 lint.isort.known-first-party = [
   "tests",
 ]
@@ -94,10 +94,10 @@ lint.isort.section-order = [
 ]
 lint.isort.split-on-trailing-comma = false
 # The browser image runs Debian trixie's python3 (3.13), which lacks 3.14-only syntax.
-per-file-target-version."poc/browser/*.py" = "py313"
+per-file-target-version."browser/*.py" = "py313"
 
 [tool.pyproject-fmt]
 keep_full_version = true
 
 [tool.pytest]
-ini_options.testpaths = [ "poc/tests" ]
+ini_options.testpaths = [ "tests" ]

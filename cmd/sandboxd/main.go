@@ -1,0 +1,197 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/srtab/daiv-sandbox/internal/dialer"
+	"github.com/srtab/daiv-sandbox/internal/driver/docker"
+	"github.com/srtab/daiv-sandbox/internal/egress"
+	"github.com/srtab/daiv-sandbox/internal/node"
+	"github.com/srtab/daiv-sandbox/internal/obs"
+)
+
+const (
+	agentBinaryPath   = "/usr/local/lib/poc/daiv-agent"
+	agentFileName     = "daiv-agent"
+	readHeaderTimeout = 30 * time.Second
+	shutdownTimeout   = 30 * time.Second
+	healthTimeout     = 3 * time.Second
+	drainTimeout      = 5 * time.Second
+	statusTimeout     = 5 * time.Second
+)
+
+func subcommand(args []string) int {
+	listen := os.Getenv("POC_LISTEN")
+	if listen == "" {
+		listen = ":8000"
+	}
+	switch {
+	case len(args) == 1 && args[0] == "healthcheck":
+		return obs.HealthcheckHTTP(obs.LocalURL(listen, "/-/health/"), healthTimeout)
+	case len(args) == 1 && args[0] == "status":
+		return obs.NodeStatus(obs.LocalURL(listen, ""), os.Stdout, statusTimeout)
+	case len(args) == 2 && args[0] == "drain" && (args[1] == "on" || args[1] == "off"):
+		key, err := obs.SecretFromEnv("POC_API_KEY")
+		if err != nil || key == "" {
+			fmt.Fprintln(os.Stderr, "drain: POC_API_KEY or POC_API_KEY_FILE must be set")
+			return 1
+		}
+		return obs.SetDrain(obs.LocalURL(listen, ""), key, args[1] == "on", drainTimeout)
+	}
+	fmt.Fprintln(os.Stderr, "usage: sandboxd [healthcheck | status | drain on|off]")
+	return 2
+}
+
+func main() {
+	if len(os.Args) > 1 {
+		os.Exit(subcommand(os.Args[1:]))
+	}
+	cfg, err := node.LoadConfig()
+	if err != nil {
+		slog.Error("sandboxd stopped", "error", err)
+		os.Exit(1)
+	}
+	flush, err := obs.Setup(obs.Options{
+		Service: "sandboxd", Level: cfg.LogLevel, SentryDSN: cfg.SentryDSN, Environment: cfg.Environment,
+		TracesSampleRate: cfg.SentryTracesSampleRate, SendDefaultPII: cfg.SentrySendDefaultPII,
+	})
+	if err != nil {
+		slog.Error("sandboxd stopped", "error", err)
+		os.Exit(1)
+	}
+	err = run(cfg)
+	if err != nil {
+		slog.Error("sandboxd stopped", "error", err)
+	}
+	flush()
+	if err != nil {
+		os.Exit(1)
+	}
+}
+
+func run(cfg node.Config) error {
+	store, err := egress.OpenStore(filepath.Join(cfg.StateDir, "egress.json"))
+	if err != nil {
+		return err
+	}
+	proxy, err := newProxy(cfg, store)
+	if err != nil {
+		return err
+	}
+	d, err := docker.New(docker.Options{
+		CallTimeout: cfg.DockerTimeout, PullTimeout: cfg.ImagePullTimeout, DockerConfig: cfg.DockerConfig,
+	})
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	bin, err := os.ReadFile(agentBinaryPath)
+	if err != nil {
+		return fmt.Errorf("agent binary: %w", err)
+	}
+	cfg.AgentBinary = bin
+	cfg.Clocksource, cfg.ClockWarning = node.CheckClock(cfg.Runtime)
+	if cfg.ClockWarning != "" {
+		slog.Warn("clock warning", "detail", cfg.ClockWarning)
+	}
+	if cfg.AgentDelivery == node.DeliveryVolume {
+		sum := sha256.Sum256(bin)
+		if cfg.AgentVolume, err = d.EnsureAgent(ctx, hex.EncodeToString(sum[:])[:16], map[string][]byte{agentFileName: bin}); err != nil {
+			return fmt.Errorf("agent volume: %w", err)
+		}
+	}
+
+	m := node.NewManager(cfg, d, store, proxy)
+	obs.Go("probe browser image", func() { m.ProbeBrowserImage(ctx) })
+	startReaper(ctx, cfg, m)
+	var announcer *node.Announcer
+	if len(cfg.Routers) > 0 {
+		announcer = node.NewAnnouncer(m, cfg, nil, &http.Client{})
+		obs.Go("announce", func() { announcer.Run(ctx) })
+		slog.Info("announcing", "routers", cfg.Routers, "url", cmp.Or(cfg.AdvertiseURL, "derived on the first announcement"),
+			"interval", cfg.AnnounceInterval)
+	}
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           obs.AccessLog(obs.Recover(node.NewHandler(m, cfg))),
+		ReadHeaderTimeout: readHeaderTimeout,
+	}
+	served := make(chan error, 1)
+	obs.Go("serve http", func() { served <- obs.Safe("serve http", srv.ListenAndServe) })
+	slog.Info("listening", "node", cfg.Node, "version", obs.Version, "addr", cfg.Listen)
+
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("shutting down")
+	if announcer != nil {
+		fctx, fcancel := context.WithTimeout(context.Background(), node.FinalDrainTimeout)
+		announcer.FinalDrain(fctx)
+		fcancel()
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		return err
+	}
+	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func startReaper(ctx context.Context, cfg node.Config, m *node.Manager) {
+	if !cfg.ReaperEnabled {
+		slog.Info("reaper disabled", "POC_REAPER_ENABLED", false)
+		return
+	}
+	slog.Info("reaper enabled", "enabled", true, "interval", cfg.ReaperInterval, "session_grace", cfg.SessionGrace,
+		"max_stopped", cfg.MaxStopped, "running_max_idle", cfg.RunningMaxIdle)
+	obs.Go("reaper", func() { m.RunReaper(ctx) })
+}
+
+func newProxy(cfg node.Config, store *egress.Store) (*egress.Proxy, error) {
+	if cfg.CACertFile == "" {
+		return nil, nil
+	}
+	if cfg.DialerSocket == "" {
+		return nil, errors.New("POC_DIALER_SOCKET is required when the egress CA is set")
+	}
+	certPEM, err := os.ReadFile(cfg.CACertFile)
+	if err != nil {
+		return nil, err
+	}
+	keyPEM, err := os.ReadFile(cfg.CAKeyFile)
+	if err != nil {
+		return nil, err
+	}
+	var extraRoots []byte
+	if cfg.UpstreamExtraCAFile != "" {
+		if extraRoots, err = os.ReadFile(cfg.UpstreamExtraCAFile); err != nil {
+			return nil, err
+		}
+	}
+	dial := func(ctx context.Context, hostport string) (net.Conn, error) {
+		return dialer.Dial(ctx, cfg.DialerSocket, hostport)
+	}
+	return egress.NewProxy(store, certPEM, keyPEM, dial, extraRoots)
+}

@@ -170,11 +170,16 @@ node_modules/
 docs/*
 .claude
 
-# Go POC: generated CA, keys and API keys (poc/scripts/gen-ca.sh)
-poc/.secrets/
+# Generated CA, keys and API keys (scripts/gen-ca.sh)
+/.secrets/
 
-# Go POC benchmark results (python poc/bench/run_all.py)
-poc/bench/results/
+# Benchmark results (python bench/run_all.py)
+/bench/results/
 
-# Go POC corpus tarballs
-poc/bench/.cache/
+# Corpus tarballs
+/bench/.cache/
+
+/bin/
+/testinfra/context/
+!/docs/rewrite/
+!/docs/rewrite/evidence/**/*.log
