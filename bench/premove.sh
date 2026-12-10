@@ -34,4 +34,6 @@ premove_remove() {
 	premove_down "$1"
 	git worktree remove --force "$1" >/dev/null 2>&1 || true
 	git worktree prune
+	[ -n "$1" ] && [ -d "$1" ] && rm -rf "${1:?}"
+	return 0
 }

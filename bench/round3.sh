@@ -256,7 +256,7 @@ p4_ab_rounds() {
 }
 
 run_p4_ab() {
-	local dir=$OUT/p4-ab old rt rc=0 runs=()
+	local dir=$OUT/p4-ab old rt runs=()
 	old=$(mktemp -d "${TMPDIR:-/tmp}/premove.XXXXXX") || return 1
 	(
 		trap 'down; premove_remove "$old"' EXIT
@@ -272,7 +272,7 @@ run_p4_ab() {
 			premove_down "$old"
 			runs+=(--run "$rt" "$dir/$rt-new" "$dir/$rt-old")
 		done
-		python3 bench/p4_ab.py --out "$OUT/p4-ab.tsv" "${runs[@]}"
+		uv run python bench/p4_ab.py --out "$OUT/p4-ab.tsv" "${runs[@]}"
 	)
 }
 
