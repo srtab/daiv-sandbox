@@ -157,7 +157,7 @@ services:
     init: true
     networks: [daiv-sandbox-internal]
 
-  daiv-sandbox-test-upstream:
+  upstream:
     image: daiv-sandbox-test-upstream
     init: true
     secrets:
