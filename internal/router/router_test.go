@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1039,13 +1040,13 @@ func TestRouterServesDocsItself(t *testing.T) {
 func TestRouterSlashRedirects(t *testing.T) {
 	r := newBareRouter(t)
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for _, tc := range []struct{ method, path, location string }{
-		{"POST", "/session?a=1", "/session/?a=1"},
-		{"GET", "/-/health", "/-/health/"},
-		{"GET", "/-/version", "/-/version/"},
-		{"GET", "/-/capabilities", "/-/capabilities/"},
-		{"GET", "/-/nodes", "/-/nodes/"},
-		{"GET", "/docs/", "/docs"},
+	for _, tc := range []struct{ method, path, location, resolved string }{
+		{"POST", "/session?a=1", "session/?a=1", "/session/?a=1"},
+		{"GET", "/-/health", "health/", "/-/health/"},
+		{"GET", "/-/version", "version/", "/-/version/"},
+		{"GET", "/-/capabilities", "capabilities/", "/-/capabilities/"},
+		{"GET", "/-/nodes", "nodes/", "/-/nodes/"},
+		{"GET", "/docs/?b=2", "../docs?b=2", "/docs?b=2"},
 	} {
 		req, _ := http.NewRequest(tc.method, r.URL+tc.path, nil)
 		resp, err := client.Do(req)
@@ -1055,6 +1056,14 @@ func TestRouterSlashRedirects(t *testing.T) {
 		_ = resp.Body.Close()
 		if resp.StatusCode != 307 || resp.Header.Get("Location") != tc.location {
 			t.Errorf("%s %s: %d %q, want 307 %q", tc.method, tc.path, resp.StatusCode, resp.Header.Get("Location"), tc.location)
+		}
+		base, _ := url.Parse("http://router.example/prefix" + tc.path)
+		ref, err := url.Parse(resp.Header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := base.ResolveReference(ref).String(), "http://router.example/prefix"+tc.resolved; got != want {
+			t.Errorf("%s %s: Location resolves to %q, want %q", tc.method, tc.path, got, want)
 		}
 	}
 }

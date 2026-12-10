@@ -147,8 +147,7 @@ func (rt *router) redirectSlash(w http.ResponseWriter, r *http.Request) bool {
 	} else {
 		return false
 	}
-	target := url.URL{Path: other, RawQuery: r.URL.RawQuery}
-	http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
+	api.RedirectTo(w, r, other)
 	return true
 }
 

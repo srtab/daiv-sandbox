@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"os"
 	"runtime"
 	"strconv"
@@ -98,8 +97,7 @@ func (h *handler) redirectSlash(w http.ResponseWriter, r *http.Request) bool {
 	if !h.matches(r, other) {
 		return false
 	}
-	target := url.URL{Path: other, RawQuery: r.URL.RawQuery}
-	http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
+	api.RedirectTo(w, r, other)
 	return true
 }
 

@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -55,14 +56,15 @@ func TestDocsNeedNoKey(t *testing.T) {
 func TestSlashRedirects(t *testing.T) {
 	a := newAPI(t, Config{})
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for _, tc := range []struct{ method, path, status, location string }{
-		{"POST", "/session/abc/seed?x=1", "307", "/session/abc/seed/?x=1"},
-		{"GET", "/-/health", "307", "/-/health/"},
-		{"POST", "/session/abc/fs/read/?y=2", "307", "/session/abc/fs/read?y=2"},
-		{"GET", "/docs/", "307", "/docs"},
-		{"POST", "/session/abc/fs/read", "", ""},
-		{"POST", "/nope", "404", ""},
-		{"POST", "/nope/", "404", ""},
+	for _, tc := range []struct{ method, path, status, location, resolved string }{
+		{"POST", "/session/abc/seed?x=1", "307", "seed/?x=1", "/session/abc/seed/?x=1"},
+		{"GET", "/-/health", "307", "health/", "/-/health/"},
+		{"POST", "/session/abc/fs/read/?y=2", "307", "../read?y=2", "/session/abc/fs/read?y=2"},
+		{"GET", "/docs/", "307", "../docs", "/docs"},
+		{"POST", "/session/abc:1", "307", "./abc:1/", "/session/abc:1/"},
+		{"POST", "/session/abc/fs/read", "", "", ""},
+		{"POST", "/nope", "404", "", ""},
+		{"POST", "/nope/", "404", "", ""},
 	} {
 		req, _ := http.NewRequest(tc.method, a.url+tc.path, strings.NewReader("{}"))
 		resp, err := client.Do(req)
@@ -79,6 +81,9 @@ func TestSlashRedirects(t *testing.T) {
 		if got := strings.Fields(resp.Status)[0]; got != tc.status || resp.Header.Get("Location") != tc.location {
 			t.Errorf("%s %s: %s %q, want %s %q", tc.method, tc.path, resp.Status, resp.Header.Get("Location"), tc.status, tc.location)
 		}
+		if tc.resolved != "" {
+			assertResolves(t, "http://node.example/prefix"+tc.path, resp.Header.Get("Location"), "http://node.example/prefix"+tc.resolved)
+		}
 	}
 }
 
@@ -88,5 +93,20 @@ func TestRedirectKeepsMethod(t *testing.T) {
 	a.h.ServeHTTP(rec, httptest.NewRequest("POST", "/session/abc/seed", nil))
 	if rec.Code != http.StatusTemporaryRedirect {
 		t.Errorf("status = %d, want 307", rec.Code)
+	}
+}
+
+func assertResolves(t *testing.T, request, location, want string) {
+	t.Helper()
+	base, err := url.Parse(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := url.Parse(location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := base.ResolveReference(ref).String(); got != want {
+		t.Errorf("%q against %q resolves to %q, want %q", location, request, got, want)
 	}
 }
