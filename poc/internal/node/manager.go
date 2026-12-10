@@ -3,7 +3,6 @@ package node
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -380,8 +379,8 @@ func (m *Manager) Call(ctx context.Context, id, op string, args, out any) error 
 		if !okReq {
 			return fmt.Errorf("node: %s takes api.FsReadRequest", wire.OpFsRead)
 		}
-		resp, err := m.ReadFile(ctx, id, req)
-		*rd = resp
+		resp, body, err := m.ReadFile(ctx, id, req)
+		*rd = withContent(resp, body)
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
@@ -405,23 +404,18 @@ func (m *Manager) execGet(ctx context.Context, id string, args, out any) error {
 	})
 }
 
-func (m *Manager) ReadFile(ctx context.Context, id string, req api.FsReadRequest) (api.FsReadResponse, error) {
+// ReadFile returns the agent's reply, without content, and its body: the page's text or a binary file's bytes.
+func (m *Manager) ReadFile(ctx context.Context, id string, req api.FsReadRequest) (api.FsReadResponse, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	var resp api.FsReadResponse
+	var body []byte
 	err := m.do(ctx, id, wire.OpFsRead, func(s *yamux.Session) error {
-		body, err := wire.CallReadBody(ctx, s, wire.OpFsRead, req, &resp, agent.ReadMaxBytes)
-		if err != nil || resp.Encoding == nil {
-			return err
-		}
-		content := string(body)
-		if *resp.Encoding == "base64" {
-			content = base64.StdEncoding.EncodeToString(body)
-		}
-		resp.Content = &content
-		return nil
+		var err error
+		body, err = wire.CallReadBody(ctx, s, wire.OpFsRead, req, &resp, agent.ReadMaxBytes)
+		return err
 	})
-	return resp, err
+	return resp, body, err
 }
 
 func (m *Manager) CallWithBody(ctx context.Context, id, op string, args any, body io.Reader, out any) error {

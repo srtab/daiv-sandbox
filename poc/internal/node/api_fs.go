@@ -81,11 +81,11 @@ func (h *handler) fsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
-		resp, err := h.m.ReadFile(ctx, id, req)
+		resp, body, err := h.m.ReadFile(ctx, id, req)
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, resp)
+		writeFsRead(w, resp, body)
 		return nil
 	})
 }
