@@ -8,6 +8,8 @@
 #   export DOCKER_GID=$(getent group docker | cut -d: -f3)
 # With mode: global all hosts must share that GID. Hosts with a different docker GID need their own sandboxd
 # service, with a placement constraint and its own user:, or aligned GIDs.
+# Create the egress dialers' network first; sandboxd must not join it:
+#   docker network create --driver overlay --attachable daiv-sandbox-egress
 # Deploy with: docker stack deploy -c deploy/stack.yml daiv-sandbox
 # Every setting is listed in env.example.
 services:
@@ -31,18 +33,19 @@ services:
       replicas: 2
       update_config:
         order: start-first
+        failure_action: rollback
 
   sandboxd:
     image: ghcr.io/srtab/daiv-sandbox:1.0
     user: "1001:${DOCKER_GID:-991}"
     environment:
+      DAIV_SANDBOX_NODE: "{{.Node.ID}}"
       DAIV_SANDBOX_ROUTERS: tasks.router:8000
       DAIV_SANDBOX_EGRESS_PROXY_NETWORK: daiv-sandbox-egress
       DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/egress_ca.crt
       DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/egress_ca.key
     networks:
       - internal
-      - egress
     secrets:
       - source: daiv_sandbox_node_api_key
         target: daiv_sandbox_api_key
@@ -67,15 +70,17 @@ services:
       mode: global
       update_config:
         order: stop-first
+        failure_action: rollback
 
 networks:
   internal:
     driver: overlay
-    # Set driver_opts: {encrypted: "true"} to encrypt traffic between hosts.
+    # Encrypted with IPsec: allow ESP (IP protocol 50) between the hosts.
+    driver_opts:
+      encrypted: "true"
   egress:
     name: daiv-sandbox-egress
-    driver: overlay
-    attachable: true
+    external: true
 
 volumes:
   daiv-sandbox-state:
