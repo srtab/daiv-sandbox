@@ -324,7 +324,7 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 			Image:      s.Image,
 			User:       user,
 			Env:        envList(s.Env),
-			Entrypoint: []string{driver.AgentPath, "init"},
+			Entrypoint: sandboxEntrypoint(s),
 			Labels:     map[string]string{labelNode: s.Node, labelKind: kindSandbox, labelWorkspace: ws},
 		},
 		&container.HostConfig{
@@ -1085,4 +1085,12 @@ func (d *Driver) warnHelperOnly(ref string) {
 	if _, seen := d.warnedHelperHosts.LoadOrStore(host, true); !seen {
 		slog.Warn("docker config uses a credential helper, which sandboxd does not run; pulling anonymously", "registry", host)
 	}
+}
+
+func sandboxEntrypoint(s driver.SandboxSpec) []string {
+	args := []string{driver.AgentPath, "init"}
+	if len(s.PruneDirs) > 0 {
+		args = append(args, "--prune-dirs", strings.Join(s.PruneDirs, ","))
+	}
+	return args
 }

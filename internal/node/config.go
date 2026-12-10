@@ -53,6 +53,8 @@ type Config struct {
 	AgentVolume string
 	AgentBinary []byte
 
+	FsPruneDirs []string
+
 	Routers          []string
 	AdvertiseURL     string
 	AnnounceInterval time.Duration
@@ -120,6 +122,8 @@ func LoadConfigUsed() (Config, []string, error) {
 		MaxStopped:     r.Int32("DAIV_SANDBOX_MAX_STOPPED_SESSIONS", 30, 0, math.MaxInt32),
 		RunningMaxIdle: r.Seconds("DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS", 14400),
 
+		FsPruneDirs: splitList(r.Str("DAIV_SANDBOX_FS_PRUNE_DIRS", "")),
+
 		Routers:          splitList(r.Str("DAIV_SANDBOX_ROUTERS", "")),
 		AdvertiseURL:     r.Str("DAIV_SANDBOX_ADVERTISE_URL", ""),
 		AnnounceInterval: r.PositiveSeconds("DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS", 5),
@@ -147,6 +151,11 @@ func LoadConfigUsed() (Config, []string, error) {
 	}
 	if !slices.Contains([]string{"auto", "runsc", "runc"}, c.Runtime) {
 		r.Fail("DAIV_SANDBOX_RUNTIME must be auto, runsc or runc, got %q", c.Runtime)
+	}
+	for _, d := range c.FsPruneDirs {
+		if d == "." || d == ".." || strings.ContainsRune(d, '/') {
+			r.Fail("DAIV_SANDBOX_FS_PRUNE_DIRS must list plain directory names, got %q", d)
+		}
 	}
 	validateAnnounce(&r, &c)
 	return c, r.Used(), r.Err()

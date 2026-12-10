@@ -99,6 +99,7 @@ type SandboxSpec struct {
 	PidsLimit                  int64
 	AgentVolume                string // "" = no agent volume
 	InitFiles                  []InitFile
+	PruneDirs                  []string // nil = the agent's default list
 }
 
 type InitFile struct {

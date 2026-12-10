@@ -23,7 +23,7 @@ var configEnv = []string{
 	"DAIV_SANDBOX_DOCKER_CONFIG", "DOCKER_CONFIG",
 	"DAIV_SANDBOX_REAPER_ENABLED", "DAIV_SANDBOX_REAPER_INTERVAL_SECONDS", "DAIV_SANDBOX_SESSION_GRACE_SECONDS", "DAIV_SANDBOX_MAX_STOPPED_SESSIONS",
 	"DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS",
-	"DAIV_SANDBOX_ROUTERS", "DAIV_SANDBOX_ADVERTISE_URL", "DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS",
+	"DAIV_SANDBOX_FS_PRUNE_DIRS", "DAIV_SANDBOX_ROUTERS", "DAIV_SANDBOX_ADVERTISE_URL", "DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -440,5 +440,37 @@ func TestWarnUnusedIsSilentWhenClean(t *testing.T) {
 	WarnUnused(used)
 	if buf.Len() != 0 {
 		t.Fatalf("log output: %s", buf.String())
+	}
+}
+
+func TestConfigFsPruneDirs(t *testing.T) {
+	cases := []struct {
+		name, value string
+		want        []string
+	}{
+		{"unset", "", nil},
+		{"blank items", " , ", nil},
+		{"list", ".git, node_modules", []string{".git", "node_modules"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_FS_PRUNE_DIRS": c.value}))
+			cfg, err := LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(cfg.FsPruneDirs, c.want) {
+				t.Fatalf("FsPruneDirs = %#v, want %#v", cfg.FsPruneDirs, c.want)
+			}
+		})
+	}
+}
+
+func TestConfigFsPruneDirsRejectsPaths(t *testing.T) {
+	for _, v := range []string{"a/b", "..", ".", ".git,/abs"} {
+		setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_FS_PRUNE_DIRS": v}))
+		if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_FS_PRUNE_DIRS") {
+			t.Errorf("%q: err = %v", v, err)
+		}
 	}
 }

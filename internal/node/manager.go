@@ -181,7 +181,7 @@ func (m *Manager) spec(req api.StartSessionRequest, caCert []byte) driver.Sandbo
 	s := driver.SandboxSpec{
 		Image: req.BaseImage, Node: m.cfg.Node, Runtime: m.cfg.Runtime,
 		User: fmt.Sprintf("%d:%d", m.cfg.RunUID, m.cfg.RunGID), Env: req.Environment,
-		PidsLimit: m.cfg.PidsLimit, InitFiles: m.initFiles(caCert),
+		PidsLimit: m.cfg.PidsLimit, InitFiles: m.initFiles(caCert), PruneDirs: m.cfg.FsPruneDirs,
 	}
 	if req.MemoryBytes != nil {
 		s.MemoryBytes = *req.MemoryBytes

@@ -957,3 +957,13 @@ func TestUnknownSessionLeavesNoActivity(t *testing.T) {
 		t.Fatalf("%d activity entries for unknown ids", n)
 	}
 }
+
+func TestCreateSpecPruneDirs(t *testing.T) {
+	cfg := testConfig()
+	cfg.FsPruneDirs = []string{".git", "dist"}
+	m, f := newTestManager(t, cfg)
+	_, cid := create(t, m, api.StartSessionRequest{})
+	if got := f.container(cid).spec.PruneDirs; !slices.Equal(got, cfg.FsPruneDirs) {
+		t.Fatalf("PruneDirs = %q, want %q", got, cfg.FsPruneDirs)
+	}
+}
