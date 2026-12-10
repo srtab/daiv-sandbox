@@ -182,5 +182,6 @@ docs/*
 /bin/
 /testinfra/context/
 !/docs/rewrite/
+!/docs/upgrading-to-1.0.md
 !/docs/rewrite/evidence/**/*.log
 /deploy/secrets/

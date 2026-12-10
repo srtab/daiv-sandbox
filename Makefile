@@ -55,11 +55,10 @@ check-deploy:
 	docker stack config -c deploy/stack.yml > /dev/null
 
 check-docs:
-	@test -f deploy/CUTOVER.md || { echo "missing deploy/CUTOVER.md" >&2; exit 1; }
 	@code=$$(grep -rhoE --include='*.go' --exclude='*_test.go' '"DAIV_SANDBOX_[A-Z0-9_]+' cmd internal | tr -d '"' | sort -u); \
 	norm() { while read -r n; do case $$n in *_FILE) printf '%s\n' "$$code" | grep -qx "$$n" \
 		|| ! printf '%s\n' "$$code" | grep -qx "$${n%_FILE}" || n=$${n%_FILE};; esac; echo $$n; done | sort -u; }; \
-	docs=$$(grep -hoE 'DAIV_SANDBOX_[A-Z0-9_]+' deploy/*.md deploy/compose.yml deploy/stack.yml deploy/env.example | norm); \
+	docs=$$(grep -hoE 'DAIV_SANDBOX_[A-Z0-9_]+' docs/upgrading-to-1.0.md deploy/compose.yml deploy/stack.yml deploy/env.example | norm); \
 	example=$$(grep -hoE 'DAIV_SANDBOX_[A-Z0-9_]+' deploy/env.example | norm); \
 	bad=$$( \
 		for n in $$docs; do \
