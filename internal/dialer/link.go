@@ -18,6 +18,8 @@ import (
 
 const openTimeout = 5 * time.Second
 
+var errClosed = errors.New("dialer unavailable: client closed")
+
 func ServeLink(rw io.ReadWriteCloser, dialTimeout time.Duration) error {
 	sess, err := wire.ServerSession(rw)
 	if err != nil {
@@ -58,24 +60,23 @@ func NewClient(open func(context.Context) (io.ReadWriteCloser, error)) *Client {
 
 func (c *Client) Close() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.closed = true
-	if c.sess == nil {
+	sess := c.sess
+	c.sess = nil
+	c.mu.Unlock()
+	if sess == nil {
 		return nil
 	}
-	err := c.sess.Close()
-	c.sess = nil
-	return err
+	return sess.Close()
 }
 
-// Dial reopens a lost link once; a second failure is returned as is.
 func (c *Client) Dial(ctx context.Context, hostport string) (net.Conn, error) {
 	if len(hostport) > maxRequestLine || strings.ContainsAny(hostport, "\r\n") {
 		return nil, errors.New("dialer: invalid target")
 	}
 	var lastErr error
 	for range 2 {
-		sess, err := c.session(ctx)
+		sess, fresh, err := c.session(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -83,6 +84,9 @@ func (c *Client) Dial(ctx context.Context, hostport string) (net.Conn, error) {
 		if err != nil {
 			c.drop(sess)
 			lastErr = err
+			if fresh {
+				break
+			}
 			continue
 		}
 		return dialStream(ctx, st, hostport)
@@ -104,50 +108,49 @@ func dialStream(ctx context.Context, st *yamux.Stream, hostport string) (net.Con
 	return linkConn{st}, nil
 }
 
-func (c *Client) session(ctx context.Context) (*yamux.Session, error) {
-	for {
-		c.mu.Lock()
-		switch {
-		case c.closed:
-			c.mu.Unlock()
-			return nil, errors.New("dialer unavailable: client closed")
-		case c.sess != nil && !c.sess.IsClosed():
-			sess := c.sess
-			c.mu.Unlock()
-			return sess, nil
-		case c.opening != nil:
-			op := c.opening
-			c.mu.Unlock()
-			select {
-			case <-op.done:
-				if op.err != nil {
-					return nil, op.err
-				}
-				return op.sess, nil
-			case <-ctx.Done():
-				return nil, fmt.Errorf("dialer unavailable: %w", ctx.Err())
-			}
-		}
-		op := &opening{done: make(chan struct{})}
-		c.opening = op
+func (c *Client) session(ctx context.Context) (sess *yamux.Session, fresh bool, err error) {
+	c.mu.Lock()
+	switch {
+	case c.closed:
 		c.mu.Unlock()
-
-		op.sess, op.err = c.openLink(ctx)
-
-		c.mu.Lock()
-		c.opening = nil
-		if op.err == nil {
-			if c.closed {
-				op.sess.Close()
-				op.sess, op.err = nil, errors.New("dialer unavailable: client closed")
-			} else {
-				c.sess = op.sess
-			}
-		}
+		return nil, false, errClosed
+	case c.sess != nil && !c.sess.IsClosed():
+		sess := c.sess
 		c.mu.Unlock()
-		close(op.done)
-		return op.sess, op.err
+		return sess, false, nil
+	case c.opening != nil:
+		op := c.opening
+		c.mu.Unlock()
+		select {
+		case <-op.done:
+			return op.sess, false, op.err
+		case <-ctx.Done():
+			return nil, false, fmt.Errorf("dialer unavailable: %w", ctx.Err())
+		}
 	}
+	op := &opening{done: make(chan struct{})}
+	c.opening = op
+	c.mu.Unlock()
+
+	op.sess, op.err = c.openLink(ctx)
+
+	c.mu.Lock()
+	c.opening = nil
+	var orphan *yamux.Session
+	if op.err == nil {
+		if c.closed {
+			orphan = op.sess
+			op.sess, op.err = nil, errClosed
+		} else {
+			c.sess = op.sess
+		}
+	}
+	c.mu.Unlock()
+	if orphan != nil {
+		orphan.Close()
+	}
+	close(op.done)
+	return op.sess, op.err == nil, op.err
 }
 
 func (c *Client) openLink(ctx context.Context) (*yamux.Session, error) {
@@ -174,7 +177,12 @@ func (c *Client) drop(sess *yamux.Session) {
 	sess.Close()
 }
 
-// yamux's Close only half-closes, which is what the egress proxy expects of CloseWrite.
+// yamux's Close only half-closes: CloseWrite uses that, while Close sets a deadline first so it wakes a blocked Read.
 type linkConn struct{ *yamux.Stream }
+
+func (c linkConn) Close() error {
+	_ = c.Stream.SetDeadline(time.Now())
+	return c.Stream.Close()
+}
 
 func (c linkConn) CloseWrite() error { return c.Stream.Close() }

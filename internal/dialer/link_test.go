@@ -119,3 +119,51 @@ func TestConcurrentDials(t *testing.T) {
 		t.Fatalf("open called %d times, want 1", got)
 	}
 }
+
+func TestClientConnCloseUnblocksRead(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			defer c.Close()
+			io.Copy(io.Discard, c)
+		}
+	}()
+	conn, err := linkClient(t).Dial(context.Background(), ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		conn.Read(make([]byte, 1))
+		close(done)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	conn.Close()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Read still blocked after Close")
+	}
+}
+
+func TestClientOpensOnceWhenFreshLinkIsDead(t *testing.T) {
+	var opens atomic.Int32
+	cl := NewClient(func(context.Context) (io.ReadWriteCloser, error) {
+		opens.Add(1)
+		a, b := net.Pipe()
+		b.Close()
+		return a, nil
+	})
+	defer cl.Close()
+	if _, err := cl.Dial(context.Background(), "example.com:80"); err == nil {
+		t.Fatal("want error")
+	}
+	if got := opens.Load(); got != 1 {
+		t.Fatalf("open called %d times, want 1", got)
+	}
+}
