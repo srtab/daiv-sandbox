@@ -1,0 +1,27 @@
+{
+  "started_at": "2026-12-10T00:12:47+00:00",
+  "runtime": "runsc",
+  "quick": false,
+  "kernel": "5.14.0-687.66.1.el9_8.x86_64",
+  "os": "Rocky Linux 9.8 (Blue Onyx)",
+  "cpu": "Intel(R) Xeon(R) Platinum 8280 CPU @ 2.70GHz",
+  "cpus": 4,
+  "mem_total_kib": 16110552,
+  "docker": "29.10.1",
+  "runsc_args": ["--overlay2=none", "--file-access=shared"],
+  "runsc": "runsc version release-20261130.0",
+  "python": "3.14.7",
+  "git_head": "6cbdefbc9526c043e3cfa677dc09de86ec3cf460",
+  "git_dirty": false,
+  "images": {
+    "poc-sandboxd": "sha256:38501a07a65366abe2d924ccb47a69869bd11a053b72b44a0b959041898500cf",
+    "poc-router": "sha256:3bf7a090ec6c1c71761dcd2f62629c1418a70a7927d3d83c9ef16c1b039b9847",
+    "poc-dialer": "sha256:5dc1aa4329b251b7e2e6811ef9e6d3a4975e29a4b553714223673b367d7adda8",
+    "poc-upstream": "sha256:18fe9ee6617b38c3adde389d94e3d3e9a2b55946e64f2e4712a6171369129ab4",
+    "poc-bench-sandbox": "sha256:1909edd6dd0097495dbde9b698630a60465ee9966960716803529440be1fcf9e",
+    "poc-sidecar-baseline": "sha256:a756ec5352e8160d4abc47c63568680f9ec680ecfe054451539bf5665878b06c",
+    "poc-baseline-service": "sha256:ef65d816db0e42e0d8e72208029a89c42d44c953195682734826fb8652002dd3",
+    "python:3.14-slim-trixie": null,
+    "alpine:latest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
+  }
+}

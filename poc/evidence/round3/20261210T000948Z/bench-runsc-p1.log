@@ -1,0 +1,275 @@
+results: /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network poc_default Creating 
+ Network poc-egress Creating 
+ Network poc-internal Creating 
+ Volume poc_dialer-a Creating 
+ Volume poc_dialer-b Creating 
+ Volume poc_state-b Creating 
+ Volume poc_docker-fault Creating 
+ Volume poc_state-a Creating 
+ Volume poc_state-b Created 
+ Volume poc_dialer-b Created 
+ Volume poc_docker-fault Created 
+ Volume poc_dialer-a Created 
+ Volume poc_state-a Created 
+ Network poc_default Created 
+ Network poc-egress Created 
+ Container poc-poc-upstream-1 Creating 
+ Container poc-dialer-b-1 Creating 
+ Container poc-dialer-a-1 Creating 
+ Container poc-poc-upstream-1 Created 
+ Container poc-dialer-a-1 Created 
+ Container poc-dialer-b-1 Created 
+ Network poc-internal Created 
+ Container poc-router-2-1 Creating 
+ Container poc-poc-redis-1 Creating 
+ Container poc-router-1-1 Creating 
+ Container poc-node-b-1 Creating 
+ Container poc-node-a-1 Creating 
+ Container poc-router-2-1 Created 
+ Container poc-router-1-1 Created 
+ Container poc-node-b-1 Created 
+ Container poc-node-a-1 Created 
+ Container poc-poc-redis-1 Created 
+ Container poc-router-2-1 Starting 
+ Container poc-dialer-a-1 Starting 
+ Container poc-dialer-b-1 Starting 
+ Container poc-poc-redis-1 Starting 
+ Container poc-poc-upstream-1 Starting 
+ Container poc-router-1-1 Starting 
+ Container poc-router-2-1 Started 
+ Container poc-dialer-a-1 Started 
+ Container poc-node-a-1 Starting 
+ Container poc-dialer-b-1 Started 
+ Container poc-node-b-1 Starting 
+ Container poc-poc-redis-1 Started 
+ Container poc-poc-upstream-1 Started 
+ Container poc-router-1-1 Started 
+ Container poc-node-a-1 Started 
+ Container poc-node-b-1 Started 
+ Container poc-dialer-a-1 Waiting 
+ Container poc-node-b-1 Waiting 
+ Container poc-poc-redis-1 Waiting 
+ Container poc-poc-upstream-1 Waiting 
+ Container poc-router-1-1 Waiting 
+ Container poc-node-a-1 Waiting 
+ Container poc-dialer-b-1 Waiting 
+ Container poc-router-2-1 Waiting 
+ Container poc-router-2-1 Healthy 
+ Container poc-poc-upstream-1 Healthy 
+ Container poc-poc-redis-1 Healthy 
+ Container poc-router-1-1 Healthy 
+ Container poc-node-a-1 Healthy 
+ Container poc-node-b-1 Healthy 
+ Container poc-dialer-a-1 Healthy 
+ Container poc-dialer-b-1 Healthy 
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+== P1 p1_fs.py --images python:3.14-slim-trixie alpine:latest
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-today-python_3.14-slim-trixie/20261210T001809Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-today-python_3.14-slim-trixie/20261210T001809Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-poc-python_3.14-slim-trixie/20261210T002154Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-poc-python_3.14-slim-trixie/20261210T002154Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-today-alpine_latest/20261210T002926Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-today-alpine_latest/20261210T002926Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-poc-alpine_latest/20261210T003312Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r1-poc-alpine_latest/20261210T003312Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-poc-python_3.14-slim-trixie/20261210T003659Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-poc-python_3.14-slim-trixie/20261210T003659Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-today-python_3.14-slim-trixie/20261210T004206Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-today-python_3.14-slim-trixie/20261210T004206Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-poc-alpine_latest/20261210T004553Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-poc-alpine_latest/20261210T004553Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-today-alpine_latest/20261210T005328Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r2-today-alpine_latest/20261210T005328Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-today-python_3.14-slim-trixie/20261210T005836Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-today-python_3.14-slim-trixie/20261210T005836Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-poc-python_3.14-slim-trixie/20261210T010223Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-poc-python_3.14-slim-trixie/20261210T010223Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-today-alpine_latest/20261210T010959Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-today-alpine_latest/20261210T010959Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-poc-alpine_latest/20261210T011346Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/run-r3-poc-alpine_latest/20261210T011346Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus large: 7062 files
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r1-today-python_3.14-slim-trixie/20261210T011557Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r1-today-python_3.14-slim-trixie/20261210T011557Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus large: 7062 files
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r1-poc-python_3.14-slim-trixie/20261210T011622Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r1-poc-python_3.14-slim-trixie/20261210T011622Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus large: 7062 files
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r2-poc-python_3.14-slim-trixie/20261210T011647Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r2-poc-python_3.14-slim-trixie/20261210T011647Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus large: 7062 files
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r2-today-python_3.14-slim-trixie/20261210T011817Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r2-today-python_3.14-slim-trixie/20261210T011817Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus large: 7062 files
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r3-today-python_3.14-slim-trixie/20261210T011945Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r3-today-python_3.14-slim-trixie/20261210T011945Z.json
+connected to http://localhost:9101 (service version poc-6cbdefb)
+corpus large: 7062 files
+running fs suite on corpus large ...
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r3-poc-python_3.14-slim-trixie/20261210T012011Z.md
+wrote /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1/rerun-fs-r3-poc-python_3.14-slim-trixie/20261210T012011Z.json
+P1: 72 gated cells of 84, 1 re-run, 0 slower -> /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/p1.json
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml --profile fault down -v --remove-orphans
+ Container poc-router-2-1 Stopping 
+ Container poc-poc-upstream-1 Stopping 
+ Container poc-node-b-1 Stopping 
+ Container poc-node-a-1 Stopping 
+ Container poc-router-1-1 Stopping 
+ Container poc-poc-redis-1 Stopping 
+ Container poc-node-a-1 Stopped 
+ Container poc-node-a-1 Removing 
+ Container poc-node-a-1 Removed 
+ Container poc-dialer-a-1 Stopping 
+ Container poc-router-2-1 Stopped 
+ Container poc-router-2-1 Removing 
+ Container poc-router-2-1 Removed 
+ Container poc-router-1-1 Stopped 
+ Container poc-router-1-1 Removing 
+ Container poc-router-1-1 Removed 
+ Container poc-poc-upstream-1 Stopped 
+ Container poc-poc-upstream-1 Removing 
+ Container poc-poc-upstream-1 Removed 
+ Container poc-node-b-1 Stopped 
+ Container poc-node-b-1 Removing 
+ Container poc-poc-redis-1 Stopped 
+ Container poc-poc-redis-1 Removing 
+ Container poc-node-b-1 Removed 
+ Container poc-dialer-b-1 Stopping 
+ Container poc-poc-redis-1 Removed 
+ Container poc-dialer-a-1 Stopped 
+ Container poc-dialer-a-1 Removing 
+ Container poc-dialer-a-1 Removed 
+ Container poc-dialer-b-1 Stopped 
+ Container poc-dialer-b-1 Removing 
+ Container poc-dialer-b-1 Removed 
+ Volume poc_dialer-b Removing 
+ Network poc-egress Removing 
+ Network poc_default Removing 
+ Volume poc_dialer-a Removing 
+ Volume poc_docker-fault Removing 
+ Volume poc_state-a Removing 
+ Volume poc_state-b Removing 
+ Network poc-internal Removing 
+ Volume poc_dialer-b Removed 
+ Volume poc_state-a Removed 
+ Volume poc_dialer-a Removed 
+ Volume poc_docker-fault Removed 
+ Volume poc_state-b Removed 
+ Network poc-internal Removed 
+ Network poc-egress Removed 
+ Network poc_default Removed 
+ids=$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$ids" ] || docker rm -f -v $ids
+vols=$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$vols" ] || docker volume rm $vols
+daiv-poc-agent-935acbbe284b7923
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+summary: /home/poc/daiv-sandbox/poc/bench/results/20261210T001247Z/summary.json ok=True
