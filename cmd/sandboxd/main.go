@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -35,11 +36,11 @@ const (
 	statusTimeout     = 5 * time.Second
 )
 
-func subcommand(args []string) int {
+func subcommand(args []string, stderr io.Writer) int {
 	var r envcfg.Reader
 	listen := r.Listen()
 	if err := r.Err(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	switch {
@@ -49,19 +50,23 @@ func subcommand(args []string) int {
 		return obs.NodeStatus(obs.LocalURL(listen, ""), os.Stdout, statusTimeout)
 	case len(args) == 2 && args[0] == "drain" && (args[1] == "on" || args[1] == "off"):
 		key := r.Secret("DAIV_SANDBOX_API_KEY")
-		if err := r.Err(); err != nil || key == "" {
-			fmt.Fprintln(os.Stderr, "drain: DAIV_SANDBOX_API_KEY (or _FILE) must be set", err)
+		if err := r.Err(); err != nil {
+			fmt.Fprintln(stderr, "drain:", err)
+			return 1
+		}
+		if key == "" {
+			fmt.Fprintln(stderr, "drain: DAIV_SANDBOX_API_KEY (or _FILE) must be set")
 			return 1
 		}
 		return obs.SetDrain(obs.LocalURL(listen, ""), key, args[1] == "on", drainTimeout)
 	}
-	fmt.Fprintln(os.Stderr, "usage: sandboxd [healthcheck | status | drain on|off]")
+	fmt.Fprintln(stderr, "usage: sandboxd [healthcheck | status | drain on|off]")
 	return 2
 }
 
 func main() {
 	if len(os.Args) > 1 {
-		os.Exit(subcommand(os.Args[1:]))
+		os.Exit(subcommand(os.Args[1:], os.Stderr))
 	}
 	cfg, used, err := node.LoadConfigUsed()
 	if err != nil {
