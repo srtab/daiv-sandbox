@@ -1017,3 +1017,44 @@ func TestNodeOnlySettingIsUnknownToTheRouter(t *testing.T) {
 		t.Fatalf("log output: %s", buf.String())
 	}
 }
+
+func TestRouterServesDocsItself(t *testing.T) {
+	r := newBareRouter(t)
+	for path, ctype := range map[string]string{
+		"/openapi.json": "application/json",
+		"/docs":         "text/html; charset=utf-8",
+		"/redoc":        "text/html; charset=utf-8",
+	} {
+		resp, err := http.Get(r.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != ctype {
+			t.Errorf("%s: %d %q", path, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+	}
+}
+
+func TestRouterSlashRedirects(t *testing.T) {
+	r := newBareRouter(t)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, tc := range []struct{ method, path, location string }{
+		{"POST", "/session?a=1", "/session/?a=1"},
+		{"GET", "/-/health", "/-/health/"},
+		{"GET", "/-/version", "/-/version/"},
+		{"GET", "/-/capabilities", "/-/capabilities/"},
+		{"GET", "/-/nodes", "/-/nodes/"},
+		{"GET", "/docs/", "/docs"},
+	} {
+		req, _ := http.NewRequest(tc.method, r.URL+tc.path, nil)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != 307 || resp.Header.Get("Location") != tc.location {
+			t.Errorf("%s %s: %d %q, want 307 %q", tc.method, tc.path, resp.StatusCode, resp.Header.Get("Location"), tc.location)
+		}
+	}
+}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/srtab/daiv-sandbox/internal/api"
 	"github.com/srtab/daiv-sandbox/internal/envcfg"
+	"github.com/srtab/daiv-sandbox/internal/obs"
 	"github.com/srtab/daiv-sandbox/internal/sessionid"
 )
 
@@ -85,6 +86,7 @@ type router struct {
 	cfg   Config
 	nodes *table
 	clock clock
+	docs  map[string]http.HandlerFunc
 }
 
 type clock interface {
@@ -113,7 +115,7 @@ func newHandler(cfg Config, c clock) *router {
 		IdleConnTimeout:     90 * time.Second,
 		DisableCompression:  true,
 	}
-	rt := &router{cfg: cfg, clock: c}
+	rt := &router{cfg: cfg, clock: c, docs: api.DocRoutes(obs.Version)}
 	newProxy := func(target *url.URL) *httputil.ReverseProxy {
 		return &httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
@@ -130,8 +132,35 @@ func newHandler(cfg Config, c clock) *router {
 	return rt
 }
 
+var slashedRoutes = map[string]bool{
+	"POST /session/": true, "GET /-/health/": true, "GET /-/version/": true,
+	"GET /-/capabilities/": true, "GET /-/nodes/": true,
+}
+
+func (rt *router) redirectSlash(w http.ResponseWriter, r *http.Request) bool {
+	path := r.URL.Path
+	var other string
+	if slashedRoutes[r.Method+" "+path+"/"] {
+		other = path + "/"
+	} else if _, ok := rt.docs[r.Method+" "+strings.TrimSuffix(path, "/")]; ok && strings.HasSuffix(path, "/") {
+		other = strings.TrimSuffix(path, "/")
+	} else {
+		return false
+	}
+	target := url.URL{Path: other, RawQuery: r.URL.RawQuery}
+	http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
+	return true
+}
+
 func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	if fn, ok := rt.docs[r.Method+" "+path]; ok {
+		fn(w, r)
+		return
+	}
+	if rt.redirectSlash(w, r) {
+		return
+	}
 	switch {
 	case r.Method == http.MethodGet && path == "/-/health/":
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

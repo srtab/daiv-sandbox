@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strconv"
@@ -36,12 +37,14 @@ type handler struct {
 	m   *Manager
 	cfg Config
 	mux *http.ServeMux
+
+	patterns map[string]bool
 }
 
 func NewHandler(m *Manager, cfg Config) http.Handler { return newHandler(m, cfg) }
 
 func newHandler(m *Manager, cfg Config) *handler {
-	h := &handler{m: m, cfg: cfg, mux: http.NewServeMux()}
+	h := &handler{m: m, cfg: cfg, mux: http.NewServeMux(), patterns: map[string]bool{}}
 	routes := map[string]http.HandlerFunc{
 		"POST /session/{$}":                h.auth(h.createSession),
 		"POST /session/{id}/{$}":           h.auth(h.run),
@@ -64,13 +67,53 @@ func newHandler(m *Manager, cfg Config) *handler {
 	for op, fn := range h.fsRoutes() {
 		routes["POST /session/{id}/fs/"+op] = h.auth(fn)
 	}
+	for pattern, fn := range api.DocRoutes(obs.Version) {
+		routes[pattern] = fn
+	}
 	for pattern, fn := range routes {
 		h.mux.HandleFunc(pattern, fn)
+		h.patterns[pattern] = true
 	}
 	return h
 }
 
-func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.mux.ServeHTTP(w, r) }
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.redirectSlash(w, r) {
+		return
+	}
+	h.mux.ServeHTTP(w, r)
+}
+
+// redirectSlash answers 307 as FastAPI does; ServeMux's own 301 would turn a POST into a GET. matches treats
+// a pattern shared with the slashed path as that redirect.
+func (h *handler) redirectSlash(w http.ResponseWriter, r *http.Request) bool {
+	path := r.URL.Path
+	if path == "/" || h.matches(r, path) {
+		return false
+	}
+	other := path + "/"
+	if strings.HasSuffix(path, "/") {
+		other = strings.TrimSuffix(path, "/")
+	}
+	if !h.matches(r, other) {
+		return false
+	}
+	target := url.URL{Path: other, RawQuery: r.URL.RawQuery}
+	http.Redirect(w, r, target.String(), http.StatusTemporaryRedirect)
+	return true
+}
+
+func (h *handler) matches(r *http.Request, path string) bool {
+	pattern := h.pattern(r, path)
+	return h.patterns[pattern] && (strings.HasSuffix(path, "/") || h.pattern(r, path+"/") != pattern)
+}
+
+func (h *handler) pattern(r *http.Request, path string) string {
+	probe := r.Clone(r.Context())
+	probe.URL.Path, probe.URL.RawPath = path, ""
+	_, pattern := h.mux.Handler(probe)
+	return pattern
+}
 
 func (h *handler) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
