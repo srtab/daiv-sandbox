@@ -26,7 +26,7 @@ def bootstrap_ci(a: list[float], b: list[float], q: float, n: int = 10_000, seed
 
 
 def compare(today: list[float], poc: list[float]) -> dict:
-    """Per quantile: both values, the POC/today ratio, the bootstrap interval and whether it passes."""
+    """Per quantile: both values, the Go/today ratio, the bootstrap interval and whether it passes."""
     result: dict = {}
     for q in QUANTILES:
         t, p = percentile(today, q), percentile(poc, q)

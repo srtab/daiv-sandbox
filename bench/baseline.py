@@ -35,12 +35,12 @@ from common import (
 
 IMAGE = "ghcr.io/srtab/daiv-sandbox:0.6.1"
 SIDECAR_IMAGE = "ghcr.io/srtab/daiv-sandbox-egress:0.6.1"
-BASELINE_SIDECAR = "poc-sidecar-baseline:latest"
+BASELINE_SIDECAR = "daiv-sandbox-test-sidecar-baseline:latest"
 ACTIONS = ("start", "stop")
-LABEL = "daiv.poc.baseline"
-EGRESS_NETWORK = "poc-egress"
+LABEL = "daiv.sandbox.baseline"
+EGRESS_NETWORK = "daiv-sandbox-egress"
 DOCKER_SOCK = "/var/run/docker.sock"
-CA_DIR = "/run/secrets/poc-egress"
+CA_DIR = "/run/secrets/daiv-sandbox-egress"
 
 
 def _pull_missing(*images: str) -> None:

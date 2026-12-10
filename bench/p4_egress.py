@@ -1,6 +1,6 @@
-"""P4: egress throughput through today's sidecar or the POC's in-node proxy, under the same policy.
+"""P4: egress throughput through today's sidecar or the Go service's in-node proxy, under the same policy.
 
-Gated (spec §8, POC median throughput at least 80% of today's): the intercepted, token-injecting path to the
+Gated (spec §8, Go median throughput at least 80% of today's): the intercepted, token-injecting path to the
 local HTTPS upstream, a smart-HTTP bare clone of django and a 200 MiB download. Reported only: a bare clone of
 psf/requests from GitHub and a fixed `pip download`, under intercept=credentialed (tunnelled) and intercept=all.
 Every sample is timed inside the sandbox; a failed internet sample is recorded, not fatal. Appends a round to
@@ -121,7 +121,7 @@ def summarize(rounds: list[dict]) -> dict:
 
 
 def gate(out: Path) -> dict:
-    """Median throughput of the POC against today's per row; a gated row passes at GATE or better."""
+    """Median throughput of the Go service against today's per row; a gated row passes at GATE or better."""
     today, poc = (read_json(out / f"p4-{t}.json")["summary"] for t in common.TARGETS)
     rows = []
     for name, base in today.items():

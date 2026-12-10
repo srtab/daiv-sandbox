@@ -48,7 +48,7 @@ total, concurrency = int(sys.argv[1]), int(sys.argv[2])
 t0 = time.monotonic()
 def one(i):
     started = time.monotonic()
-    req = urllib.request.Request(f"https://upstream.poc.test/echo?i={i}", headers={"Connection": "close"})
+    req = urllib.request.Request(f"https://upstream.sandbox.test/echo?i={i}", headers={"Connection": "close"})
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
             body = json.load(resp)

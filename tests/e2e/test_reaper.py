@@ -69,7 +69,7 @@ def close(api: httpx.Client, sid: str) -> None:
 def test_r8_stopped_session_removed_after_grace(api, node_a, new_session, docker, sandbox_container):
     sid = new_session(client=node_a)
     ctr = sandbox_container(sid)
-    volume = docker("inspect", "-f", '{{index .Config.Labels "daiv.poc.workspace"}}', ctr).strip()
+    volume = docker("inspect", "-f", '{{index .Config.Labels "daiv.sandbox.workspace"}}', ctr).strip()
     assert volume
     close(api, sid)
     assert not is_running(ctr)

@@ -672,7 +672,7 @@ func TestNodeStatus(t *testing.T) {
 	status(2)
 	for path, want := range map[string]string{
 		"/-/health/":       `{"status":"ok"}`,
-		"/-/version/":      `{"version":"poc-dev"}`,
+		"/-/version/":      `{"version":"dev"}`,
 		"/-/capabilities/": `{"browser":false}`,
 	} {
 		if raw := a.expect(200, "GET", path, nil, withKey("")); strings.TrimSpace(string(raw)) != want {

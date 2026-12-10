@@ -18,7 +18,7 @@ RUN mkdir /tmp/django \
     && tar -xzf /tmp/django.tar.gz -C /tmp/django --strip-components=1 \
     && git -C /tmp/django init -q -b main \
     && git -C /tmp/django add -A \
-    && git -C /tmp/django -c user.name=poc -c user.email=poc@upstream.poc.test commit -q -m "django a2f8a4a6f9ac" \
+    && git -C /tmp/django -c user.name=bench -c user.email=bench@upstream.sandbox.test commit -q -m "django a2f8a4a6f9ac" \
     && git clone -q --bare /tmp/django /srv/git/django.git
 
 FROM git AS upstream
@@ -43,6 +43,6 @@ CMD ["mitmdump", "--mode", "regular", "--listen-host", "0.0.0.0", "--listen-port
      "--set", "ssl_verify_upstream_trusted_ca=/addon/upstream-trust.pem", "-s", "/addon/addon.py"]
 
 FROM scratch AS scratch-image
-COPY <<EOF /poc-scratch
-An image with no shell and no users, for the POC's scratch-image check.
+COPY <<EOF /daiv-sandbox-scratch
+An image with no shell and no users, for the scratch-image check.
 EOF

@@ -18,7 +18,7 @@ services:
       DAIV_SANDBOX_API_KEY_FILE: /run/secrets/daiv_sandbox_api_key
       DAIV_SANDBOX_NODE_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
       DAIV_SANDBOX_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
-      SSL_CERT_FILE: /etc/poc/cabundle.pem
+      SSL_CERT_FILE: /etc/daiv-sandbox/cabundle.pem
     networks:
       - internal
     secrets:
@@ -27,7 +27,7 @@ services:
       - source: sentry_dsn
         target: daiv_sandbox_sentry_dsn
     volumes:
-      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/poc/cabundle.pem:ro
+      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/daiv-sandbox/cabundle.pem:ro
     stop_grace_period: 35s
     deploy:
       <<: *deploy_defaults
@@ -44,31 +44,31 @@ services:
       DAIV_SANDBOX_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
       DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv_sandbox_egress_ca_cert
       DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv_sandbox_egress_ca_key
-      DAIV_SANDBOX_DIALER_SOCKET: /run/poc-dialer/dialer.sock
-      DAIV_SANDBOX_DOCKER_CONFIG: /etc/poc/docker-config.json
-      SSL_CERT_FILE: /etc/poc/cabundle.pem
+      DAIV_SANDBOX_DIALER_SOCKET: /run/daiv-sandbox-dialer/dialer.sock
+      DAIV_SANDBOX_DOCKER_CONFIG: /etc/daiv-sandbox/docker-config.json
+      SSL_CERT_FILE: /etc/daiv-sandbox/cabundle.pem
     networks:
       - internal
     secrets:
       - source: daiv_sandbox_node_api_key
-        uid: "10001"
+        uid: "1001"
         mode: 0400
       - source: sentry_dsn
         target: daiv_sandbox_sentry_dsn
-        uid: "10001"
+        uid: "1001"
         mode: 0400
       - source: daiv_sandbox_egress_ca_cert
-        uid: "10001"
+        uid: "1001"
         mode: 0400
       - source: daiv_sandbox_egress_ca_key
-        uid: "10001"
+        uid: "1001"
         mode: 0400
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - $HOME/.docker/config.json:/etc/poc/docker-config.json:ro
-      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/poc/cabundle.pem:ro
-      - poc-state:/var/lib/poc
-      - poc-dialer:/run/poc-dialer
+      - $HOME/.docker/config.json:/etc/daiv-sandbox/docker-config.json:ro
+      - /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem:/etc/daiv-sandbox/cabundle.pem:ro
+      - daiv-sandbox-state:/var/lib/daiv-sandbox
+      - daiv-sandbox-dialer:/run/daiv-sandbox-dialer
     stop_grace_period: 45s
     deploy:
       mode: global
@@ -87,7 +87,7 @@ services:
     networks:
       - egress
     volumes:
-      - poc-dialer:/run/poc-dialer
+      - daiv-sandbox-dialer:/run/daiv-sandbox-dialer
     deploy:
       mode: global
       update_config:
@@ -108,9 +108,9 @@ networks:
     driver: overlay
 
 volumes:
-  poc-state:
+  daiv-sandbox-state:
     driver: local
-  poc-dialer:
+  daiv-sandbox-dialer:
     driver: local
 
 secrets:

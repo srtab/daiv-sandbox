@@ -9,8 +9,8 @@ GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat 
 FUZZ ?= FuzzReadMsg
 FUZZTIME ?= 10m
 GIT_SHA := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
-LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/internal/obs.Version=poc-$(GIT_SHA) \
-	-X github.com/srtab/daiv-sandbox/internal/node.defaultBrowserImage=poc-browser
+LDFLAGS = -s -w -X github.com/srtab/daiv-sandbox/internal/obs.Version=dev-$(GIT_SHA) \
+	-X github.com/srtab/daiv-sandbox/internal/node.defaultBrowserImage=daiv-sandbox-browser:dev
 
 DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid ./internal/router ./cmd/router
 
@@ -26,7 +26,7 @@ export DOCKER_GID SANDBOX_URL E2E_TARGET DAIV_SANDBOX_RUNTIME DAIV_SANDBOX_AGENT
 	DAIV_SANDBOX_BROWSER_IMAGE DAIV_SANDBOX_BROWSER_PIDS_LIMIT DAIV_SANDBOX_LOG_LEVEL DAIV_SANDBOX_REAPER_ENABLED DAIV_SANDBOX_REAPER_INTERVAL_SECONDS \
 	DAIV_SANDBOX_SESSION_GRACE_SECONDS DAIV_SANDBOX_MAX_STOPPED_SESSIONS DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint check-deploy check-docs fuzz test-docker docker-free images bench-images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
+.PHONY: get build test unit lint check-names check-deploy check-docs fuzz test-docker docker-free images bench-images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make get PKG=<module>@<version>" >&2; exit 2; }
@@ -41,11 +41,14 @@ test:
 unit:
 	uv run --all-extras pytest tests/unit --no-cov -q
 
-lint:
+lint: check-names
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
 	$(GO) sh -c 'if go list -deps ./cmd/daiv-agent | grep -E "getsentry|/internal/obs"; then \
 		echo "cmd/daiv-agent must not depend on sentry or internal/obs" >&2; exit 1; fi'
 	uv run --python 3.13 --no-project -- python -m py_compile browser/launch.py browser/save_tabs.py
+
+check-names:
+	./scripts/check-names.sh
 
 check-deploy:
 	docker stack config -c deploy/stack.yml > /dev/null
@@ -80,24 +83,25 @@ images: ca
 	@test -f $(DJANGO_TARBALL) || { echo "missing $(DJANGO_TARBALL): run the benchmarks once to fetch it" >&2; exit 1; }
 	install -D -m 0644 $(DJANGO_TARBALL) $(CTX)/django.tar.gz
 	install -D -m 0644 .secrets/upstream-ca.crt $(CTX)/upstream-ca.crt
-	set -e; for t in sandboxd router dialer; do \
-		$(BUILD) --build-arg VERSION=poc-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target $$t -t poc-$$t .; done
+	set -e; for t in router dialer; do \
+		$(BUILD) --build-arg VERSION=dev-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target $$t -t daiv-sandbox-$$t:dev .; done
+	$(BUILD) --build-arg VERSION=dev-$(GIT_SHA) --build-arg DOCKER_GID=$(DOCKER_GID) --target sandboxd -t daiv-sandbox:dev .
 	set -e; for t in upstream bench-sandbox; do \
-		$(BUILD) -f testinfra/Dockerfile --target $$t -t poc-$$t .; done
-	$(BUILD) -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
-	$(BUILD) -f browser/Dockerfile -t poc-browser .
+		$(BUILD) -f testinfra/Dockerfile --target $$t -t daiv-sandbox-test-$$t .; done
+	$(BUILD) -f testinfra/Dockerfile --target scratch-image -t daiv-sandbox-test-scratch .
+	$(BUILD) -f browser/Dockerfile -t daiv-sandbox-browser:dev .
 
 bench-images: images
-	$(BUILD) -f testinfra/Dockerfile --build-arg SIDECAR_BASE=$(SIDECAR_BASE) --target sidecar-baseline -t poc-sidecar-baseline .
+	$(BUILD) -f testinfra/Dockerfile --build-arg SIDECAR_BASE=$(SIDECAR_BASE) --target sidecar-baseline -t daiv-sandbox-test-sidecar-baseline .
 
 check-images:
-	set -e; out=$$(docker run --rm --entrypoint id poc-sandboxd); echo "$$out"; \
+	set -e; out=$$(docker run --rm --entrypoint id daiv-sandbox:dev); echo "$$out"; \
 		echo "$$out" | grep -q "[^0-9]$(DOCKER_GID)(" \
-		|| { echo "poc-sandboxd: user poc is not in a group with GID $(DOCKER_GID)" >&2; exit 1; }
-	set -e; for i in sandboxd router dialer; do \
-		hc=$$(docker inspect -f '{{json .Config.Healthcheck}}' poc-$$i); echo "poc-$$i healthcheck: $$hc"; \
-		case "$$hc" in ""|null) echo "poc-$$i has no HEALTHCHECK" >&2; exit 1;; esac; \
-		docker run --rm --entrypoint test poc-$$i -s /etc/ssl/certs/ca-certificates.crt; done
+		|| { echo "daiv-sandbox:dev: user app is not in a group with GID $(DOCKER_GID)" >&2; exit 1; }
+	set -e; for i in daiv-sandbox:dev daiv-sandbox-router:dev daiv-sandbox-dialer:dev; do \
+		hc=$$(docker inspect -f '{{json .Config.Healthcheck}}' $$i); echo "$$i healthcheck: $$hc"; \
+		case "$$hc" in ""|null) echo "$$i has no HEALTHCHECK" >&2; exit 1;; esac; \
+		docker run --rm --entrypoint test $$i -s /etc/ssl/certs/ca-certificates.crt; done
 
 up:
 	$(COMPOSE) up -d --wait
@@ -115,8 +119,8 @@ fault-rm:
 
 down:
 	$(COMPOSE) --profile fault down -v --remove-orphans
-	ids=$$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$$ids" ] || docker rm -f -v $$ids
-	vols=$$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$$vols" ] || docker volume rm $$vols
+	ids=$$(docker ps -aq --filter label=daiv.sandbox.kind); [ -z "$$ids" ] || docker rm -f -v $$ids
+	vols=$$(docker volume ls -q --filter label=daiv.sandbox.kind); [ -z "$$vols" ] || docker volume rm $$vols
 
 e2e:
 	E2E=1 uv run --all-extras --with websockets pytest tests/e2e --no-cov -v -k "$(K)"

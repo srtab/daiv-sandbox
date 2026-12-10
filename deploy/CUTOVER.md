@@ -1,6 +1,6 @@
 # Cutover runbook
 
-The one production switch from today's `sandbox` service to the POC stack in [`stack.yml`](stack.yml). Every step
+The one production switch from today's `sandbox` service to the Go stack in [`stack.yml`](stack.yml). Every step
 ends with a **Check:** line, the command and the output that means it worked. Do not go on when a check fails.
 **Operator check** marks a fact this repository cannot show: confirm it before the day.
 
@@ -89,7 +89,7 @@ Never run `docker stack deploy` by hand as another user or from another director
 
   **Check:** `docker secret ls --filter name=daiv_sandbox_node_api_key -q` prints one id.
 
-- sandboxd's prerequisites hold on each host. sandboxd runs as uid 10001 and stops at start when one is missing.
+- sandboxd's prerequisites hold on each host. sandboxd runs as uid 1001 and stops at start when one is missing.
   - `runsc` is installed and registered as a Docker runtime.
 
     **Check:** `docker run --rm --runtime runsc alpine true` exits 0.
@@ -99,17 +99,17 @@ Never run `docker stack deploy` by hand as another user or from another director
 
     **Check:** `stat -c %g /var/run/docker.sock` prints `991`.
 
-  - `/home/daiv/.docker/config.json` is readable by uid 10001. The role's login task writes this file when the
+  - `/home/daiv/.docker/config.json` is readable by uid 1001. The role's login task writes this file when the
     login changes, which can drop the ACL, so step 3 repeats the check.
 
     ```bash
-    sudo setfacl -m u:10001:r /home/daiv/.docker/config.json
+    sudo setfacl -m u:1001:r /home/daiv/.docker/config.json
     ```
 
     **Check:** this prints `ok`, reading the file as sandboxd does:
 
     ```bash
-    docker run --rm --network none -u 10001 -v /home/daiv/.docker/config.json:/c:ro python:3.14-slim-trixie \
+    docker run --rm --network none -u 1001 -v /home/daiv/.docker/config.json:/c:ro python:3.14-slim-trixie \
       test -r /c && echo ok
     ```
 
@@ -214,7 +214,7 @@ Never run `docker stack deploy` by hand as another user or from another director
    - in `services:`, the three services of `deploy/stack.yml` (`sandbox`, the router, then `sandboxd` and
      `dialer`) in place of today's `sandbox`;
    - in `networks:`, `egress` (`driver: overlay`), beside `internal` and `daiv`;
-   - in `volumes:`, `poc-state` and `poc-dialer` (`driver: local`);
+   - in `volumes:`, `daiv-sandbox-state` and `daiv-sandbox-dialer` (`driver: local`);
    - in `secrets:`, the one new secret: `daiv_sandbox_node_api_key` (`external: true`).
 
    Nothing else is copied:
@@ -333,18 +333,18 @@ sandboxd and dialer images still print the digests recorded in step 3. Then daiv
 
 ## 6. Clean up today's resources
 
-On every host where today's service ran. Today's resources carry the label `daiv.sandbox.type`; the POC's carry
-`daiv.poc.kind`.
+On every host where today's service ran. Today's resources carry the label `daiv.sandbox.type`; the new service's carry
+`daiv.sandbox.kind`.
 
 1. Prove that the two label sets are disjoint. Label filters combine with AND, so these list anything that carries
    both:
 
    ```bash
-   docker ps -aq --filter label=daiv.sandbox.type --filter label=daiv.poc.kind
-   docker network ls -q --filter label=daiv.sandbox.type --filter label=daiv.poc.kind
+   docker ps -aq --filter label=daiv.sandbox.type --filter label=daiv.sandbox.kind
+   docker network ls -q --filter label=daiv.sandbox.type --filter label=daiv.sandbox.kind
    ```
 
-   **Check:** both print nothing. Otherwise stop: a POC resource carries today's label (for example, a session whose
+   **Check:** both print nothing. Otherwise stop: a new resource carries today's label (for example, a session whose
    image was committed from one of today's containers), and the removals below would take it.
 
 2. List what will be removed:
@@ -372,7 +372,7 @@ On every host where today's service ran. Today's resources carry the label `daiv
 ## 7. Roll back
 
 Use this on any failed check of steps 3 to 5. A rollback reverts the cutover's MRs on daiv-stack's `master`, one
-deploy at a time, and keeps the drain until the POC's resources are gone. Revert an MR with GitLab's Revert on the
+deploy at a time, and keeps the drain until the new service's resources are gone. Revert an MR with GitLab's Revert on the
 merged MR, or with `git revert -m 1 <merge>` on a branch and an MR of its own; merge the revert and deploy it.
 
 1. If the resume MR was deployed, revert it and deploy, so that `worker` and `scheduler` are at 0 again.
@@ -390,15 +390,15 @@ merged MR, or with `git revert -m 1 <merge>` on a branch and an MR of its own; m
    - `docker service ls -f name=daiv_` shows no `daiv_sandboxd` or `daiv_dialer`, and `daiv_worker` and
      `daiv_scheduler` at 0/0.
 
-3. Remove the POC's resources by label, on every host. These filters match the label with any value, as
+3. Remove the new service's resources by label, on every host. These filters match the label with any value, as
    `make down` does:
 
    ```bash
-   docker ps -aq --filter label=daiv.poc.kind | xargs -r docker rm -fv
-   docker volume ls -q --filter label=daiv.poc.kind | xargs -r docker volume rm
+   docker ps -aq --filter label=daiv.sandbox.kind | xargs -r docker rm -fv
+   docker volume ls -q --filter label=daiv.sandbox.kind | xargs -r docker volume rm
    ```
 
-   **Check:** `docker ps -aq --filter label=daiv.poc.kind` and `docker volume ls -q --filter label=daiv.poc.kind`
+   **Check:** `docker ps -aq --filter label=daiv.sandbox.kind` and `docker volume ls -q --filter label=daiv.sandbox.kind`
    print nothing.
 
 4. Revert the drain MR and deploy. This brings `worker` and `scheduler` back, and ends the pin and the Renovate

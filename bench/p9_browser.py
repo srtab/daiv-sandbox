@@ -1,10 +1,10 @@
-"""P9: the session browser, today against the POC: start, CDP round trip and page loads. Not gated.
+"""P9: the session browser, today against the Go service: start, CDP round trip and page loads. Not gated.
 
 BASELINE_PORT=8889 uv run --all-extras --with websockets python bench/p9_browser.py --runtime runsc|runc \
     --rounds 5 --results-dir DIR
 
-Needs today's service (`baseline.py start --runtime R --results-dir DIR`) and the POC stack (`make up`) up on
-the same runtime; the POC side is node-a, direct. Each round visits both targets, in the order `round_targets` gives.
+Needs today's service (`baseline.py start --runtime R --results-dir DIR`) and the Go stack (`make up`) up on
+the same runtime; the Go side is node-a, direct. Each round visits both targets, in the order `round_targets` gives.
 Per target it creates an egress session, starts a dev server on the sandbox's loopback, then times, at DAIV's default
 limits (1 GiB, 1 CPU): the first browser start (with the extension archive), a plain stop, the warm start that follows
 it (archive left out, as DAIV does once it is cached), opening the CDP tunnel, `Runtime.evaluate` of `1+1`, and
@@ -61,7 +61,7 @@ LOAD_TIMEOUT = 30.0
 ATTEMPTS = 5
 BROWSER_LABELS = {
     "today": ("label=daiv.sandbox.type=browser", "label=daiv.sandbox.session={sid}"),
-    "poc": ("label=daiv.poc.kind=browser", "label=daiv.poc.session={sid}"),
+    "poc": ("label=daiv.sandbox.kind=browser", "label=daiv.sandbox.owner={sid}"),
 }
 RUNTIME_ENV = {"today": (BASELINE_CONTAINER, "DAIV_SANDBOX_RUNTIME"), "poc": (NODE_A_CONTAINER, "DAIV_SANDBOX_RUNTIME")}
 TIMED = ("first_start_ms", "stop_ms", "warm_start_ms", "cdp_connect_ms")

@@ -1,7 +1,7 @@
 """P8: agent delivery: create to first fs/ls with node-a on DAIV_SANDBOX_AGENT_DELIVERY=volume and on =copy.
 
 node-a is recreated on the stack's runtime for each mode, rounds alternate which mode goes first, and node-a is
-put back on the volume mode at the end. POC only; writes p8-poc.json.
+put back on the volume mode at the end. Go only; writes p8-poc.json.
 """
 
 import common

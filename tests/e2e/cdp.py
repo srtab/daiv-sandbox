@@ -27,7 +27,7 @@ class CdpError(RuntimeError):
     pass
 
 
-def extension_zip(name: str = "daiv-poc-test") -> tuple[bytes, str]:
+def extension_zip(name: str = "daiv-sandbox-test") -> tuple[bytes, str]:
     """A minimal MV3 extension and its sha256; the checks drive Chromium over raw CDP, not through the extension."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:

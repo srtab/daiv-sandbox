@@ -33,8 +33,8 @@ import httpx
 SECRETS = Path(__file__).resolve().parents[1] / ".secrets"
 ROUTERS = ["http://localhost:9001", "http://localhost:9002"]
 NODES = {"node-a": "http://localhost:9101", "node-b": "http://localhost:9102"}
-IMAGE = "poc-bench-sandbox"
-UPSTREAM = "upstream.poc.test"
+IMAGE = "daiv-sandbox-test-bench-sandbox"
+UPSTREAM = "upstream.sandbox.test"
 GOROUTINE_SLACK = 1.10
 RSS_SLACK = 1.20
 ROUTER_IDLE = 95
@@ -294,7 +294,7 @@ def resources() -> dict[str, list[str]]:
     def ids(*cmd: str) -> list[str]:
         return sorted(subprocess.run(["docker", *cmd], check=True, capture_output=True, text=True).stdout.split())
 
-    label = "label=daiv.poc.kind"
+    label = "label=daiv.sandbox.kind"
     return {
         "containers": ids("ps", "-aq", "--no-trunc", "--filter", label),
         "volumes": ids("volume", "ls", "-q", "--filter", label),

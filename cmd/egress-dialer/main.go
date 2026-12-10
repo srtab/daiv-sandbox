@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	defaultSocket = "/run/poc-dialer/dialer.sock"
+	defaultSocket = "/run/daiv-sandbox-dialer/dialer.sock"
 	healthTimeout = 3 * time.Second
 )
 

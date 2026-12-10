@@ -35,7 +35,7 @@ import (
 func testConfig() Config {
 	return Config{
 		Node: "node-a", Runtime: "runsc", RunUID: os.Getuid(), RunGID: os.Getgid(), PidsLimit: 512,
-		AgentDelivery: DeliveryVolume, AgentVolume: "daiv-poc-agent-test", LockWait: 30 * time.Second,
+		AgentDelivery: DeliveryVolume, AgentVolume: "daiv-sandbox-agent-test", LockWait: 30 * time.Second,
 		LinkKeepAlive: wire.DefaultKeepAlive, LinkWriteTimeout: wire.DefaultWriteTimeout, DefaultCpus: 2,
 	}
 }
@@ -147,7 +147,7 @@ func TestCreateSpec(t *testing.T) {
 			dir, bin := files[driver.AgentDir], files[driver.AgentPath]
 			switch delivery {
 			case DeliveryVolume:
-				if s.AgentVolume != "daiv-poc-agent-test" || len(s.InitFiles) != 7 {
+				if s.AgentVolume != "daiv-sandbox-agent-test" || len(s.InitFiles) != 7 {
 					t.Errorf("volume delivery: agent volume %q, %d init files", s.AgentVolume, len(s.InitFiles))
 				}
 			case DeliveryCopy:
@@ -641,7 +641,7 @@ func newTestCA(t *testing.T) (certPEM, keyPEM []byte) {
 		t.Fatal(err)
 	}
 	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "poc node test CA"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "node test CA"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
 	}
@@ -702,7 +702,7 @@ func sandboxGet(t *testing.T, addr, url string) (int, string) {
 	}
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: upstream.poc.test\r\nConnection: close\r\n\r\n", url)
+	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: upstream.sandbox.test\r\nConnection: close\r\n\r\n", url)
 	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
 	if err != nil {
 		t.Fatalf("egress response: %v", err)
@@ -745,7 +745,7 @@ func TestEgressSession(t *testing.T) {
 		t.Fatalf("ExecEnv = %v", env)
 	}
 
-	code, body := sandboxGet(t, c.egress, "http://upstream.poc.test/hello")
+	code, body := sandboxGet(t, c.egress, "http://upstream.sandbox.test/hello")
 	if code != http.StatusOK || body != "upstream saw /hello" {
 		t.Fatalf("egress GET = %d %q", code, body)
 	}

@@ -1,8 +1,8 @@
 """P5: memory of an idle session and of the node as sessions accumulate.
 
-An idle egress session (one `true`, then --idle-seconds) is its sandbox, which holds the agent on the POC, plus
+An idle egress session (one `true`, then --idle-seconds) is its sandbox, which holds the agent on the Go service, plus
 today's sidecar. The node (node-a's sandboxd, or today's service container) is measured at each level of plain
-sessions, created direct on it. Memory is what `docker stats` reports; the POC adds the agent's RSS from inside
+sessions, created direct on it. Memory is what `docker stats` reports; the Go service adds the agent's RSS from inside
 the sandbox and sandboxd's own rss_bytes. Appends a round to p5-<target>.json.
 """
 

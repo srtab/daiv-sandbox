@@ -62,7 +62,7 @@ func TestCreateBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	hc, cfg := ins.HostConfig, ins.Config
-	wantLabels := map[string]string{labelNode: testNode, labelKind: "browser", labelSession: s.SessionID}
+	wantLabels := map[string]string{labelNode: testNode, labelKind: "browser", labelOwner: s.SessionID}
 	for k, v := range wantLabels {
 		if cfg.Labels[k] != v {
 			t.Errorf("label %s = %q, want %q", k, cfg.Labels[k], v)
@@ -298,7 +298,7 @@ func TestImagePresentAndPull(t *testing.T) {
 	if ok, err := testDriver.ImagePresent(ctx, "alpine:latest"); err != nil || !ok {
 		t.Errorf("alpine: %v %v", ok, err)
 	}
-	if ok, err := testDriver.ImagePresent(ctx, "daiv-poc-no-such-image:0"); err != nil || ok {
+	if ok, err := testDriver.ImagePresent(ctx, "daiv-sandbox-no-such-image:0"); err != nil || ok {
 		t.Errorf("missing image: %v %v", ok, err)
 	}
 	if err := testDriver.PullImage(ctx, "alpine:latest"); err != nil {
@@ -308,7 +308,7 @@ func TestImagePresentAndPull(t *testing.T) {
 
 func TestCreateBrowserMissingImageIsImageUnavailable(t *testing.T) {
 	s := newBrowserSpec()
-	s.Image = "127.0.0.1:1/daiv-poc/no-such-image:0"
+	s.Image = "127.0.0.1:1/daiv-sandbox/no-such-image:0"
 	_, err := testDriver.CreateBrowser(testCtx(t), s)
 	if !errors.Is(err, driver.ErrImageUnavailable) {
 		t.Errorf("err %v", err)

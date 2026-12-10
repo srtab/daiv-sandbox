@@ -492,15 +492,15 @@ func TestReapListingFailureEndsSweep(t *testing.T) {
 			r.browser("node-a", orphan)
 			r.policy(orphan)
 			r.m.adopt(orphan)
-			r.f.addVolume("daiv-poc-ws-orphan", r.clock.Now().Add(-7*time.Hour))
+			r.f.addVolume("daiv-sandbox-ws-orphan", r.clock.Now().Add(-7*time.Hour))
 			r.f.set(func(f *fakeDriver) { f.listErr = map[string]error{listing: errors.New("injected listing failure")} })
 			r.reap(ReapResult{})
 			_, seen := r.m.lastSeen(orphan)
 			if r.gone(stoppedCID) || r.f.browserOf(orphan) == nil || !r.hasPolicy(orphan) ||
-				!r.hasVolume("daiv-poc-ws-orphan") || !seen {
+				!r.hasVolume("daiv-sandbox-ws-orphan") || !seen {
 				t.Fatalf("removed after a failed listing: sandbox %v, browser %v, policy %v, volume %v, activity %v",
 					r.gone(stoppedCID), r.f.browserOf(orphan) == nil, !r.hasPolicy(orphan),
-					!r.hasVolume("daiv-poc-ws-orphan"), !seen)
+					!r.hasVolume("daiv-sandbox-ws-orphan"), !seen)
 			}
 			if errs := r.logs.reaper(slog.LevelError); len(errs) != 1 {
 				t.Fatalf("Error lines = %+v, want one", errs)
@@ -555,27 +555,27 @@ func TestReapRemovesOldOrphanVolume(t *testing.T) {
 	used := r.f.container(cid).workspace
 	old := r.clock.Now().Add(-7 * time.Hour)
 	r.f.addVolume(used, old)
-	r.f.addVolume("daiv-poc-ws-orphan", old)
+	r.f.addVolume("daiv-sandbox-ws-orphan", old)
 	r.reap(ReapResult{Volumes: 1})
-	if r.hasVolume("daiv-poc-ws-orphan") || !r.hasVolume(used) {
-		t.Fatalf("orphan kept %v, used workspace removed %v", r.hasVolume("daiv-poc-ws-orphan"), !r.hasVolume(used))
+	if r.hasVolume("daiv-sandbox-ws-orphan") || !r.hasVolume(used) {
+		t.Fatalf("orphan kept %v, used workspace removed %v", r.hasVolume("daiv-sandbox-ws-orphan"), !r.hasVolume(used))
 	}
 }
 
 func TestReapKeepsYoungOrphanVolume(t *testing.T) {
 	r := newReapRig(t)
-	r.f.addVolume("daiv-poc-ws-young", r.clock.Now().Add(-time.Hour))
+	r.f.addVolume("daiv-sandbox-ws-young", r.clock.Now().Add(-time.Hour))
 	r.reap(ReapResult{})
-	if !r.hasVolume("daiv-poc-ws-young") {
+	if !r.hasVolume("daiv-sandbox-ws-young") {
 		t.Fatal("a young orphan volume was removed")
 	}
 }
 
 func TestReapKeepsOrphanVolumeWithUnknownCreatedAt(t *testing.T) {
 	r := newReapRig(t)
-	r.f.addVolume("daiv-poc-ws-unknown", time.Time{})
+	r.f.addVolume("daiv-sandbox-ws-unknown", time.Time{})
 	r.reap(ReapResult{})
-	if !r.hasVolume("daiv-poc-ws-unknown") {
+	if !r.hasVolume("daiv-sandbox-ws-unknown") {
 		t.Fatal("an orphan volume with an unknown creation time was removed")
 	}
 }

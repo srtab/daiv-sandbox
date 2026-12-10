@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	agentBinaryPath   = "/usr/local/lib/poc/daiv-agent"
+	agentBinaryPath   = "/usr/local/lib/daiv-sandbox/daiv-agent"
 	agentFileName     = "daiv-agent"
 	readHeaderTimeout = 30 * time.Second
 	shutdownTimeout   = 30 * time.Second

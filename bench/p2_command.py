@@ -8,7 +8,7 @@ import common
 from common import BENCH_IMAGE, BenchError, Client, corpus, summary_ms, timed
 
 COMMANDS = {"true": "true", "git_status": "git status"}
-GIT_SETUP = "git init -q && git add -A && git -c user.name=bench -c user.email=bench@poc.test commit -q -m corpus"
+GIT_SETUP = "git init -q && git add -A && git -c user.name=bench -c user.email=bench@sandbox.test commit -q -m corpus"
 
 
 def measure(client: Client, args) -> dict:

@@ -5,9 +5,9 @@ python bench/run_all.py --runtime runsc|runc [--stop-devstack] [--quick] [--only
 
 The DAIV dev stack shares the Docker daemon. If any of its containers is running, the run aborts before measuring
 unless --stop-devstack is given, which stops the stack for the run and restarts the same containers afterwards.
-Builds both stacks' images, snapshots Docker's containers, volumes and networks, starts today's service and the POC
-on the runtime, and runs the P scripts; P2-P6 alternate today and the POC per round. However that ends, today's
-service is stopped (its sessions force-deleted), the POC taken down and a stopped dev stack restarted. A failing P
+Builds both stacks' images, snapshots Docker's containers, volumes and networks, starts today's service and the Go one
+on the runtime, and runs the P scripts; P2-P6 alternate today and the Go service per round. However that ends, today's
+service is stopped (its sessions force-deleted), the Go one taken down and a stopped dev stack restarted. A failing P
 script is recorded and the rest still run. summary.json in the results dir holds every step, the P1 and P4 verdicts,
 the dev stack's `docker ps` before and after, and any Docker resource new or gone.
 """

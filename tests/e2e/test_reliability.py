@@ -25,19 +25,19 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
 
 NODE_URLS = {"node-a": NODE_A_URL, "node-b": "http://localhost:9102"}
-UPSTREAM = "upstream.poc.test"
+UPSTREAM = "upstream.sandbox.test"
 BLOB = f"https://{UPSTREAM}/blob/200m"
 MIB = 1 << 20
 OUTPUT_CAP = 16 * MIB
 HANG_LIMIT = 30
 ATTACH = "^/opt/daiv/daiv-agent attach$"
-FAULT_CONTAINER = "poc-docker-fault-1"
-FAULT_DOCKER_HOST = "unix:///run/poc-docker/docker.sock"
+FAULT_CONTAINER = "daiv-sandbox-dev-docker-fault-1"
+FAULT_DOCKER_HOST = "unix:///run/daiv-sandbox-docker/docker.sock"
 NODE_A_PRESERVED = ("DAIV_SANDBOX_RUNTIME", "DAIV_SANDBOX_AGENT_DELIVERY")
 
 
 def container(node: str) -> str:
-    return f"poc-{node}-1"
+    return f"daiv-sandbox-dev-{node}-1"
 
 
 def sha256(value: str) -> str:

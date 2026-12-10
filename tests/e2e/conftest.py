@@ -31,8 +31,8 @@ NODE_A_URL = "http://localhost:9101"
 TARGET = os.environ.get("E2E_TARGET") or "poc"
 
 DEFAULT_IMAGE = "python:3.14-slim-trixie"
-BENCH_IMAGE = "poc-bench-sandbox"
-SCRATCH_IMAGE = "poc-scratch"
+BENCH_IMAGE = "daiv-sandbox-test-bench-sandbox"
+SCRATCH_IMAGE = "daiv-sandbox-test-scratch"
 TIMEOUT = 120.0
 
 
@@ -66,7 +66,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if not mine:
         return
     if TARGET == "today":
-        poc_only = pytest.mark.skip(reason="POC-only check (E2E_TARGET=today)")
+        poc_only = pytest.mark.skip(reason="Go-service-only check (E2E_TARGET=today)")
         for item in mine:
             if item.get_closest_marker("both") is None:
                 item.add_marker(poc_only)

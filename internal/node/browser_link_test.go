@@ -109,7 +109,7 @@ func authEcho(t *testing.T) string {
 func injectPolicy(token string) *api.EgressConfigRequest {
 	secret := "tok"
 	return &api.EgressConfigRequest{
-		Policy:  api.EgressPolicy{Default: "deny", Rules: []api.EgressRule{{Host: "upstream.poc.test", Inject: &secret}}},
+		Policy:  api.EgressPolicy{Default: "deny", Rules: []api.EgressRule{{Host: "upstream.sandbox.test", Inject: &secret}}},
 		Secrets: map[string]api.EgressSecret{secret: {Header: "Authorization", Value: token}},
 	}
 }
@@ -117,11 +117,11 @@ func injectPolicy(token string) *api.EgressConfigRequest {
 // browserGet sends a plain-http request through the browser's SOCKS proxy, as a page would.
 func browserGet(t *testing.T, socks, header string) string {
 	t.Helper()
-	c, code := socksConnect(t, socks, "upstream.poc.test", 80)
+	c, code := socksConnect(t, socks, "upstream.sandbox.test", 80)
 	if code != socksOK {
-		t.Fatalf("SOCKS CONNECT upstream.poc.test:80 = %#x", code)
+		t.Fatalf("SOCKS CONNECT upstream.sandbox.test:80 = %#x", code)
 	}
-	fmt.Fprintf(c, "GET /hello HTTP/1.1\r\nHost: upstream.poc.test\r\n%sConnection: close\r\n\r\n", header)
+	fmt.Fprintf(c, "GET /hello HTTP/1.1\r\nHost: upstream.sandbox.test\r\n%sConnection: close\r\n\r\n", header)
 	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
 	if err != nil {
 		t.Fatalf("response through the browser: %v", err)
@@ -225,7 +225,7 @@ func TestBrowserEgressIsMarked(t *testing.T) {
 	if got := browserGet(t, socks, ""); got != `auth=""` {
 		t.Fatalf("plain http from the browser: upstream saw %s, want no credential", got)
 	}
-	if code, got := sandboxGet(t, rig.f.container(cid).egress, "http://upstream.poc.test/hello"); code != 200 || got != `auth="Bearer one"` {
+	if code, got := sandboxGet(t, rig.f.container(cid).egress, "http://upstream.sandbox.test/hello"); code != 200 || got != `auth="Bearer one"` {
 		t.Fatalf("plain http from the sandbox: %d, upstream saw %s", code, got)
 	}
 }

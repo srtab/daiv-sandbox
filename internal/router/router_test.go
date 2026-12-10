@@ -179,7 +179,7 @@ func (r *testRouter) announceRaw(body, key string) (int, string) {
 }
 
 func announcement(name, u string, sessions int) string {
-	return fmt.Sprintf(`{"name":%q,"url":%q,"sessions":%d,"version":"poc-test","draining":false}`, name, u, sessions)
+	return fmt.Sprintf(`{"name":%q,"url":%q,"sessions":%d,"version":"test","draining":false}`, name, u, sessions)
 }
 
 func do(t *testing.T, method, u string, body io.Reader, key string) (int, string) {
@@ -612,7 +612,7 @@ func TestNodesListing(t *testing.T) {
 	r := newRouter(t, a)
 	got := nodeListing(t, r)
 	if len(got) != 1 || got[0]["name"] != "node-a" || got[0]["state"] != "live" || got[0]["url"] != a.URL ||
-		got[0]["sessions"] != float64(2) || got[0]["version"] != "poc-test" || got[0]["draining"] != false ||
+		got[0]["sessions"] != float64(2) || got[0]["version"] != "test" || got[0]["draining"] != false ||
 		got[0]["last_seen"] == nil {
 		t.Fatalf("got %v", got)
 	}

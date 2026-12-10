@@ -19,14 +19,14 @@ Runs round 3 (docs/rewrite/ROUND3.md) on a throwaway DigitalOcean droplet. Needs
                   --force deletes even when the fetch fails
 
 DigitalOcean requires an SSH key of the account (DO_SSH_KEYS, default the first); it lands on root, whose login is
-off. The droplet is reached as poc with a key made for it.
+off. The droplet is reached as bench with a key made for it.
 
 Environment: DO_REGION (fra1), DO_SIZE (c-8), DO_IMAGE (rockylinux-9-x64), GUARD_HOURS (12),
 RUNSC_RELEASE (20261130.0, this host's), DAIV_DIR (a DAIV checkout whose HEAD is on GitHub, for the contract suite).
 EOF
 }
 
-TAG=daiv-poc-round3
+TAG=daiv-sandbox-round3
 DO_REGION=${DO_REGION:-fra1}
 DO_SIZE=${DO_SIZE:-c-8}
 DO_IMAGE=${DO_IMAGE:-rockylinux-9-x64}
@@ -45,7 +45,7 @@ ip() { [ -s "$STATE/ip" ] || die "no droplet recorded; run create"; cat "$STATE/
 
 remote() {
 	ssh -i "$KEY" -o UserKnownHostsFile="$STATE/known_hosts" -o StrictHostKeyChecking=accept-new \
-		-o ConnectTimeout=10 -o ServerAliveInterval=30 -o ForwardX11=no "poc@$(ip)" "$@"
+		-o ConnectTimeout=10 -o ServerAliveInterval=30 -o ForwardX11=no "bench@$(ip)" "$@"
 }
 
 droplets() { doctl compute droplet list --tag-name "$TAG" --format ID --no-header; }
@@ -54,13 +54,13 @@ user_data() {
 	cat <<EOF
 #!/bin/bash
 set -euxo pipefail
-useradd -m -s /bin/bash poc
-install -d -m 700 -o poc -g poc /home/poc/.ssh
-echo '$(cat "$KEY.pub")' >/home/poc/.ssh/authorized_keys
-chown poc:poc /home/poc/.ssh/authorized_keys
-chmod 600 /home/poc/.ssh/authorized_keys
-if command -v restorecon >/dev/null; then restorecon -R /home/poc/.ssh; fi
-echo 'poc ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/poc
+useradd -m -s /bin/bash bench
+install -d -m 700 -o bench -g bench /home/bench/.ssh
+echo '$(cat "$KEY.pub")' >/home/bench/.ssh/authorized_keys
+chown bench:bench /home/bench/.ssh/authorized_keys
+chmod 600 /home/bench/.ssh/authorized_keys
+if command -v restorecon >/dev/null; then restorecon -R /home/bench/.ssh; fi
+echo 'bench ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/bench
 printf 'PasswordAuthentication no\nPermitRootLogin no\n' >/etc/ssh/sshd_config.d/00-round3.conf
 systemctl reload sshd || systemctl reload ssh
 if command -v dnf >/dev/null; then
@@ -92,8 +92,8 @@ mkdir -p /etc/docker
 echo '{"runtimes": {"runsc": {"path": "/usr/bin/runsc", "runtimeArgs": ["--overlay2=none", "--file-access=shared"]}}}' >/etc/docker/daemon.json
 systemctl enable --now docker
 docker run --rm --runtime runsc alpine true
-usermod -aG docker poc
-su - poc -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+usermod -aG docker bench
+su - bench -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
 touch /var/lib/round3-ready
 EOF
 }
@@ -144,7 +144,7 @@ cmd_setup() {
 	branch=$(git -C "$ROOT" branch --show-current)
 	head=$(git -C "$ROOT" rev-parse HEAD)
 	git -C "$ROOT" bundle create "$STATE/sandbox.bundle" "$branch"
-	scp -q -i "$KEY" -o UserKnownHostsFile="$STATE/known_hosts" "$STATE/sandbox.bundle" "poc@$(ip):sandbox.bundle"
+	scp -q -i "$KEY" -o UserKnownHostsFile="$STATE/known_hosts" "$STATE/sandbox.bundle" "bench@$(ip):sandbox.bundle"
 	remote "if [ -d daiv-sandbox/.git ]; then git -C daiv-sandbox fetch -q ~/sandbox.bundle '$branch' && git -C daiv-sandbox checkout -q -B '$branch' FETCH_HEAD; else git clone -q -b '$branch' sandbox.bundle daiv-sandbox; fi && test \"\$(git -C daiv-sandbox rev-parse HEAD)\" = $head"
 	remote 'cs=/sys/devices/system/clocksource/clocksource0
 		echo "clocksource $(cat $cs/current_clocksource), available: $(cat $cs/available_clocksource)"
@@ -179,7 +179,7 @@ cmd_status() {
 cmd_fetch() {
 	mkdir -p "$ROOT/docs/rewrite/evidence/round3"
 	rsync -az -e "ssh -i $KEY -o UserKnownHostsFile=$STATE/known_hosts -o ConnectTimeout=10" \
-		"poc@$(ip):$REMOTE_EVIDENCE/" "$ROOT/docs/rewrite/evidence/round3/"
+		"bench@$(ip):$REMOTE_EVIDENCE/" "$ROOT/docs/rewrite/evidence/round3/"
 	echo "evidence in docs/rewrite/evidence/round3/"
 }
 

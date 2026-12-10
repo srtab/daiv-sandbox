@@ -32,8 +32,8 @@ if TYPE_CHECKING:
     import httpx
 
 EXTENSION, DIGEST = extension_zip()
-OTHER_EXTENSION, OTHER_DIGEST = extension_zip("daiv-poc-other")
-_, UNCACHED_DIGEST = extension_zip("daiv-poc-uncached")
+OTHER_EXTENSION, OTHER_DIGEST = extension_zip("daiv-sandbox-other")
+_, UNCACHED_DIGEST = extension_zip("daiv-sandbox-uncached")
 NOT_A_ZIP = b"not a zip archive"
 EXTENSION_ROOT = "/opt/daiv/extension"
 DEVTOOLS_PORT = 39222
@@ -148,7 +148,7 @@ _attempt_browsers: list[str] = []
 
 
 def browser_container(sid: str) -> str:
-    labels = ("--filter", "label=daiv.poc.kind=browser", "--filter", f"label=daiv.poc.session={sid}")
+    labels = ("--filter", "label=daiv.sandbox.kind=browser", "--filter", f"label=daiv.sandbox.owner={sid}")
     [container] = docker_out("ps", "-aq", *labels).split()
     _attempt_browsers.append(container)
     return container
@@ -550,7 +550,7 @@ def test_b8_no_network(api, new_session):
     out = docker_out("exec", container, "cat", "/proc/net/dev")
     assert [line.split(":")[0].strip() for line in out.splitlines()[2:] if ":" in line] == ["lo"], out
 
-    upstream_ip = container_ip("poc-poc-upstream-1", "poc-egress")
+    upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
     for host, port in (("1.1.1.1", 80), (upstream_ip, 443)):
         script = f"import socket; socket.create_connection(({host!r}, {port}), timeout=3)"
         proc = subprocess.run(["docker", "exec", container, "python3", "-c", script], capture_output=True, text=True)

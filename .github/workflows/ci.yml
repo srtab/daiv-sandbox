@@ -38,10 +38,10 @@ jobs:
         with:
           python-version-file: ".python-version"
 
-      - name: Run the POC checks
+      - name: Run the Go checks
         run: make lint unit test docker-free check-deploy check-docs
 
-      - name: Lint the POC Python
+      - name: Lint the Python harness
         run: |
           uv run --only-group=dev ruff check .
           uv run --only-group=dev ruff format --check .

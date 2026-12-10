@@ -34,18 +34,18 @@ import (
 )
 
 const (
-	labelNode      = "daiv.poc.node"
-	labelKind      = "daiv.poc.kind"
-	labelWorkspace = "daiv.poc.workspace"
-	labelSession   = "daiv.poc.session"
+	labelNode      = "daiv.sandbox.node"
+	labelKind      = "daiv.sandbox.kind"
+	labelWorkspace = "daiv.sandbox.workspace"
+	labelOwner     = "daiv.sandbox.owner"
 	kindSandbox    = "sandbox"
 	kindBrowser    = "browser"
 	kindWorkspace  = "workspace"
 	kindAgent      = "agent"
 
-	agentVolumePrefix = "daiv-poc-agent-"
-	workspacePrefix   = "daiv-poc-ws-"
-	helperPrefix      = "daiv-poc-agent-fill-"
+	agentVolumePrefix = "daiv-sandbox-agent-"
+	workspacePrefix   = "daiv-sandbox-ws-"
+	helperPrefix      = "daiv-sandbox-agent-fill-"
 	helperImage       = "alpine:latest"
 	workspaceDir      = "/workspace"
 	defaultUser       = "1000:1000"
@@ -825,7 +825,7 @@ func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (strin
 			Image:      s.Image,
 			User:       defaultUser,
 			Entrypoint: []string{driver.BrowserAgentPath, "init", "--browser"},
-			Labels:     map[string]string{labelNode: s.Node, labelKind: kindBrowser, labelSession: s.SessionID},
+			Labels:     map[string]string{labelNode: s.Node, labelKind: kindBrowser, labelOwner: s.SessionID},
 		},
 		&container.HostConfig{
 			NetworkMode: "none",
@@ -856,7 +856,7 @@ func (d *Driver) FindBrowser(ctx context.Context, node, sessionID string) (drive
 		Filters: filters.NewArgs(
 			filters.Arg("label", labelKind+"="+kindBrowser),
 			filters.Arg("label", labelNode+"="+node),
-			filters.Arg("label", labelSession+"="+sessionID),
+			filters.Arg("label", labelOwner+"="+sessionID),
 		),
 	})
 	if err != nil {
@@ -894,7 +894,7 @@ func (d *Driver) ListBrowsers(ctx context.Context, node string) ([]driver.Browse
 	}
 	out := make([]driver.BrowserRef, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, driver.BrowserRef{ID: c.ID, SessionID: c.Labels[labelSession]})
+		out = append(out, driver.BrowserRef{ID: c.ID, SessionID: c.Labels[labelOwner]})
 	}
 	return out, nil
 }

@@ -50,7 +50,7 @@ def test_smoke_script_passes_against_stack(api):
         "PATH": os.environ["PATH"],
         "SMOKE_URL": str(api.base_url),
         "SMOKE_API_KEY": api_key(),
-        "SMOKE_EGRESS_HOST": "upstream.poc.test",
+        "SMOKE_EGRESS_HOST": "upstream.sandbox.test",
     }
 
     proc = subprocess.run(  # noqa: S603

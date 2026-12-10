@@ -23,7 +23,7 @@ const (
 )
 
 // defaultBrowserImage is overridden at build time with -ldflags -X.
-var defaultBrowserImage = "poc-browser"
+var defaultBrowserImage = "daiv-sandbox-browser:dev"
 
 type Config struct {
 	Node, Listen, APIKey, Runtime, StateDir, CACertFile, CAKeyFile, DialerSocket, UpstreamExtraCAFile, FrameTapFile, AgentDelivery string

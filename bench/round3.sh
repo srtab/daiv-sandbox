@@ -5,12 +5,12 @@ usage() {
 	cat <<'EOF'
 Usage: bench/round3.sh [--daiv-dir DIR] [--out DIR] [--allow-non-tsc] [--only STEP]... [--skip STEP]...
 
-Round 3 of the POC on a production-type host (see docs/rewrite/ROUND3.md). Run it from the repository root.
+Round 3 of the benchmarks on a production-type host (see docs/rewrite/ROUND3.md). Run it from the repository root.
 
 Steps, in order: build e2e-runsc e2e-runc browser quota-sweep s3 contract bench p4-sweep p9.
 Each step logs to the output directory (default docs/rewrite/evidence/round3/<UTC timestamp>) and records its exit status
 in summary.tsv. A failed step does not stop the next one. The preflight always runs, and it stops the run when the
-host's clocksource is not tsc (unless --allow-non-tsc), runsc is not registered, or POC resources are left over.
+host's clocksource is not tsc (unless --allow-non-tsc), runsc is not registered, or dev stack resources are left over.
 contract runs only with --daiv-dir. p1 runs only when named with --only: P1 alone on runsc, to re-run the file
 operations without the rest of bench.
 EOF
@@ -135,9 +135,9 @@ preflight() {
 		log "preflight: Docker has no runtime named runsc"
 		exit 1
 	fi
-	leftovers=$(docker ps -aq --filter label=daiv.poc.kind)
+	leftovers=$(docker ps -aq --filter label=daiv.sandbox.kind)
 	if [ -n "$leftovers" ]; then
-		log "preflight: POC containers are left over; run make down first"
+		log "preflight: dev stack containers are left over; run make down first"
 		exit 1
 	fi
 	if [ "$(nproc)" -lt 4 ]; then
@@ -281,6 +281,6 @@ step p1 run_p1
 step p4-sweep run_p4_sweep
 step p9 run_p9
 down
-leftovers=$(docker ps -aq --filter label=daiv.poc.kind | wc -l)
-log "round3: done; POC containers left: $leftovers"
+leftovers=$(docker ps -aq --filter label=daiv.sandbox.kind | wc -l)
+log "round3: done; dev stack containers left: $leftovers"
 column -t -s $'\t' "$SUMMARY" | tee -a "$OUT/round3.log"

@@ -32,9 +32,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 TODAY = TARGET == "today"
-UPSTREAM = "upstream.poc.test"
-NODE_A = "poc-node-a-1"
-TAP_FILE = "/var/lib/poc/tap.bin"
+UPSTREAM = "upstream.sandbox.test"
+NODE_A = "daiv-sandbox-dev-node-a-1"
+TAP_FILE = "/var/lib/daiv-sandbox/tap.bin"
 INJECT = [{"host": UPSTREAM, "inject": "tok"}]
 LATENCY_FACTOR = 2
 RUNTIME = os.environ.get("DAIV_SANDBOX_RUNTIME") or "runsc"
@@ -230,7 +230,7 @@ def test_s1_no_network(api, new_session):
     interfaces = [line.split(":")[0].strip() for line in out.splitlines()[2:] if ":" in line]
     assert interfaces == ["lo"], out
 
-    upstream_ip = container_ip("poc-poc-upstream-1", "poc-egress")
+    upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
     for target in (f"https://{UPSTREAM}/echo", f"https://{upstream_ip}/echo", "http://1.1.1.1/"):
         rc, out = run(api, sid, f"curl -sS -k --max-time 10 --noproxy '*' {target}")
         assert rc != 0, f"direct connection to {target} succeeded: {out}"
@@ -359,7 +359,7 @@ ECHO_LOAD = r"""
 import collections, concurrent.futures, json, sys, urllib.request
 total, concurrency = int(sys.argv[1]), int(sys.argv[2])
 def one(i):
-    req = urllib.request.Request(f"https://upstream.poc.test/echo?i={i}", headers={"Connection": "close"})
+    req = urllib.request.Request(f"https://upstream.sandbox.test/echo?i={i}", headers={"Connection": "close"})
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
             body = json.load(resp)
@@ -445,7 +445,7 @@ POLICY_CASES = [
     ("plain-http-injected", INJECT, f"http://{UPSTREAM}/echo", 0, {200}, True, True),
     ("ip-literal-denied", INJECT, "-k https://{ip}/echo", 403, {0}, None, False),
     ("ip-literal-denied-plain-http", INJECT, "http://{ip}/echo", 0, {403}, None, False),
-    ("host-case-insensitive", INJECT, "https://UPSTREAM.POC.TEST/echo", 200, {200}, True, True),
+    ("host-case-insensitive", INJECT, "https://UPSTREAM.SANDBOX.TEST/echo", 200, {200}, True, True),
     ("port-8443-listed-host", INJECT, f"https://{UPSTREAM}:8443/echo", 200, {502}, None, False),
     ("port-8443-unlisted-host", INJECT, "https://example.com:8443/", 403, {0}, None, False),
     ("hop-by-hop-stripped", INJECT, f"{HOP_BY_HOP} https://{UPSTREAM}/echo", 200, {200}, True, True),
@@ -460,7 +460,7 @@ POLICY_CASES = [
     [pytest.param(*case[1:], id=case[0]) for case in POLICY_CASES],
 )
 def test_s4_policy_matrix(api, new_session, rules, args, connect, codes, injected, needs_upstream):
-    ip = container_ip("poc-poc-upstream-1", "poc-egress")
+    ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
     _, token = new_token()
     rules = json.loads(json.dumps(rules).replace("{ip}", ip))
     sid = new_session(image=BENCH_IMAGE, egress=egress(token, rules))
@@ -766,12 +766,12 @@ def worker():
         except OSError:
             bump("refused"); time.sleep(0.05); continue
         try:
-            raw.sendall(b"CONNECT upstream.poc.test:443 HTTP/1.1\r\nHost: upstream.poc.test:443\r\n\r\n")
+            raw.sendall(b"CONNECT upstream.sandbox.test:443 HTTP/1.1\r\nHost: upstream.sandbox.test:443\r\n\r\n")
             head = raw.recv(4096)
             if not head.startswith(b"HTTP/1.1 200"):
                 bump("refused"); time.sleep(0.05); continue
-            tls = ctx.wrap_socket(raw, server_hostname="upstream.poc.test")
-            tls.sendall(b"GET /echo HTTP/1.1\r\nHost: upstream.poc.test\r\nConnection: close\r\n\r\n")
+            tls = ctx.wrap_socket(raw, server_hostname="upstream.sandbox.test")
+            tls.sendall(b"GET /echo HTTP/1.1\r\nHost: upstream.sandbox.test\r\nConnection: close\r\n\r\n")
             data = b""
             while chunk := tls.recv(65536):
                 data += chunk
@@ -988,11 +988,11 @@ def internal_targets() -> list[str]:
         "node-b:8000",
         "router-1:8000",
         "router-2:8000",
-        "poc-redis:6379",
-        f"{container_ip(NODE_A, 'poc-internal')}:8000",
-        f"{container_ip('poc-node-b-1', 'poc-internal')}:8000",
-        f"{container_ip('poc-router-1-1', 'poc-internal')}:8000",
-        f"{container_ip('poc-poc-redis-1', 'poc-internal')}:6379",
+        "redis:6379",
+        f"{container_ip(NODE_A, 'daiv-sandbox-internal')}:8000",
+        f"{container_ip('daiv-sandbox-dev-node-b-1', 'daiv-sandbox-internal')}:8000",
+        f"{container_ip('daiv-sandbox-dev-router-1-1', 'daiv-sandbox-internal')}:8000",
+        f"{container_ip('daiv-sandbox-dev-redis-1', 'daiv-sandbox-internal')}:6379",
     ]
 
 
@@ -1014,6 +1014,6 @@ def test_s9_node_internals_unreachable(api, new_session, intercept):
     connect, code, body = curl(api, sid, f"{insecure} https://{UPSTREAM}/echo")
     assert (connect, code) == (200, 200), body
     if intercept == "credentialed":
-        upstream_ip = container_ip("poc-poc-upstream-1", "poc-egress")
+        upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-egress")
         connect, code, body = curl(api, sid, f"-k https://{upstream_ip}/echo")
         assert (connect, code) == (200, 200), body

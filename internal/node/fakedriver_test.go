@@ -106,7 +106,7 @@ func randomContainerID() string {
 }
 
 func (f *fakeDriver) EnsureAgent(context.Context, string, map[string][]byte) (string, error) {
-	return "daiv-poc-agent-fake", nil
+	return "daiv-sandbox-agent-fake", nil
 }
 
 func (f *fakeDriver) Create(_ context.Context, s driver.SandboxSpec) (string, error) {
@@ -142,7 +142,7 @@ func (f *fakeDriver) Create(_ context.Context, s driver.SandboxSpec) (string, er
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.initCopies += len(s.InitFiles)
-	ws := "daiv-poc-ws-" + id[:16]
+	ws := "daiv-sandbox-ws-" + id[:16]
 	f.volumes[ws] = time.Now()
 	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run, files: fileMap(s.InitFiles), workspace: ws,
 		created: time.Now()}

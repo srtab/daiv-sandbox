@@ -76,7 +76,7 @@ lint.select = [
   "W",
 ]
 lint.ignore = [ "N812", "S101" ]
-# Go POC helper scripts: CLIs that print and shell out to docker.
+# Go service helper scripts: CLIs that print and shell out to docker.
 lint.per-file-ignores."**/*.py" = [ "S108", "S311", "S404", "S603", "S607", "T20" ]
 # Scripts run inside the browser image: CLIs that print JSON and run Chromium/certutil.
 lint.per-file-ignores."browser/*.py" = [ "S404", "S603", "S607", "T20" ]

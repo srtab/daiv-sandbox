@@ -4,7 +4,7 @@
 
 - `sandbox`: the router, 2 replicas, on `internal`. DAIV keeps calling `http://sandbox:8000`.
 - `sandboxd`: one per host (`mode: global`), reaches the host's Docker socket and starts the sandboxes.
-- `dialer`: one per host, on the dedicated `egress` network. It shares only the `poc-dialer` volume with
+- `dialer`: one per host, on the dedicated `egress` network. It shares only the `daiv-sandbox-dialer` volume with
   sandboxd, so egress dials cannot resolve stack services such as `db` or `redis`.
 
 Settings and the retired names are in `env.example`. The one-time switch from today's service is in
@@ -30,15 +30,15 @@ Prerequisites on the host:
 - `runsc` is installed and registered as a Docker runtime.
 - The Docker socket's group id is 991 (`stat -c %g /var/run/docker.sock`), because the image bakes `DOCKER_GID=991`.
   Otherwise rebuild the sandboxd image with `--build-arg DOCKER_GID=<gid>`, and pass the published build's
-  `VERSION` and `BROWSER_IMAGE` too, or the binary defaults to the local `poc-browser` image:
+  `VERSION` and `BROWSER_IMAGE` too, or the binary defaults to the local `daiv-sandbox-browser:dev` image:
 
   ```bash
   docker build --build-arg DOCKER_GID=<gid> --build-arg VERSION=sha-<sha> \
-    --build-arg BROWSER_IMAGE=ghcr.io/srtab/daiv-sandbox-next-browser:sha-<sha> --target sandboxd -t <tag> poc
+    --build-arg BROWSER_IMAGE=ghcr.io/srtab/daiv-sandbox-next-browser:sha-<sha> --target sandboxd -t <tag> .
   ```
 
-- `$HOME/.docker/config.json` exists and is readable by uid 10001, for example
-  `setfacl -m u:10001:r $HOME/.docker/config.json`. `{}` is fine when there are no registry logins; a bind mount of
+- `$HOME/.docker/config.json` exists and is readable by uid 1001, for example
+  `setfacl -m u:1001:r $HOME/.docker/config.json`. `{}` is fine when there are no registry logins; a bind mount of
   a missing file fails the task. `$HOME` is expanded on the machine running `docker stack deploy`, so that path
   must exist on every host.
 - `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` exists.
@@ -115,7 +115,7 @@ The node key is `daiv_sandbox_node_api_key`; the client key, the one DAIV sends,
        secrets:
          - source: daiv_sandbox_node_api_key_2
            target: daiv_sandbox_node_api_key
-           uid: "10001"
+           uid: "1001"
            mode: 0400
          # the other sandboxd secrets stay as they are
 
@@ -140,7 +140,7 @@ The node key is `daiv_sandbox_node_api_key`; the client key, the one DAIV sends,
    docker service update --detach=false --secret-rm daiv_sandbox_node_api_key \
      --secret-add source=daiv_sandbox_node_api_key_2,target=daiv_sandbox_node_api_key <stack>_sandbox
    docker service update --detach=false --secret-rm daiv_sandbox_node_api_key \
-     --secret-add source=daiv_sandbox_node_api_key_2,target=daiv_sandbox_node_api_key,uid=10001,mode=0400 \
+     --secret-add source=daiv_sandbox_node_api_key_2,target=daiv_sandbox_node_api_key,uid=1001,mode=0400 \
      <stack>_sandboxd
    ```
 

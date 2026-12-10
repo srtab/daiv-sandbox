@@ -35,13 +35,13 @@ TODAY_PORT = int(os.environ.get("BASELINE_PORT") or 8888)
 TODAY_URL = f"http://localhost:{TODAY_PORT}"
 ROUTER_URL = "http://localhost:9001"
 NODE_A_URL = "http://localhost:9101"
-NODE_A_CONTAINER = "poc-node-a-1"
-BASELINE_CONTAINER = "poc-baseline-service"
+NODE_A_CONTAINER = "daiv-sandbox-dev-node-a-1"
+BASELINE_CONTAINER = "daiv-sandbox-baseline-service"
 
 DEFAULT_IMAGE = "python:3.14-slim-trixie"
 BUSYBOX_IMAGE = "alpine:latest"
-BENCH_IMAGE = "poc-bench-sandbox"
-UPSTREAM = "upstream.poc.test"
+BENCH_IMAGE = "daiv-sandbox-test-bench-sandbox"
+UPSTREAM = "upstream.sandbox.test"
 TARGETS = ("today", "poc")
 TIMEOUT = 900.0
 EGRESS_LABEL = "daiv.sandbox.egress"
@@ -200,10 +200,10 @@ def environment(runtime: str, quick: bool) -> dict:
     meminfo = Path("/proc/meminfo").read_text()
     cpuinfo = Path("/proc/cpuinfo").read_text()
     images = [
-        "poc-sandboxd",
-        "poc-router",
-        "poc-dialer",
-        "poc-upstream",
+        "daiv-sandbox:dev",
+        "daiv-sandbox-router:dev",
+        "daiv-sandbox-dialer:dev",
+        "daiv-sandbox-test-upstream",
         BENCH_IMAGE,
         baseline.IMAGE,
         baseline.BASELINE_SIDECAR,

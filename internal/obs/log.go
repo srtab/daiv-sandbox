@@ -15,7 +15,7 @@ import (
 )
 
 // Version is set at build time with -ldflags -X.
-var Version = "poc-dev"
+var Version = "dev"
 
 const (
 	SessionKey       = "session"

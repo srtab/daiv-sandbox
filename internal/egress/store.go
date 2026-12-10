@@ -24,7 +24,7 @@ type storeEntry struct {
 	ev  *policy.Evaluator
 }
 
-// Secrets are persisted in plaintext (POC call, spec §5.5): never log a raw entry.
+// Secrets are persisted in plaintext (deliberate, spec §5.5): never log a raw entry.
 type Store struct {
 	path string
 	mu   sync.Mutex

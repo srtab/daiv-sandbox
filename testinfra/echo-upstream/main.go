@@ -40,8 +40,8 @@ type wsReply struct {
 func main() {
 	addr := flag.String("addr", ":443", "listen address")
 	httpAddr := flag.String("http-addr", ":80", "plain HTTP listen address, empty for none")
-	cert := flag.String("cert", "/run/secrets/poc/upstream.crt", "TLS certificate")
-	key := flag.String("key", "/run/secrets/poc/upstream.key", "TLS key")
+	cert := flag.String("cert", "/run/secrets/daiv-sandbox/upstream.crt", "TLS certificate")
+	key := flag.String("key", "/run/secrets/daiv-sandbox/upstream.key", "TLS key")
 	gitRoot := flag.String("git-root", "/srv/git", "directory holding the bare repositories served under /git/")
 	git := flag.String("git", "git", "git binary")
 	flag.Parse()

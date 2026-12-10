@@ -1,7 +1,7 @@
 """P7: router overhead: P1's fs suite on the small corpus through router-1 and direct to node-a.
 
 Rounds alternate which path goes first and samples pool per label; the summary gives both paths' percentiles
-and what the router adds at p50 and p95. POC only; writes p7-poc.json.
+and what the router adds at p50 and p95. Go only; writes p7-poc.json.
 """
 
 from collections import defaultdict

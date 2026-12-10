@@ -1,5 +1,5 @@
 # Two routers and two nodes on the host Docker daemon. make ca images up; make down.
-name: poc
+name: daiv-sandbox-dev
 
 x-node-env: &node-env
   DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
@@ -16,26 +16,29 @@ x-node-env: &node-env
   DAIV_SANDBOX_SESSION_GRACE_SECONDS: ${DAIV_SANDBOX_SESSION_GRACE_SECONDS:-21600}
   DAIV_SANDBOX_MAX_STOPPED_SESSIONS: ${DAIV_SANDBOX_MAX_STOPPED_SESSIONS:-30}
   DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS: ${DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS:-14400}
-  DAIV_SANDBOX_STATE_DIR: /var/lib/poc
-  DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/poc/egress-ca.crt
-  DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/poc/egress-ca.key
-  DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE: /run/secrets/poc/upstream-ca.crt
-  DAIV_SANDBOX_DIALER_SOCKET: /run/poc-dialer/dialer.sock
+  DAIV_SANDBOX_STATE_DIR: /var/lib/daiv-sandbox
+  DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv-sandbox/egress-ca.crt
+  DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv-sandbox/egress-ca.key
+  DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE: /run/secrets/daiv-sandbox/upstream-ca.crt
+  DAIV_SANDBOX_DIALER_SOCKET: /run/daiv-sandbox-dialer/dialer.sock
   DAIV_SANDBOX_ROUTERS: router-1:8000,router-2:8000
 
 x-node: &node
-  image: poc-sandboxd
+  image: daiv-sandbox:dev
   secrets:
-    - { source: node-api-key, target: /run/secrets/poc/node-api-key }
-    - { source: egress-ca.crt, target: /run/secrets/poc/egress-ca.crt }
-    - { source: egress-ca.key, target: /run/secrets/poc/egress-ca.key }
-    - { source: upstream-ca.crt, target: /run/secrets/poc/upstream-ca.crt }
+    - { source: node-api-key, target: /run/secrets/daiv-sandbox/node-api-key }
+    - { source: egress-ca.crt, target: /run/secrets/daiv-sandbox/egress-ca.crt }
+    - { source: egress-ca.key, target: /run/secrets/daiv-sandbox/egress-ca.key }
+    - {
+        source: upstream-ca.crt,
+        target: /run/secrets/daiv-sandbox/upstream-ca.crt,
+      }
   command:
     - sh
     - -c
-    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec sandboxd
+    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/daiv-sandbox/node-api-key) exec sandboxd
   group_add: ["${DOCKER_GID:-999}", "${SECRETS_GID:-1000}"]
-  networks: [poc-internal]
+  networks: [daiv-sandbox-internal]
   healthcheck:
     test: ["CMD", "sandboxd", "healthcheck"]
     interval: 2s
@@ -45,18 +48,18 @@ x-node: &node
     start_interval: 1s
 
 x-router: &router
-  image: poc-router
+  image: daiv-sandbox-router:dev
   command:
     - sh
     - -c
-    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/poc/api-key) DAIV_SANDBOX_NODE_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec router
+    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/daiv-sandbox/api-key) DAIV_SANDBOX_NODE_API_KEY=$$(cat /run/secrets/daiv-sandbox/node-api-key) exec router
   environment:
     DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
   group_add: ["${SECRETS_GID:-1000}"]
   secrets:
-    - { source: api-key, target: /run/secrets/poc/api-key }
-    - { source: node-api-key, target: /run/secrets/poc/node-api-key }
-  networks: [poc-internal]
+    - { source: api-key, target: /run/secrets/daiv-sandbox/api-key }
+    - { source: node-api-key, target: /run/secrets/daiv-sandbox/node-api-key }
+  networks: [daiv-sandbox-internal]
   healthcheck:
     test: ["CMD", "router", "healthcheck"]
     interval: 2s
@@ -66,10 +69,10 @@ x-router: &router
     start_interval: 1s
 
 x-dialer: &dialer
-  image: poc-dialer
+  image: daiv-sandbox-dialer:dev
   environment:
     DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
-  networks: [default, poc-egress]
+  networks: [default, daiv-sandbox-egress]
 
 services:
   router-1:
@@ -90,9 +93,9 @@ services:
     ports: ["127.0.0.1:9101:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - dialer-a:/run/poc-dialer
-      - state-a:/var/lib/poc
-      - docker-fault:/run/poc-docker
+      - dialer-a:/run/daiv-sandbox-dialer
+      - state-a:/var/lib/daiv-sandbox
+      - docker-fault:/run/daiv-sandbox-docker
     depends_on: [dialer-a]
 
   node-b:
@@ -104,17 +107,17 @@ services:
     ports: ["127.0.0.1:9102:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - dialer-b:/run/poc-dialer
-      - state-b:/var/lib/poc
+      - dialer-b:/run/daiv-sandbox-dialer
+      - state-b:/var/lib/daiv-sandbox
     depends_on: [dialer-b]
 
   dialer-a:
     <<: *dialer
-    volumes: [dialer-a:/run/poc-dialer]
+    volumes: [dialer-a:/run/daiv-sandbox-dialer]
 
   dialer-b:
     <<: *dialer
-    volumes: [dialer-b:/run/poc-dialer]
+    volumes: [dialer-b:/run/daiv-sandbox-dialer]
 
   # R5 points node-a at this forwarder (E2E_NODE_A_DOCKER_HOST) and stops it to take Docker away.
   docker-fault:
@@ -126,13 +129,13 @@ services:
       [
         "python3",
         "/docker_forward.py",
-        "/run/poc-docker/docker.sock",
+        "/run/daiv-sandbox-docker/docker.sock",
         "/var/run/docker.sock",
         "${DOCKER_GID:-999}",
       ]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - docker-fault:/run/poc-docker
+      - docker-fault:/run/daiv-sandbox-docker
       - ./testinfra/docker_forward.py:/docker_forward.py:ro
     healthcheck:
       test:
@@ -140,7 +143,7 @@ services:
           "CMD",
           "python3",
           "-c",
-          "import socket; socket.socket(socket.AF_UNIX).connect('/run/poc-docker/docker.sock')",
+          "import socket; socket.socket(socket.AF_UNIX).connect('/run/daiv-sandbox-docker/docker.sock')",
         ]
       interval: 2s
       timeout: 3s
@@ -148,27 +151,27 @@ services:
       start_period: 30s
       start_interval: 1s
 
-  poc-redis:
+  redis:
     image: alpine:latest
     command: ["nc", "-lk", "-p", "6379", "-e", "cat"]
     init: true
-    networks: [poc-internal]
+    networks: [daiv-sandbox-internal]
 
-  poc-upstream:
-    image: poc-upstream
+  daiv-sandbox-test-upstream:
+    image: daiv-sandbox-test-upstream
     init: true
     secrets:
-      - { source: upstream.crt, target: /run/secrets/poc/upstream.crt }
-      - { source: upstream.key, target: /run/secrets/poc/upstream.key }
+      - { source: upstream.crt, target: /run/secrets/daiv-sandbox/upstream.crt }
+      - { source: upstream.key, target: /run/secrets/daiv-sandbox/upstream.key }
     networks:
-      poc-egress:
-        aliases: [upstream.poc.test]
+      daiv-sandbox-egress:
+        aliases: [upstream.sandbox.test]
 
 networks:
-  poc-internal:
-    name: poc-internal
-  poc-egress:
-    name: poc-egress
+  daiv-sandbox-internal:
+    name: daiv-sandbox-internal
+  daiv-sandbox-egress:
+    name: daiv-sandbox-egress
 
 secrets:
   api-key: { file: ./.secrets/api-key }

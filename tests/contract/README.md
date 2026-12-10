@@ -1,7 +1,7 @@
 # DAIV client contract suite
 
 `test_daiv_client_contract.py` drives DAIV's own sandbox client (`core.sandbox.client.DAIVSandboxClient`), unchanged,
-against the POC routers. It runs under DAIV's interpreter and pytest config, not this repository's.
+against the routers. It runs under DAIV's interpreter and pytest config, not this repository's.
 
 ## Run
 
@@ -30,7 +30,7 @@ The target leaves the DAIV checkout as it found it: `uv run --no-sync`, `PYTHOND
 
 ## What it checks
 
-One test per client method the POC serves: `get_capabilities`, `start_session` (with and without egress),
+One test per client method the service serves: `get_capabilities`, `start_session` (with and without egress),
 `seed_session` (including the already-seeded 409 the client swallows), `fs_ls`, `fs_read`, `fs_grep`, `fs_glob`,
 `fs_write`, `fs_edit`, `run_commands` (with `timeout`), `session_exists`, `close_session` (`force` false and true) and
 `update_egress`, `get_capabilities` with `browser=True` (waiting up to 120 s for the node's browser-image probe),

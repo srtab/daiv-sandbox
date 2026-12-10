@@ -1,4 +1,4 @@
-"""DAIV's own sandbox client (core.sandbox.client.DAIVSandboxClient), unchanged, against the POC routers.
+"""DAIV's own sandbox client (core.sandbox.client.DAIVSandboxClient), unchanged, against the routers.
 
 Runs under DAIV's interpreter and pytest config: `make up contract`. See README.md.
 """
@@ -57,14 +57,14 @@ SANDBOX_URL = os.environ.get("SANDBOX_URL") or "http://localhost:9001"
 NODE_A_URL = "http://localhost:9101"
 
 IMAGE = "python:3.14-slim-trixie"
-CURL_IMAGE = "poc-bench-sandbox"
-UPSTREAM = "upstream.poc.test"
+CURL_IMAGE = "daiv-sandbox-test-bench-sandbox"
+UPSTREAM = "upstream.sandbox.test"
 LOCK_WAIT = 30
 PROBE_WAIT = 120
 DEVTOOLS_WAIT = 30
 SESSION_ID = re.compile(r"node-[ab]\.[0-9a-f]{64}")
-FAULT_CONTAINER = "poc-docker-fault-1"
-FAULT_DOCKER_HOST = "unix:///run/poc-docker/docker.sock"
+FAULT_CONTAINER = "daiv-sandbox-dev-docker-fault-1"
+FAULT_DOCKER_HOST = "unix:///run/daiv-sandbox-docker/docker.sock"
 NODE_A_PRESERVED = ("DAIV_SANDBOX_RUNTIME", "DAIV_SANDBOX_AGENT_DELIVERY")
 
 REPO = "/workspace/repo"
@@ -550,7 +550,7 @@ async def test_held_lock_is_409_and_transient(client: DAIVSandboxClient, session
 
 
 def recreate_node_a(docker_host: str) -> None:
-    out = docker("inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", "poc-node-a-1")
+    out = docker("inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", "daiv-sandbox-dev-node-a-1")
     env = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
     preserved = [f"{name}={env.get(name, '')}" for name in NODE_A_PRESERVED]
     make("recreate-node-a", f"E2E_NODE_A_DOCKER_HOST={docker_host}", *preserved)

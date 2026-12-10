@@ -312,8 +312,8 @@ func TestSandboxSettings(t *testing.T) {
 		t.Errorf("Env %v", cfg.Env)
 	}
 	ws := cfg.Labels[labelWorkspace]
-	if cfg.Labels[labelNode] != testNode || cfg.Labels[labelKind] != "sandbox" || !strings.HasPrefix(ws, "daiv-poc-ws-") ||
-		len(ws) != len("daiv-poc-ws-")+32 {
+	if cfg.Labels[labelNode] != testNode || cfg.Labels[labelKind] != "sandbox" || !strings.HasPrefix(ws, "daiv-sandbox-ws-") ||
+		len(ws) != len("daiv-sandbox-ws-")+32 {
 		t.Errorf("labels %v", cfg.Labels)
 	}
 	mounts := map[string]container.MountPoint{}
