@@ -4,8 +4,9 @@
 #   daiv_sandbox_node_api_key    the key the router and the nodes share
 #   daiv_sandbox_egress_ca_cert  the egress CA certificate (PEM)
 #   daiv_sandbox_egress_ca_key   the egress CA private key (PEM)
-# The image assumes the docker group is GID 991; stack files cannot set group_add. On a host with another GID, run
-# docker service update --group-add <gid> daiv-sandbox_sandboxd after deploying (getent group docker | cut -d: -f3).
+# Set DOCKER_GID to the hosts' docker group before deploying: export DOCKER_GID=$(getent group docker | cut -d: -f3)
+# (default 991). With mode: global every host must share that GID; otherwise build the image per host group with
+# --build-arg DOCKER_GID=<gid> (the Dockerfile has that ARG).
 # Deploy with: docker stack deploy -c deploy/stack.yml daiv-sandbox
 # Every setting is listed in env.example.
 services:
@@ -32,6 +33,7 @@ services:
 
   sandboxd:
     image: ghcr.io/srtab/daiv-sandbox:1.0
+    user: "1001:${DOCKER_GID:-991}"
     environment:
       DAIV_SANDBOX_ROUTERS: tasks.router:8000
       DAIV_SANDBOX_EGRESS_PROXY_NETWORK: daiv-sandbox-egress
