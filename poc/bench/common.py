@@ -196,6 +196,8 @@ def _first_line(*cmd: str) -> str | None:
 
 
 def environment(runtime: str, quick: bool) -> dict:
+    import baseline
+
     meminfo = Path("/proc/meminfo").read_text()
     cpuinfo = Path("/proc/cpuinfo").read_text()
     images = [
@@ -204,8 +206,8 @@ def environment(runtime: str, quick: bool) -> dict:
         "poc-dialer",
         "poc-upstream",
         BENCH_IMAGE,
-        "poc-sidecar-baseline",
-        BASELINE_CONTAINER,
+        baseline.IMAGE,
+        baseline.BASELINE_SIDECAR,
         DEFAULT_IMAGE,
         BUSYBOX_IMAGE,
     ]
