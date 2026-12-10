@@ -133,7 +133,10 @@ func (a *Announcer) advertiseURL() (string, error) {
 		a.advertise = u
 	}
 	a.mu.Unlock()
+	var dnsErr *net.DNSError
 	switch {
+	case err != nil && !failed && errors.As(err, &dnsErr):
+		slog.Warn("announce waiting: the router name does not resolve yet; retrying at the next announce", "error", err)
 	case err != nil && !failed:
 		slog.Warn("announce skipped: cannot derive the advertise URL; set DAIV_SANDBOX_ADVERTISE_URL", "error", err)
 	case err == nil:

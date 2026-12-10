@@ -425,6 +425,27 @@ func TestAnnounceStartsOnceRouterNameResolves(t *testing.T) {
 	}
 }
 
+func TestAdvertiseWarningForUnresolvedRouterName(t *testing.T) {
+	logs := &logRecorder{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logs))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	cfg := announceCfg(t, "tasks.router:8000")
+	cfg.AdvertiseURL, cfg.Listen = "", ":8000"
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(nil), http.DefaultClient)
+	a.localAddr = func(string) (string, error) {
+		return "", &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "tasks.router", IsNotFound: true}}
+	}
+	a.AnnounceOnce(testCtx(t))
+	lines := logs.lines()
+	if len(lines) != 1 || !strings.Contains(lines[0], "does not resolve yet") || !strings.Contains(lines[0], "retry") ||
+		strings.Contains(lines[0], "DAIV_SANDBOX_ADVERTISE_URL") {
+		t.Fatalf("want a retry notice without the setting advice: %q", lines)
+	}
+}
+
 type announced struct {
 	sessions int
 	draining bool
