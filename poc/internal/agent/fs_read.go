@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -71,11 +73,12 @@ func splitLines(s string) []string {
 	return lines
 }
 
-func readPage(s string, offset, limit int) (content string, total, count int) {
+func readPage(s []byte, offset, limit int) (content []byte, total, count int) {
 	if content, total, count, ok := pageFast(s, offset, limit); ok {
 		return content, total, count
 	}
-	return pageSlow(s, offset, limit)
+	page, total, count := pageSlow(string(s), offset, limit)
+	return []byte(page), total, count
 }
 
 func pageSlow(s string, offset, limit int) (content string, total, count int) {
@@ -91,41 +94,36 @@ func pageSlow(s string, offset, limit int) (content string, total, count int) {
 	return strings.Join(page, "\n"), len(lines), len(page)
 }
 
-func pageFast(s string, offset, limit int) (content string, total, count int, ok bool) {
-	newlines := 0
-	for i := 0; i < len(s); i++ {
-		switch b := s[i]; {
-		case b == '\n':
-			newlines++
-		case b < 0x20:
-			if b == '\r' || b == '\v' || b == '\f' || (b >= 0x1c && b <= 0x1e) {
-				return "", 0, 0, false
-			}
-		case b == 0xC2:
-			if i+1 < len(s) && s[i+1] == 0x85 {
-				return "", 0, 0, false
-			}
-		case b == 0xE2:
-			if i+2 < len(s) && s[i+1] == 0x80 && (s[i+2] == 0xA8 || s[i+2] == 0xA9) {
-				return "", 0, 0, false
-			}
+// lineBreakLead marks the first byte of every line break splitLines knows other than \n.
+var lineBreakLead = [256]bool{'\r': true, '\v': true, '\f': true, 0x1c: true, 0x1d: true, 0x1e: true, 0xC2: true, 0xE2: true}
+
+func pageFast(s []byte, offset, limit int) (content []byte, total, count int, ok bool) {
+	for i, b := range s {
+		if !lineBreakLead[b] {
+			continue
+		}
+		switch {
+		case b == 0xC2 && (i+1 >= len(s) || s[i+1] != 0x85):
+		case b == 0xE2 && (i+2 >= len(s) || s[i+1] != 0x80 || (s[i+2] != 0xA8 && s[i+2] != 0xA9)):
+		default:
+			return nil, 0, 0, false
 		}
 	}
-	total = newlines
+	total = bytes.Count(s, []byte{'\n'})
 	if s[len(s)-1] != '\n' {
 		total++
 	}
 	if offset >= total {
-		return "", total, 0, true
+		return nil, total, 0, true
 	}
 	count = min(limit, total-offset)
 	start := 0
 	for range offset {
-		start += strings.IndexByte(s[start:], '\n') + 1
+		start += bytes.IndexByte(s[start:], '\n') + 1
 	}
 	stop := start
 	for range count {
-		next := strings.IndexByte(s[stop:], '\n')
+		next := bytes.IndexByte(s[stop:], '\n')
 		if next < 0 {
 			stop = len(s)
 			break
@@ -184,7 +182,7 @@ func (w *Workspace) ReadRaw(req api.FsReadRequest) (api.FsReadResponse, []byte) 
 	if limit <= 0 {
 		limit = readDefaultLimit
 	}
-	content, total, count := readPage(string(raw), offset, limit)
+	content, total, count := readPage(raw, offset, limit)
 	if offset > 0 && count == 0 {
 		resp.Encoding = nil
 		resp.Error = fsErr(api.FsInvalidOffset, "Line offset %d exceeds file length (%d lines)", offset, total)
@@ -192,14 +190,14 @@ func (w *Workspace) ReadRaw(req api.FsReadRequest) (api.FsReadResponse, []byte) 
 	}
 	endLine := offset + count
 	if len(content) > ReadMaxBytes {
-		cut := []byte(content)[:ReadMaxBytes-len(readTruncMarker)]
+		cut := content[:ReadMaxBytes-len(readTruncMarker)]
 		for len(cut) > 0 && !utf8.Valid(cut) {
 			cut = cut[:len(cut)-1]
 		}
-		content = string(cut) + readTruncMarker
-		endLine = offset + strings.Count(string(cut), "\n")
+		content = append(slices.Clip(cut), readTruncMarker...)
+		endLine = offset + bytes.Count(cut, []byte{'\n'})
 		resp.Truncated = true
 	}
 	resp.TotalLines, resp.EndLine = &total, &endLine
-	return resp, []byte(content)
+	return resp, content
 }

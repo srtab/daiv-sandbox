@@ -889,16 +889,21 @@ func TestReadPageFastPathMatchesSlow(t *testing.T) {
 		{"single newline", "\n", true},
 		{"single line", "abc", true},
 		{"utf8 text", "caf\u00e9\n\u4e16\u754c\n\u00c3\n", true},
+		{"lead bytes of other characters", "\u00a9 \u201cq\u201d \u2026\n\u00a0", true},
 		{"crlf", numbered(20, "\r\n"), false},
 		{"lone cr", "a\rb\nc", false},
 		{"vt", "a\vb\nc\n", false},
 		{"ff", "a\nb\fc\n", false},
-		{"fs gs rs", "a\x1cb\x1dc\x1ed\n", false},
+		{"fs", "a\x1cb\n", false},
+		{"gs", "a\x1db\n", false},
+		{"rs", "a\x1eb\n", false},
 		{"nel", "a\u0085b\n", false},
 		{"line separator", "a\nb\u2028c\nd", false},
 		{"paragraph separator", "a\u2029b\n", false},
 		{"mixed", "a\nb\vc\r\nd\u2028e\f", false},
 		{"separator after the page", numbered(10, "\n") + "x\ry\n", false},
+		{"nel last", "a\n\u0085", false},
+		{"line separator last", "a\u2028", false},
 	}
 	offsets := []int{0, 1, 3, 9, 10, 11, 49, 50, 51, 100}
 	limits := []int{1, 2, 7, 2000, math.MaxInt}
@@ -908,12 +913,12 @@ func TestReadPageFastPathMatchesSlow(t *testing.T) {
 			for _, offset := range offsets {
 				for _, limit := range limits {
 					wantContent, wantTotal, wantCount := pageSlow(c.content, offset, limit)
-					gotContent, gotTotal, gotCount := readPage(c.content, offset, limit)
-					if gotContent != wantContent || gotTotal != wantTotal || gotCount != wantCount {
+					got, gotTotal, gotCount := readPage([]byte(c.content), offset, limit)
+					if gotContent := string(got); gotContent != wantContent || gotTotal != wantTotal || gotCount != wantCount {
 						t.Fatalf("offset=%d limit=%d: got (%q, %d, %d), want (%q, %d, %d)",
 							offset, limit, gotContent, gotTotal, gotCount, wantContent, wantTotal, wantCount)
 					}
-					if _, _, _, ok := pageFast(c.content, offset, limit); ok {
+					if _, _, _, ok := pageFast([]byte(c.content), offset, limit); ok {
 						fastUsed = true
 					}
 				}
