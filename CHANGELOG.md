@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-10
+
 ### Changed
 
 - The service image is now built on Debian trixie (`python:3.14.7-slim-trixie`) instead of bookworm. Its OpenSSL goes from 3.0 to 3.5, so the service's outbound TLS connections (Sentry, Redis over `rediss://`, a Docker daemon reached over TLS) now offer hybrid post-quantum key exchange (`X25519MLKEM768`), and fall back to `X25519` for servers that don't support it. See `QUANTUM_SAFE.md`.
@@ -391,7 +393,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Implemented core functionalities for sandbox sessions using Docker.
 - Added API endpoint to run commands in a sandboxed container.
 
-[Unreleased]: https://github.com/srtab/daiv-sandbox/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/srtab/daiv-sandbox/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/srtab/daiv-sandbox/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/srtab/daiv-sandbox/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/srtab/daiv-sandbox/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/srtab/daiv-sandbox/compare/v0.3.1...v0.4.0

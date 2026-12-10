@@ -100,7 +100,7 @@ def test_egress_defaults():
 
 
 def test_egress_proxy_image_default():
-    assert Settings.model_fields["EGRESS_PROXY_IMAGE"].default == "ghcr.io/srtab/daiv-sandbox-egress:0.6.0"
+    assert Settings.model_fields["EGRESS_PROXY_IMAGE"].default == "ghcr.io/srtab/daiv-sandbox-egress:0.6.1"
 
 
 @pytest.mark.parametrize("field", ["EGRESS_PROXY_PORT", "EGRESS_PROXY_CPUS", "EGRESS_PROXY_MEMORY_BYTES"])
@@ -112,7 +112,7 @@ def test_egress_proxy_numeric_settings_reject_nonpositive(field):
 
 
 def test_browser_defaults():
-    assert Settings.model_fields["BROWSER_IMAGE"].default == "ghcr.io/srtab/daiv-sandbox-browser:0.6.0"
+    assert Settings.model_fields["BROWSER_IMAGE"].default == "ghcr.io/srtab/daiv-sandbox-browser:0.6.1"
     assert settings.BROWSER_START_TIMEOUT_SECONDS == 20
 
 
