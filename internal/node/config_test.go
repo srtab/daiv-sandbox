@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -11,18 +12,18 @@ import (
 )
 
 var configEnv = []string{
-	"POC_NODE", "POC_LISTEN", "POC_API_KEY", "POC_RUNTIME", "POC_STATE_DIR", "POC_CA_CERT_FILE", "POC_CA_KEY_FILE",
-	"POC_DIALER_SOCKET", "POC_UPSTREAM_EXTRA_CA_FILE", "POC_FRAME_TAP_FILE", "POC_AGENT_DELIVERY", "POC_RUN_UID",
-	"POC_RUN_GID", "POC_PIDS_LIMIT", "POC_LOCK_WAIT_SECONDS", "POC_COMMAND_TIMEOUT",
-	"POC_LINK_KEEPALIVE_SECONDS", "POC_LINK_WRITE_TIMEOUT_SECONDS", "POC_DEFAULT_CPUS",
-	"POC_BROWSER_IMAGE", "POC_BROWSER_START_TIMEOUT_SECONDS", "POC_BROWSER_PIDS_LIMIT",
-	"POC_API_KEY_FILE", "POC_LOG_LEVEL", "POC_SENTRY_DSN", "POC_SENTRY_DSN_FILE", "POC_ENVIRONMENT",
-	"POC_SENTRY_TRACES_SAMPLE_RATE", "POC_SENTRY_SEND_DEFAULT_PII",
-	"POC_DOCKER_TIMEOUT_SECONDS", "POC_IMAGE_PULL_TIMEOUT_SECONDS", "POC_STOP_TIMEOUT_SECONDS",
-	"POC_DOCKER_CONFIG", "DOCKER_CONFIG",
-	"POC_REAPER_ENABLED", "POC_REAPER_INTERVAL_SECONDS", "POC_SESSION_GRACE_SECONDS", "POC_MAX_STOPPED_SESSIONS",
-	"POC_RUNNING_SESSION_MAX_IDLE_SECONDS",
-	"POC_ROUTERS", "POC_ADVERTISE_URL", "POC_ANNOUNCE_INTERVAL_SECONDS",
+	"DAIV_SANDBOX_NODE", "DAIV_SANDBOX_HOST", "DAIV_SANDBOX_PORT", "DAIV_SANDBOX_API_KEY", "DAIV_SANDBOX_RUNTIME", "DAIV_SANDBOX_STATE_DIR", "DAIV_SANDBOX_EGRESS_CA_CERT_FILE", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE",
+	"DAIV_SANDBOX_DIALER_SOCKET", "DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", "DAIV_SANDBOX_AGENT_DELIVERY", "DAIV_SANDBOX_RUN_UID",
+	"DAIV_SANDBOX_RUN_GID", "DAIV_SANDBOX_PIDS_LIMIT", "DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS", "DAIV_SANDBOX_COMMAND_TIMEOUT",
+	"DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS", "DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS", "DAIV_SANDBOX_DEFAULT_CPUS",
+	"DAIV_SANDBOX_BROWSER_IMAGE", "DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS", "DAIV_SANDBOX_BROWSER_PIDS_LIMIT",
+	"DAIV_SANDBOX_API_KEY_FILE", "DAIV_SANDBOX_LOG_LEVEL", "DAIV_SANDBOX_SENTRY_DSN", "DAIV_SANDBOX_SENTRY_DSN_FILE", "DAIV_SANDBOX_ENVIRONMENT",
+	"DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE", "DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII",
+	"DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS", "DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS", "DAIV_SANDBOX_STOP_TIMEOUT_SECONDS",
+	"DAIV_SANDBOX_DOCKER_CONFIG", "DOCKER_CONFIG",
+	"DAIV_SANDBOX_REAPER_ENABLED", "DAIV_SANDBOX_REAPER_INTERVAL_SECONDS", "DAIV_SANDBOX_SESSION_GRACE_SECONDS", "DAIV_SANDBOX_MAX_STOPPED_SESSIONS",
+	"DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS",
+	"DAIV_SANDBOX_ROUTERS", "DAIV_SANDBOX_ADVERTISE_URL", "DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS",
 }
 
 func setEnv(t *testing.T, kv map[string]string) {
@@ -37,13 +38,13 @@ func setEnv(t *testing.T, kv map[string]string) {
 }
 
 func TestLoadConfig(t *testing.T) {
-	setEnv(t, map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"})
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k"})
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Config{
-		Node: "node-a", Listen: ":8000", APIKey: "k", Runtime: "runsc", StateDir: "/var/lib/poc",
+		Node: "node-a", Listen: "0.0.0.0:8000", APIKey: "k", Runtime: "runsc", StateDir: "/var/lib/daiv-sandbox",
 		AgentDelivery: DeliveryVolume, RunUID: 1000, RunGID: 1000, PidsLimit: 512, LockWait: 30 * time.Second,
 		LinkKeepAlive: 15 * time.Second, LinkWriteTimeout: 10 * time.Second, DefaultCpus: 2,
 		BrowserImage: defaultBrowserImage, BrowserStartTimeout: 20 * time.Second,
@@ -58,24 +59,24 @@ func TestLoadConfig(t *testing.T) {
 	}
 
 	setEnv(t, map[string]string{
-		"POC_NODE": "node-b", "POC_LISTEN": ":9102", "POC_API_KEY": "k2", "POC_RUNTIME": "runc", "POC_STATE_DIR": "/s",
-		"POC_CA_CERT_FILE": "/ca.crt", "POC_CA_KEY_FILE": "/ca.key", "POC_DIALER_SOCKET": "/d.sock",
-		"POC_UPSTREAM_EXTRA_CA_FILE": "/up.crt", "POC_FRAME_TAP_FILE": "/tap", "POC_AGENT_DELIVERY": "copy",
-		"POC_RUN_UID": "1001", "POC_RUN_GID": "1002", "POC_PIDS_LIMIT": "64", "POC_LOCK_WAIT_SECONDS": "0.5",
-		"POC_COMMAND_TIMEOUT": "600", "POC_LINK_KEEPALIVE_SECONDS": "20", "POC_LINK_WRITE_TIMEOUT_SECONDS": "5",
-		"POC_DEFAULT_CPUS": "0.5", "POC_BROWSER_IMAGE": "browser:dev", "POC_BROWSER_START_TIMEOUT_SECONDS": "2.5",
-		"POC_BROWSER_PIDS_LIMIT": "256", "POC_LOG_LEVEL": "debug", "POC_SENTRY_DSN": "https://k@o.example/1",
-		"POC_ENVIRONMENT": "local", "POC_SENTRY_TRACES_SAMPLE_RATE": "0.25", "POC_SENTRY_SEND_DEFAULT_PII": "true",
-		"POC_DOCKER_TIMEOUT_SECONDS": "30", "POC_IMAGE_PULL_TIMEOUT_SECONDS": "120", "POC_STOP_TIMEOUT_SECONDS": "5",
-		"POC_DOCKER_CONFIG": "/cfg.json", "POC_REAPER_ENABLED": "0", "POC_REAPER_INTERVAL_SECONDS": "60",
-		"POC_SESSION_GRACE_SECONDS": "0", "POC_MAX_STOPPED_SESSIONS": "0", "POC_RUNNING_SESSION_MAX_IDLE_SECONDS": "0",
+		"DAIV_SANDBOX_NODE": "node-b", "DAIV_SANDBOX_HOST": "10.0.0.2", "DAIV_SANDBOX_PORT": "9102", "DAIV_SANDBOX_API_KEY": "k2", "DAIV_SANDBOX_RUNTIME": "runc", "DAIV_SANDBOX_STATE_DIR": "/s",
+		"DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/ca.crt", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/ca.key", "DAIV_SANDBOX_DIALER_SOCKET": "/d.sock",
+		"DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE": "/up.crt", "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE": "/tap", "DAIV_SANDBOX_AGENT_DELIVERY": "copy",
+		"DAIV_SANDBOX_RUN_UID": "1001", "DAIV_SANDBOX_RUN_GID": "1002", "DAIV_SANDBOX_PIDS_LIMIT": "64", "DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS": "0.5",
+		"DAIV_SANDBOX_COMMAND_TIMEOUT": "600", "DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS": "20", "DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS": "5",
+		"DAIV_SANDBOX_DEFAULT_CPUS": "0.5", "DAIV_SANDBOX_BROWSER_IMAGE": "browser:dev", "DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS": "2.5",
+		"DAIV_SANDBOX_BROWSER_PIDS_LIMIT": "256", "DAIV_SANDBOX_LOG_LEVEL": "debug", "DAIV_SANDBOX_SENTRY_DSN": "https://k@o.example/1",
+		"DAIV_SANDBOX_ENVIRONMENT": "local", "DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "0.25", "DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII": "true",
+		"DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS": "30", "DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS": "120", "DAIV_SANDBOX_STOP_TIMEOUT_SECONDS": "5",
+		"DAIV_SANDBOX_DOCKER_CONFIG": "/cfg.json", "DAIV_SANDBOX_REAPER_ENABLED": "0", "DAIV_SANDBOX_REAPER_INTERVAL_SECONDS": "60",
+		"DAIV_SANDBOX_SESSION_GRACE_SECONDS": "0", "DAIV_SANDBOX_MAX_STOPPED_SESSIONS": "0", "DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS": "0",
 	})
 	cfg, err = LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 	want = Config{
-		Node: "node-b", Listen: ":9102", APIKey: "k2", Runtime: "runc", StateDir: "/s", CACertFile: "/ca.crt",
+		Node: "node-b", Listen: "10.0.0.2:9102", APIKey: "k2", Runtime: "runc", StateDir: "/s", CACertFile: "/ca.crt",
 		CAKeyFile: "/ca.key", DialerSocket: "/d.sock", UpstreamExtraCAFile: "/up.crt", FrameTapFile: "/tap",
 		AgentDelivery: DeliveryCopy, RunUID: 1001, RunGID: 1002, PidsLimit: 64, LockWait: 500 * time.Millisecond,
 		CommandTimeout: 10 * time.Minute, LinkKeepAlive: 20 * time.Second, LinkWriteTimeout: 5 * time.Second,
@@ -90,41 +91,41 @@ func TestLoadConfig(t *testing.T) {
 	}
 
 	for _, bad := range []map[string]string{
-		{"POC_NODE": ""},
-		{"POC_NODE": "node.a"},
-		{"POC_API_KEY": ""},
-		{"POC_AGENT_DELIVERY": "scp"},
-		{"POC_RUN_UID": "x"},
-		{"POC_RUN_GID": "-1"},
-		{"POC_RUN_UID": "2147483648"},
-		{"POC_RUN_GID": "9223372036854775807"},
-		{"POC_MAX_STOPPED_SESSIONS": "2147483648"},
-		{"POC_PIDS_LIMIT": "0"},
-		{"POC_LOCK_WAIT_SECONDS": "soon"},
-		{"POC_LOCK_WAIT_SECONDS": "-1"},
-		{"POC_COMMAND_TIMEOUT": "-5"},
-		{"POC_COMMAND_TIMEOUT": "1.5"},
-		{"POC_LINK_KEEPALIVE_SECONDS": "0"},
-		{"POC_LINK_KEEPALIVE_SECONDS": "-1"},
-		{"POC_LINK_KEEPALIVE_SECONDS": "x"},
-		{"POC_LINK_WRITE_TIMEOUT_SECONDS": "0"},
-		{"POC_LINK_WRITE_TIMEOUT_SECONDS": "-1"},
-		{"POC_LINK_WRITE_TIMEOUT_SECONDS": "x"},
-		{"POC_DEFAULT_CPUS": "-1"},
-		{"POC_DEFAULT_CPUS": "x"},
-		{"POC_BROWSER_START_TIMEOUT_SECONDS": "0"},
-		{"POC_BROWSER_START_TIMEOUT_SECONDS": "x"},
-		{"POC_BROWSER_PIDS_LIMIT": "0"},
-		{"POC_CA_CERT_FILE": "/ca.crt"},
-		{"POC_CA_KEY_FILE": "/ca.key"},
-		{"POC_SENTRY_TRACES_SAMPLE_RATE": "1.5"},
-		{"POC_SENTRY_TRACES_SAMPLE_RATE": "x"},
-		{"POC_SENTRY_SEND_DEFAULT_PII": "maybe"},
-		{"POC_DOCKER_TIMEOUT_SECONDS": "0"},
-		{"POC_IMAGE_PULL_TIMEOUT_SECONDS": "0"},
-		{"POC_STOP_TIMEOUT_SECONDS": "-1"},
+		{"DAIV_SANDBOX_NODE": ""},
+		{"DAIV_SANDBOX_NODE": "node.a"},
+		{"DAIV_SANDBOX_API_KEY": ""},
+		{"DAIV_SANDBOX_AGENT_DELIVERY": "scp"},
+		{"DAIV_SANDBOX_RUN_UID": "x"},
+		{"DAIV_SANDBOX_RUN_GID": "-1"},
+		{"DAIV_SANDBOX_RUN_UID": "2147483648"},
+		{"DAIV_SANDBOX_RUN_GID": "9223372036854775807"},
+		{"DAIV_SANDBOX_MAX_STOPPED_SESSIONS": "2147483648"},
+		{"DAIV_SANDBOX_PIDS_LIMIT": "0"},
+		{"DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS": "soon"},
+		{"DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS": "-1"},
+		{"DAIV_SANDBOX_COMMAND_TIMEOUT": "-5"},
+		{"DAIV_SANDBOX_COMMAND_TIMEOUT": "1.5"},
+		{"DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS": "0"},
+		{"DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS": "-1"},
+		{"DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS": "x"},
+		{"DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS": "0"},
+		{"DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS": "-1"},
+		{"DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS": "x"},
+		{"DAIV_SANDBOX_DEFAULT_CPUS": "-1"},
+		{"DAIV_SANDBOX_DEFAULT_CPUS": "x"},
+		{"DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS": "0"},
+		{"DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS": "x"},
+		{"DAIV_SANDBOX_BROWSER_PIDS_LIMIT": "0"},
+		{"DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/ca.crt"},
+		{"DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/ca.key"},
+		{"DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "1.5"},
+		{"DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "x"},
+		{"DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII": "maybe"},
+		{"DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS": "0"},
+		{"DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS": "0"},
+		{"DAIV_SANDBOX_STOP_TIMEOUT_SECONDS": "-1"},
 	} {
-		env := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
+		env := map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k"}
 		for k, v := range bad {
 			env[k] = v
 		}
@@ -136,7 +137,7 @@ func TestLoadConfig(t *testing.T) {
 }
 
 func validEnv(extra map[string]string) map[string]string {
-	env := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
+	env := map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k"}
 	for k, v := range extra {
 		env[k] = v
 	}
@@ -165,7 +166,7 @@ func writeSecret(t *testing.T, content string) string {
 }
 
 func TestConfigAPIKeyFromFile(t *testing.T) {
-	setEnv(t, map[string]string{"POC_NODE": "node-a", "POC_API_KEY_FILE": writeSecret(t, "k\n")})
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY_FILE": writeSecret(t, "k\n")})
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +177,7 @@ func TestConfigAPIKeyFromFile(t *testing.T) {
 }
 
 func TestConfigSentryDSNFromFile(t *testing.T) {
-	setEnv(t, validEnv(map[string]string{"POC_SENTRY_DSN_FILE": writeSecret(t, "https://k@o.example/1\n")}))
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_SENTRY_DSN_FILE": writeSecret(t, "https://k@o.example/1\n")}))
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -187,25 +188,25 @@ func TestConfigSentryDSNFromFile(t *testing.T) {
 }
 
 func TestConfigAPIKeyBothFormsRejected(t *testing.T) {
-	setEnv(t, validEnv(map[string]string{"POC_API_KEY_FILE": writeSecret(t, "other")}))
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_API_KEY_FILE": writeSecret(t, "other")}))
 	_, err := LoadConfig()
-	if err == nil || !strings.Contains(err.Error(), "POC_API_KEY_FILE") {
+	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_API_KEY_FILE") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestConfigRejectsBadLogLevel(t *testing.T) {
-	setEnv(t, validEnv(map[string]string{"POC_LOG_LEVEL": "loud"}))
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_LOG_LEVEL": "loud"}))
 	_, err := LoadConfig()
-	if err == nil || !strings.Contains(err.Error(), "POC_LOG_LEVEL") {
+	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_LOG_LEVEL") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestConfigRejectsBadEnvironment(t *testing.T) {
-	setEnv(t, validEnv(map[string]string{"POC_ENVIRONMENT": "staging"}))
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_ENVIRONMENT": "staging"}))
 	_, err := LoadConfig()
-	if err == nil || !strings.Contains(err.Error(), "POC_ENVIRONMENT") {
+	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_ENVIRONMENT") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -222,7 +223,7 @@ func TestConfigDockerTimeoutDefaults(t *testing.T) {
 }
 
 func TestConfigStopTimeoutZeroAllowed(t *testing.T) {
-	setEnv(t, validEnv(map[string]string{"POC_STOP_TIMEOUT_SECONDS": "0"}))
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_STOP_TIMEOUT_SECONDS": "0"}))
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +234,7 @@ func TestConfigStopTimeoutZeroAllowed(t *testing.T) {
 }
 
 func TestConfigDockerConfigDefault(t *testing.T) {
-	base := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
+	base := map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k"}
 	cases := []struct {
 		name string
 		env  map[string]string
@@ -241,7 +242,7 @@ func TestConfigDockerConfigDefault(t *testing.T) {
 	}{
 		{"home", map[string]string{"HOME": "/h"}, "/h/.docker/config.json"},
 		{"docker config dir", map[string]string{"HOME": "/h", "DOCKER_CONFIG": "/d"}, "/d/config.json"},
-		{"explicit wins", map[string]string{"HOME": "/h", "DOCKER_CONFIG": "/d", "POC_DOCKER_CONFIG": "/x.json"}, "/x.json"},
+		{"explicit wins", map[string]string{"HOME": "/h", "DOCKER_CONFIG": "/d", "DAIV_SANDBOX_DOCKER_CONFIG": "/x.json"}, "/x.json"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -279,11 +280,11 @@ func TestConfigReaperDefaults(t *testing.T) {
 
 func TestConfigReaperRejectsBadValues(t *testing.T) {
 	for name, value := range map[string]string{
-		"POC_REAPER_INTERVAL_SECONDS":          "0",
-		"POC_SESSION_GRACE_SECONDS":            "-1",
-		"POC_MAX_STOPPED_SESSIONS":             "-1",
-		"POC_RUNNING_SESSION_MAX_IDLE_SECONDS": "-1",
-		"POC_REAPER_ENABLED":                   "maybe",
+		"DAIV_SANDBOX_REAPER_INTERVAL_SECONDS":          "0",
+		"DAIV_SANDBOX_SESSION_GRACE_SECONDS":            "-1",
+		"DAIV_SANDBOX_MAX_STOPPED_SESSIONS":             "-1",
+		"DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS": "-1",
+		"DAIV_SANDBOX_REAPER_ENABLED":                   "maybe",
 	} {
 		setEnv(t, validEnv(map[string]string{name: value}))
 		if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), name) {
@@ -293,7 +294,7 @@ func TestConfigReaperRejectsBadValues(t *testing.T) {
 }
 
 func TestConfigAnnounceDefaults(t *testing.T) {
-	setEnv(t, map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"})
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k"})
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -305,7 +306,7 @@ func TestConfigAnnounceDefaults(t *testing.T) {
 
 func TestConfigDoesNotResolveRouters(t *testing.T) {
 	setEnv(t, map[string]string{
-		"POC_NODE": "node-a", "POC_API_KEY": "k", "POC_ROUTERS": "no-such-host.invalid:9000",
+		"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_ROUTERS": "no-such-host.invalid:9000",
 	})
 	cfg, err := LoadConfig()
 	if err != nil {
@@ -318,8 +319,8 @@ func TestConfigDoesNotResolveRouters(t *testing.T) {
 
 func TestConfigAnnounceOverrides(t *testing.T) {
 	setEnv(t, map[string]string{
-		"POC_NODE": "node-a", "POC_API_KEY": "k", "POC_ROUTERS": "a:1, b:2", "POC_ADVERTISE_URL": "http://n1:8000",
-		"POC_ANNOUNCE_INTERVAL_SECONDS": "2",
+		"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_ROUTERS": "a:1, b:2", "DAIV_SANDBOX_ADVERTISE_URL": "http://n1:8000",
+		"DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS": "2",
 	})
 	cfg, err := LoadConfig()
 	if err != nil {
@@ -330,11 +331,11 @@ func TestConfigAnnounceOverrides(t *testing.T) {
 	}
 
 	for _, bad := range []map[string]string{
-		{"POC_ROUTERS": "nohostport"},
-		{"POC_ROUTERS": "r:1", "POC_ADVERTISE_URL": "n1:8000"},
-		{"POC_ANNOUNCE_INTERVAL_SECONDS": "0"},
+		{"DAIV_SANDBOX_ROUTERS": "nohostport"},
+		{"DAIV_SANDBOX_ROUTERS": "r:1", "DAIV_SANDBOX_ADVERTISE_URL": "n1:8000"},
+		{"DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS": "0"},
 	} {
-		env := map[string]string{"POC_NODE": "node-a", "POC_API_KEY": "k"}
+		env := map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k"}
 		for k, v := range bad {
 			env[k] = v
 		}
@@ -346,12 +347,74 @@ func TestConfigAnnounceOverrides(t *testing.T) {
 }
 
 func TestConfigBrowserImageDefault(t *testing.T) {
-	setEnv(t, map[string]string{"POC_NODE": "n", "POC_API_KEY": "k"})
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "n", "DAIV_SANDBOX_API_KEY": "k"})
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.BrowserImage != defaultBrowserImage {
 		t.Fatalf("BrowserImage = %q, want %q", cfg.BrowserImage, defaultBrowserImage)
+	}
+}
+
+func TestListenFromHostAndPort(t *testing.T) {
+	setEnv(t, map[string]string{
+		"DAIV_SANDBOX_NODE": "n", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_HOST": "127.0.0.1", "DAIV_SANDBOX_PORT": "9100",
+	})
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Listen != "127.0.0.1:9100" {
+		t.Fatalf("Listen = %q", cfg.Listen)
+	}
+
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "n", "DAIV_SANDBOX_API_KEY": "k"})
+	if cfg, err = LoadConfig(); err != nil || cfg.Listen != "0.0.0.0:8000" {
+		t.Fatalf("default Listen = %q, %v", cfg.Listen, err)
+	}
+}
+
+func TestListenRejectsBadPort(t *testing.T) {
+	for _, port := range []string{"x", "0", "70000", "-1"} {
+		setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "n", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_PORT": port})
+		if _, err := LoadConfig(); err == nil {
+			t.Errorf("accepted port %q", port)
+		}
+	}
+}
+
+func TestStartWarnsAboutUnusedSettings(t *testing.T) {
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "n", "DAIV_SANDBOX_API_KEY": "k"})
+	t.Setenv("DAIV_SANDBOX_REDIS_URL", "x")
+	t.Setenv("DAIV_SANDBOX_TYPO", "y")
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	_, used, err := LoadConfigUsed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	WarnUnused(used)
+
+	out := buf.String()
+	if strings.Count(out, "\n") != 1 || !strings.Contains(out, "level=WARN") || !strings.Contains(out, `msg="settings ignored"`) ||
+		!strings.Contains(out, "retired=[DAIV_SANDBOX_REDIS_URL]") || !strings.Contains(out, "unknown=[DAIV_SANDBOX_TYPO]") {
+		t.Fatalf("log output:\n%s", out)
+	}
+}
+
+func TestWarnUnusedIsSilentWhenClean(t *testing.T) {
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "n", "DAIV_SANDBOX_API_KEY": "k"})
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	_, used, _ := LoadConfigUsed()
+	WarnUnused(used)
+	if buf.Len() != 0 {
+		t.Fatalf("log output: %s", buf.String())
 	}
 }

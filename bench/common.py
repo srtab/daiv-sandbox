@@ -31,7 +31,7 @@ SECRETS = REPO_ROOT / ".secrets"
 RESULTS_ROOT = BENCH_DIR / "results"
 CORPUS_CACHE = BENCH_DIR / ".cache"
 
-TODAY_PORT = int(os.environ.get("POC_TODAY_PORT") or 8888)
+TODAY_PORT = int(os.environ.get("BASELINE_PORT") or 8888)
 TODAY_URL = f"http://localhost:{TODAY_PORT}"
 ROUTER_URL = "http://localhost:9001"
 NODE_A_URL = "http://localhost:9101"
@@ -144,7 +144,7 @@ def egress_token_of(sid: str) -> str | None:
 
 
 def make_poc(target: str, env: dict | None = None) -> None:
-    """Runs a Makefile target, streaming its output, with POC_* overrides in env."""
+    """Runs a Makefile target, streaming its output, with DAIV_SANDBOX_* overrides in env."""
     subprocess.run(["make", "-C", str(REPO_ROOT), target], check=True, env={**os.environ, **(env or {})})
 
 

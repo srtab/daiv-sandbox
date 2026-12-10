@@ -7,8 +7,8 @@
 - `dialer`: one per host, on the dedicated `egress` network. It shares only the `poc-dialer` volume with
   sandboxd, so egress dials cannot resolve stack services such as `db` or `redis`.
 
-Settings and the `DAIV_SANDBOX_*` mapping are in `env.example`. The one-time switch from today's service is in
-[CUTOVER.md](CUTOVER.md). `make check-docs` keeps the `POC_*` names in these files in step with the code.
+Settings and the retired names are in `env.example`. The one-time switch from today's service is in
+[CUTOVER.md](CUTOVER.md). `make check-docs` keeps the `DAIV_SANDBOX_*` names in these files in step with the code.
 
 ## Secrets
 
@@ -17,7 +17,7 @@ listed in `docker_secrets` (`group_vars/all/vars.yml`), with values from `group_
 added there before the cutover (CUTOVER.md step 1).
 
 - `daiv_sandbox_api_key`: the key DAIV sends. Only the router mounts it.
-- `daiv_sandbox_node_api_key`: the node key. The router reads it as `POC_NODE_API_KEY`, sandboxd as `POC_API_KEY`;
+- `daiv_sandbox_node_api_key`: the node key. The router reads it as `DAIV_SANDBOX_NODE_API_KEY`, sandboxd as `DAIV_SANDBOX_API_KEY`;
   it authenticates router-to-node calls, announcements and drain.
 - `sentry_dsn`, `daiv_sandbox_egress_ca_cert`, `daiv_sandbox_egress_ca_key`: as today.
 
@@ -67,7 +67,7 @@ container.
    (`drain off` undoes it).
 2. Repeat `docker exec $(docker ps -q -f name=<stack>_sandboxd.) sandboxd status` until it prints `sessions=0`.
    Idle running sessions only reach 0 once DAIV closes them or the idle reaper removes them
-   (`POC_RUNNING_SESSION_MAX_IDLE_SECONDS`, 4 h by default).
+   (`DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS`, 4 h by default).
 3. `docker node update --availability drain <node>`.
 4. Remove the host from the Swarm.
 

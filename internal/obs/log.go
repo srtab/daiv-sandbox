@@ -43,7 +43,7 @@ func ParseLevel(s string) (slog.Level, error) {
 		return slog.LevelDebug, nil
 	case "warning", "warn":
 		return slog.LevelWarn, nil
-	case "error":
+	case "error", "critical":
 		return slog.LevelError, nil
 	}
 	return 0, fmt.Errorf("unknown log level %q: want debug, info, warning or error", s)

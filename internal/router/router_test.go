@@ -541,12 +541,12 @@ func TestWarmupWaitEndsWhenTheClientGoesAway(t *testing.T) {
 
 func TestLoadConfigForgetMustExceedLiveWindow(t *testing.T) {
 	for _, forget := range []string{"15", "14", "1"} {
-		setRouterEnv(t, map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n", "POC_NODE_FORGET_SECONDS": forget})
-		if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "POC_NODE_FORGET_SECONDS") {
+		setRouterEnv(t, map[string]string{"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n", "DAIV_SANDBOX_NODE_FORGET_SECONDS": forget})
+		if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_NODE_FORGET_SECONDS") {
 			t.Errorf("forget %s with interval 5: err = %v", forget, err)
 		}
 	}
-	setRouterEnv(t, map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n", "POC_NODE_FORGET_SECONDS": "16"})
+	setRouterEnv(t, map[string]string{"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n", "DAIV_SANDBOX_NODE_FORGET_SECONDS": "16"})
 	if _, err := LoadConfig(); err != nil {
 		t.Errorf("forget 16: %v", err)
 	}
@@ -850,10 +850,10 @@ func TestCDPProxiedWithKeySwap(t *testing.T) {
 func setRouterEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
 	for _, k := range []string{
-		"POC_API_KEY", "POC_API_KEY_FILE", "POC_NODE_API_KEY", "POC_NODE_API_KEY_FILE", "POC_SENTRY_DSN",
-		"POC_SENTRY_DSN_FILE", "POC_LOG_LEVEL", "POC_ENVIRONMENT", "POC_SENTRY_TRACES_SAMPLE_RATE",
-		"POC_SENTRY_SEND_DEFAULT_PII", "POC_LISTEN", "POC_ROUTER_NODES", "POC_ANNOUNCE_INTERVAL_SECONDS",
-		"POC_NODE_FORGET_SECONDS",
+		"DAIV_SANDBOX_API_KEY", "DAIV_SANDBOX_API_KEY_FILE", "DAIV_SANDBOX_NODE_API_KEY", "DAIV_SANDBOX_NODE_API_KEY_FILE", "DAIV_SANDBOX_SENTRY_DSN",
+		"DAIV_SANDBOX_SENTRY_DSN_FILE", "DAIV_SANDBOX_LOG_LEVEL", "DAIV_SANDBOX_ENVIRONMENT", "DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE",
+		"DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII", "DAIV_SANDBOX_HOST", "DAIV_SANDBOX_PORT", "DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS",
+		"DAIV_SANDBOX_NODE_FORGET_SECONDS",
 	} {
 		t.Setenv(k, "")
 	}
@@ -873,7 +873,7 @@ func secretFile(t *testing.T, content string) string {
 
 func TestLoadConfigKeysFromFiles(t *testing.T) {
 	setRouterEnv(t, map[string]string{
-		"POC_API_KEY_FILE": secretFile(t, "client\n"), "POC_NODE_API_KEY_FILE": secretFile(t, "node\n"),
+		"DAIV_SANDBOX_API_KEY_FILE": secretFile(t, "client\n"), "DAIV_SANDBOX_NODE_API_KEY_FILE": secretFile(t, "node\n"),
 	})
 	cfg, err := LoadConfig()
 	if err != nil {
@@ -884,15 +884,15 @@ func TestLoadConfigKeysFromFiles(t *testing.T) {
 	}
 
 	setRouterEnv(t, map[string]string{
-		"POC_API_KEY": "x", "POC_API_KEY_FILE": secretFile(t, "y"), "POC_NODE_API_KEY": "n",
+		"DAIV_SANDBOX_API_KEY": "x", "DAIV_SANDBOX_API_KEY_FILE": secretFile(t, "y"), "DAIV_SANDBOX_NODE_API_KEY": "n",
 	})
-	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "POC_API_KEY_FILE") {
+	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_API_KEY_FILE") {
 		t.Fatalf("both forms: err = %v", err)
 	}
 }
 
 func TestLoadConfigSentrySettings(t *testing.T) {
-	base := map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n"}
+	base := map[string]string{"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n"}
 	with := func(kv map[string]string) map[string]string {
 		m := map[string]string{}
 		for k, v := range base {
@@ -915,8 +915,8 @@ func TestLoadConfigSentrySettings(t *testing.T) {
 	}
 
 	setRouterEnv(t, with(map[string]string{
-		"POC_LOG_LEVEL": "warning", "POC_SENTRY_DSN_FILE": secretFile(t, "https://k@o.example/1\n"),
-		"POC_ENVIRONMENT": "local", "POC_SENTRY_TRACES_SAMPLE_RATE": "0.5", "POC_SENTRY_SEND_DEFAULT_PII": "true",
+		"DAIV_SANDBOX_LOG_LEVEL": "warning", "DAIV_SANDBOX_SENTRY_DSN_FILE": secretFile(t, "https://k@o.example/1\n"),
+		"DAIV_SANDBOX_ENVIRONMENT": "local", "DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "0.5", "DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII": "true",
 	}))
 	cfg, err = LoadConfig()
 	if err != nil {
@@ -928,8 +928,8 @@ func TestLoadConfigSentrySettings(t *testing.T) {
 	}
 
 	for _, bad := range []map[string]string{
-		{"POC_LOG_LEVEL": "loud"}, {"POC_ENVIRONMENT": "staging"}, {"POC_SENTRY_TRACES_SAMPLE_RATE": "2"},
-		{"POC_SENTRY_SEND_DEFAULT_PII": "maybe"},
+		{"DAIV_SANDBOX_LOG_LEVEL": "loud"}, {"DAIV_SANDBOX_ENVIRONMENT": "staging"}, {"DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "2"},
+		{"DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII": "maybe"},
 	} {
 		setRouterEnv(t, with(bad))
 		if _, err := LoadConfig(); err == nil {
@@ -939,30 +939,81 @@ func TestLoadConfigSentrySettings(t *testing.T) {
 }
 
 func TestLoadConfigDropsRouterNodes(t *testing.T) {
-	setRouterEnv(t, map[string]string{"POC_API_KEY": "c", "POC_NODE_API_KEY": "n"})
+	setRouterEnv(t, map[string]string{"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n"})
 	cfg, err := LoadConfig()
 	if err != nil {
-		t.Fatalf("POC_ROUTER_NODES must not be required: %v", err)
+		t.Fatalf("DAIV_SANDBOX_ROUTER_NODES must not be required: %v", err)
 	}
 	if cfg.AnnounceInterval != 5*time.Second || cfg.ForgetAfter != 86400*time.Second {
 		t.Fatalf("defaults: %v, %v", cfg.AnnounceInterval, cfg.ForgetAfter)
 	}
 
 	setRouterEnv(t, map[string]string{
-		"POC_API_KEY": "c", "POC_NODE_API_KEY": "n", "POC_ROUTER_NODES": "garbage",
-		"POC_ANNOUNCE_INTERVAL_SECONDS": "2", "POC_NODE_FORGET_SECONDS": "60",
+		"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n", "DAIV_SANDBOX_ROUTER_NODES": "garbage",
+		"DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS": "2", "DAIV_SANDBOX_NODE_FORGET_SECONDS": "60",
 	})
 	cfg, err = LoadConfig()
 	if err != nil || cfg.AnnounceInterval != 2*time.Second || cfg.ForgetAfter != time.Minute {
 		t.Fatalf("overrides: %+v, %v", cfg, err)
 	}
 	for _, bad := range []map[string]string{
-		{"POC_ANNOUNCE_INTERVAL_SECONDS": "0"}, {"POC_NODE_FORGET_SECONDS": "-1"}, {"POC_ANNOUNCE_INTERVAL_SECONDS": "x"},
+		{"DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS": "0"}, {"DAIV_SANDBOX_NODE_FORGET_SECONDS": "-1"}, {"DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS": "x"},
 	} {
-		bad["POC_API_KEY"], bad["POC_NODE_API_KEY"] = "c", "n"
+		bad["DAIV_SANDBOX_API_KEY"], bad["DAIV_SANDBOX_NODE_API_KEY"] = "c", "n"
 		setRouterEnv(t, bad)
 		if _, err := LoadConfig(); err == nil {
 			t.Errorf("LoadConfig with %v: want error", bad)
 		}
+	}
+}
+
+func TestLoadConfigListen(t *testing.T) {
+	keys := map[string]string{"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n"}
+	setRouterEnv(t, keys)
+	cfg, err := LoadConfig()
+	if err != nil || cfg.Listen != "0.0.0.0:8000" {
+		t.Fatalf("default Listen = %q, %v", cfg.Listen, err)
+	}
+	setRouterEnv(t, map[string]string{
+		"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n", "DAIV_SANDBOX_HOST": "127.0.0.1", "DAIV_SANDBOX_PORT": "9100",
+	})
+	if cfg, err = LoadConfig(); err != nil || cfg.Listen != "127.0.0.1:9100" {
+		t.Fatalf("Listen = %q, %v", cfg.Listen, err)
+	}
+}
+
+func TestStartWarnsAboutUnusedSettings(t *testing.T) {
+	setRouterEnv(t, map[string]string{"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n"})
+	t.Setenv("DAIV_SANDBOX_REDIS_URL", "x")
+	t.Setenv("DAIV_SANDBOX_TYPO", "y")
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	_, used, err := LoadConfigUsed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	WarnUnused(used)
+
+	out := buf.String()
+	if strings.Count(out, "\n") != 1 || !strings.Contains(out, "level=WARN") || !strings.Contains(out, `msg="settings ignored"`) ||
+		!strings.Contains(out, "retired=[DAIV_SANDBOX_REDIS_URL]") || !strings.Contains(out, "unknown=[DAIV_SANDBOX_TYPO]") {
+		t.Fatalf("log output:\n%s", out)
+	}
+}
+
+func TestNodeOnlySettingIsUnknownToTheRouter(t *testing.T) {
+	setRouterEnv(t, map[string]string{"DAIV_SANDBOX_API_KEY": "c", "DAIV_SANDBOX_NODE_API_KEY": "n"})
+	t.Setenv("DAIV_SANDBOX_RUNTIME", "runsc")
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	_, used, _ := LoadConfigUsed()
+	WarnUnused(used)
+	if !strings.Contains(buf.String(), "unknown=[DAIV_SANDBOX_RUNTIME]") {
+		t.Fatalf("log output: %s", buf.String())
 	}
 }

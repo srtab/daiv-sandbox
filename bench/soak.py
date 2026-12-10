@@ -1,6 +1,6 @@
 """R7 soak: mixed fs, run, exec and egress load on both nodes through both routers, then a leak check.
 
-python bench/soak.py --duration 1800 [--warmup 120] [--workers 8] [--output soak.json]; POC_API_KEY overrides
+python bench/soak.py --duration 1800 [--warmup 120] [--workers 8] [--output soak.json]; DAIV_SANDBOX_API_KEY overrides
 the client key read from .secrets/api-key.
 
 A warm-up round pages in every code path; the baseline is taken after it, once the routers' idle connections
@@ -373,7 +373,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
     routers = args.url or ROUTERS
-    key = os.environ.get("POC_API_KEY") or (SECRETS / "api-key").read_text().strip()
+    key = os.environ.get("DAIV_SANDBOX_API_KEY") or (SECRETS / "api-key").read_text().strip()
 
     cold = quiet_status()
     warm = Stats()

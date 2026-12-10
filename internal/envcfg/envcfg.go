@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -145,6 +146,41 @@ func (r *Reader) Boolean(name string, def bool) bool {
 		return def
 	}
 	return b
+}
+
+// Listen reads DAIV_SANDBOX_HOST and DAIV_SANDBOX_PORT as one host:port address.
+func (r *Reader) Listen() string {
+	host := r.Str("DAIV_SANDBOX_HOST", "0.0.0.0")
+	port := r.Int("DAIV_SANDBOX_PORT", 8000, 1, 65535)
+	return net.JoinHostPort(host, strconv.FormatInt(port, 10))
+}
+
+// ListenAddr is Listen for the subcommands that read nothing else.
+func ListenAddr() (string, error) {
+	var r Reader
+	addr := r.Listen()
+	return addr, r.Err()
+}
+
+var Retired = []string{
+	"DAIV_SANDBOX_API_V1_STR",
+	"DAIV_SANDBOX_EGRESS_PROXY_IMAGE",
+	"DAIV_SANDBOX_EGRESS_PROXY_PORT",
+	"DAIV_SANDBOX_EGRESS_PROXY_START_TIMEOUT_SECONDS",
+	"DAIV_SANDBOX_EGRESS_PROXY_RUNTIME",
+	"DAIV_SANDBOX_EGRESS_PROXY_MEMORY_BYTES",
+	"DAIV_SANDBOX_EGRESS_PROXY_CPUS",
+	"DAIV_SANDBOX_REDIS_URL",
+	"DAIV_SANDBOX_SESSION_LOCK_TTL_SECONDS",
+	"DAIV_SANDBOX_SESSION_LOCK_REFRESH_SECONDS",
+}
+
+// WarnUnused logs once the DAIV_SANDBOX_* variables and secret files no setting read.
+func WarnUnused(used []string) {
+	unknown, retired := Unused("DAIV_SANDBOX_", used, Retired)
+	if len(unknown) > 0 || len(retired) > 0 {
+		slog.Warn("settings ignored", "retired", retired, "unknown", unknown)
+	}
 }
 
 func (r *Reader) Err() error { return errors.Join(r.errs...) }

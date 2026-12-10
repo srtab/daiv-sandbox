@@ -116,7 +116,7 @@ def main() -> int:
         with devstack.stopped(out, allow_stop=args.stop_devstack):
             try:
                 baseline.start(args.runtime, out)
-                make_poc("up", {"POC_RUNTIME": args.runtime, "POC_AGENT_DELIVERY": "volume"})
+                make_poc("up", {"DAIV_SANDBOX_RUNTIME": args.runtime, "DAIV_SANDBOX_AGENT_DELIVERY": "volume"})
                 run_steps(plan(args), out, steps)
             finally:
                 with devstack.shielded():

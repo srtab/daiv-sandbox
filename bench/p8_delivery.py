@@ -1,4 +1,4 @@
-"""P8: agent delivery: create to first fs/ls with node-a on POC_AGENT_DELIVERY=volume and on =copy.
+"""P8: agent delivery: create to first fs/ls with node-a on DAIV_SANDBOX_AGENT_DELIVERY=volume and on =copy.
 
 node-a is recreated on the stack's runtime for each mode, rounds alternate which mode goes first, and node-a is
 put back on the volume mode at the end. POC only; writes p8-poc.json.
@@ -13,7 +13,7 @@ MODES = ("volume", "copy")
 
 
 def recreate(mode: str, runtime: str) -> None:
-    make_poc("recreate-node-a", {"POC_AGENT_DELIVERY": mode, "POC_RUNTIME": runtime})
+    make_poc("recreate-node-a", {"DAIV_SANDBOX_AGENT_DELIVERY": mode, "DAIV_SANDBOX_RUNTIME": runtime})
     wait_http(NODE_A_URL, 120)
 
 

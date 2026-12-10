@@ -68,7 +68,7 @@ Never run `docker stack deploy` by hand as another user or from another director
   **Check:** on the host, for each of the four images,
   `sudo -iu daiv docker manifest inspect ghcr.io/srtab/<image>:main > /dev/null && echo ok` prints `ok`.
 
-- Every setting in daiv-stack's `env_files/all/sandbox.env` is mapped, using the `DAIV_SANDBOX_*` to `POC_*` table
+- Every setting in daiv-stack's `env_files/all/sandbox.env` is mapped, using the retired-names list
   in `env.example`.
 
   **Check:** each variable of that file is either set in `stack.yml` or listed there as "not needed".

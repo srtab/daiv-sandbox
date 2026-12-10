@@ -89,7 +89,7 @@ jobs:
         run: docker pull python:3.14-slim-trixie
 
       - name: Run test_smoke.py and the deploy smoke script (test_deploy_smoke.py), on runc
-        run: POC_RUNTIME=runc make up e2e K=smoke
+        run: DAIV_SANDBOX_RUNTIME=runc make up e2e K=smoke
 
       - name: Tear down
         if: always()

@@ -2,26 +2,26 @@
 name: poc
 
 x-node-env: &node-env
-  POC_LOG_LEVEL: ${POC_LOG_LEVEL:-info}
-  POC_RUNTIME: ${POC_RUNTIME:-runsc}
-  POC_AGENT_DELIVERY: ${POC_AGENT_DELIVERY:-volume}
-  POC_FRAME_TAP_FILE: ${POC_FRAME_TAP_FILE:-}
-  POC_LINK_KEEPALIVE_SECONDS: ${POC_LINK_KEEPALIVE_SECONDS:-15}
-  POC_LINK_WRITE_TIMEOUT_SECONDS: ${POC_LINK_WRITE_TIMEOUT_SECONDS:-10}
-  POC_DEFAULT_CPUS: ${POC_DEFAULT_CPUS:-2}
-  POC_BROWSER_IMAGE:
-  POC_BROWSER_PIDS_LIMIT: ${POC_BROWSER_PIDS_LIMIT:-}
-  POC_REAPER_ENABLED: ${POC_REAPER_ENABLED:-true}
-  POC_REAPER_INTERVAL_SECONDS: ${POC_REAPER_INTERVAL_SECONDS:-600}
-  POC_SESSION_GRACE_SECONDS: ${POC_SESSION_GRACE_SECONDS:-21600}
-  POC_MAX_STOPPED_SESSIONS: ${POC_MAX_STOPPED_SESSIONS:-30}
-  POC_RUNNING_SESSION_MAX_IDLE_SECONDS: ${POC_RUNNING_SESSION_MAX_IDLE_SECONDS:-14400}
-  POC_STATE_DIR: /var/lib/poc
-  POC_CA_CERT_FILE: /run/secrets/poc/egress-ca.crt
-  POC_CA_KEY_FILE: /run/secrets/poc/egress-ca.key
-  POC_UPSTREAM_EXTRA_CA_FILE: /run/secrets/poc/upstream-ca.crt
-  POC_DIALER_SOCKET: /run/poc-dialer/dialer.sock
-  POC_ROUTERS: router-1:9000,router-2:9000
+  DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
+  DAIV_SANDBOX_RUNTIME: ${DAIV_SANDBOX_RUNTIME:-runsc}
+  DAIV_SANDBOX_AGENT_DELIVERY: ${DAIV_SANDBOX_AGENT_DELIVERY:-volume}
+  DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE: ${DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE:-}
+  DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS: ${DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS:-15}
+  DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS: ${DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS:-10}
+  DAIV_SANDBOX_DEFAULT_CPUS: ${DAIV_SANDBOX_DEFAULT_CPUS:-2}
+  DAIV_SANDBOX_BROWSER_IMAGE:
+  DAIV_SANDBOX_BROWSER_PIDS_LIMIT: ${DAIV_SANDBOX_BROWSER_PIDS_LIMIT:-}
+  DAIV_SANDBOX_REAPER_ENABLED: ${DAIV_SANDBOX_REAPER_ENABLED:-true}
+  DAIV_SANDBOX_REAPER_INTERVAL_SECONDS: ${DAIV_SANDBOX_REAPER_INTERVAL_SECONDS:-600}
+  DAIV_SANDBOX_SESSION_GRACE_SECONDS: ${DAIV_SANDBOX_SESSION_GRACE_SECONDS:-21600}
+  DAIV_SANDBOX_MAX_STOPPED_SESSIONS: ${DAIV_SANDBOX_MAX_STOPPED_SESSIONS:-30}
+  DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS: ${DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS:-14400}
+  DAIV_SANDBOX_STATE_DIR: /var/lib/poc
+  DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/poc/egress-ca.crt
+  DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/poc/egress-ca.key
+  DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE: /run/secrets/poc/upstream-ca.crt
+  DAIV_SANDBOX_DIALER_SOCKET: /run/poc-dialer/dialer.sock
+  DAIV_SANDBOX_ROUTERS: router-1:8000,router-2:8000
 
 x-node: &node
   image: poc-sandboxd
@@ -33,8 +33,8 @@ x-node: &node
   command:
     - sh
     - -c
-    - POC_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec sandboxd
-  group_add: ["${DOCKER_GID:-999}", "${POC_SECRETS_GID:-1000}"]
+    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec sandboxd
+  group_add: ["${DOCKER_GID:-999}", "${SECRETS_GID:-1000}"]
   networks: [poc-internal]
   healthcheck:
     test: ["CMD", "sandboxd", "healthcheck"]
@@ -49,10 +49,10 @@ x-router: &router
   command:
     - sh
     - -c
-    - POC_API_KEY=$$(cat /run/secrets/poc/api-key) POC_NODE_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec router
+    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/poc/api-key) DAIV_SANDBOX_NODE_API_KEY=$$(cat /run/secrets/poc/node-api-key) exec router
   environment:
-    POC_LOG_LEVEL: ${POC_LOG_LEVEL:-info}
-  group_add: ["${POC_SECRETS_GID:-1000}"]
+    DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
+  group_add: ["${SECRETS_GID:-1000}"]
   secrets:
     - { source: api-key, target: /run/secrets/poc/api-key }
     - { source: node-api-key, target: /run/secrets/poc/node-api-key }
@@ -68,25 +68,25 @@ x-router: &router
 x-dialer: &dialer
   image: poc-dialer
   environment:
-    POC_LOG_LEVEL: ${POC_LOG_LEVEL:-info}
+    DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
   networks: [default, poc-egress]
 
 services:
   router-1:
     <<: *router
-    ports: ["127.0.0.1:9001:9000"]
+    ports: ["127.0.0.1:9001:8000"]
 
   router-2:
     <<: *router
-    ports: ["127.0.0.1:9002:9000"]
+    ports: ["127.0.0.1:9002:8000"]
 
   node-a:
     <<: *node
     environment:
       <<: *node-env
-      POC_NODE: node-a
-      POC_ADVERTISE_URL: http://node-a:8000
-      DOCKER_HOST: ${POC_NODE_A_DOCKER_HOST:-unix:///var/run/docker.sock}
+      DAIV_SANDBOX_NODE: node-a
+      DAIV_SANDBOX_ADVERTISE_URL: http://node-a:8000
+      DOCKER_HOST: ${E2E_NODE_A_DOCKER_HOST:-unix:///var/run/docker.sock}
     ports: ["127.0.0.1:9101:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -99,8 +99,8 @@ services:
     <<: *node
     environment:
       <<: *node-env
-      POC_NODE: node-b
-      POC_ADVERTISE_URL: http://node-b:8000
+      DAIV_SANDBOX_NODE: node-b
+      DAIV_SANDBOX_ADVERTISE_URL: http://node-b:8000
     ports: ["127.0.0.1:9102:8000"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -116,7 +116,7 @@ services:
     <<: *dialer
     volumes: [dialer-b:/run/poc-dialer]
 
-  # R5 points node-a at this forwarder (POC_NODE_A_DOCKER_HOST) and stops it to take Docker away.
+  # R5 points node-a at this forwarder (E2E_NODE_A_DOCKER_HOST) and stops it to take Docker away.
   docker-fault:
     image: python:3.14-slim-trixie
     profiles: [fault]

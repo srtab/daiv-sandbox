@@ -43,7 +43,7 @@ func TestMain(m *testing.M) {
 }
 
 func runTests(m *testing.M) int {
-	if r := os.Getenv("POC_TEST_RUNTIME"); r != "" {
+	if r := os.Getenv("TEST_RUNTIME"); r != "" {
 		testRuntime = r
 	}
 	var err error
@@ -252,7 +252,7 @@ func TestSandboxSettings(t *testing.T) {
 	s := newSpec()
 	s.MemoryBytes = 256 << 20
 	s.NanoCPUs = 1_000_000_000
-	s.Env = map[string]string{"POC_TEST_VAR": "x"}
+	s.Env = map[string]string{"TEST_VAR": "x"}
 	id := start(t, s)
 
 	pid1 := statusFields(execRoot(t, id, "cat", "/proc/1/status"))
@@ -308,7 +308,7 @@ func TestSandboxSettings(t *testing.T) {
 	if !slices.Equal(cfg.Entrypoint, []string{"/opt/daiv/daiv-agent", "init"}) || len(cfg.Cmd) != 0 {
 		t.Errorf("Entrypoint %v Cmd %v", cfg.Entrypoint, cfg.Cmd)
 	}
-	if !slices.Contains(cfg.Env, "POC_TEST_VAR=x") {
+	if !slices.Contains(cfg.Env, "TEST_VAR=x") {
 		t.Errorf("Env %v", cfg.Env)
 	}
 	ws := cfg.Labels[labelWorkspace]

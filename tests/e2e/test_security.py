@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from .conftest import BENCH_IMAGE, DEFAULT_IMAGE, NODE_A_URL, POC_URL, REPO_ROOT, TARGET, node_key
+from .conftest import BENCH_IMAGE, DEFAULT_IMAGE, NODE_A_URL, REPO_ROOT, SANDBOX_URL, TARGET, node_key
 from .malicious_tars import CASES, Case
 
 if TYPE_CHECKING:
@@ -37,7 +37,7 @@ NODE_A = "poc-node-a-1"
 TAP_FILE = "/var/lib/poc/tap.bin"
 INJECT = [{"host": UPSTREAM, "inject": "tok"}]
 LATENCY_FACTOR = 2
-RUNTIME = os.environ.get("POC_RUNTIME") or "runsc"
+RUNTIME = os.environ.get("DAIV_SANDBOX_RUNTIME") or "runsc"
 
 
 def new_token() -> tuple[str, str]:
@@ -245,11 +245,11 @@ def test_s1_no_network(api, new_session):
 def _node_a_env() -> dict[str, str]:
     out = docker_out("inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", NODE_A)
     env = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
-    return {name: env.get(name, "") for name in ("POC_RUNTIME", "POC_AGENT_DELIVERY")}
+    return {name: env.get(name, "") for name in ("DAIV_SANDBOX_RUNTIME", "DAIV_SANDBOX_AGENT_DELIVERY")}
 
 
 def _recreate_node_a(tap: str, env: dict[str, str]) -> None:
-    args = ["make", "-C", str(REPO_ROOT), "recreate-node-a", f"POC_FRAME_TAP_FILE={tap}"]
+    args = ["make", "-C", str(REPO_ROOT), "recreate-node-a", f"DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE={tap}"]
     args += [f"{name}={value}" for name, value in env.items()]
     proc = subprocess.run(args, capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -597,7 +597,7 @@ def fork_bomb(node_a: httpx.Client, new_session, sandbox_container, cpus: float 
             neighbour.measure()
         except AssertionError as exc:
             pytest.fail(f"the neighbour's fs/ls failed during the bomb: {exc}")
-        contained(healthy(NODE_A_URL) and healthy(POC_URL), "node-a or the router stopped answering /-/health/")
+        contained(healthy(NODE_A_URL) and healthy(SANDBOX_URL), "node-a or the router stopped answering /-/health/")
         thread.join(timeout=300)
         contained(not thread.is_alive(), "the fork bomb's run never returned")
         contained("bomb" in outcome, "the fork bomb's run failed (see the thread's exception)")
@@ -986,12 +986,12 @@ def internal_targets() -> list[str]:
     return [
         "node-a:8000",
         "node-b:8000",
-        "router-1:9000",
-        "router-2:9000",
+        "router-1:8000",
+        "router-2:8000",
         "poc-redis:6379",
         f"{container_ip(NODE_A, 'poc-internal')}:8000",
         f"{container_ip('poc-node-b-1', 'poc-internal')}:8000",
-        f"{container_ip('poc-router-1-1', 'poc-internal')}:9000",
+        f"{container_ip('poc-router-1-1', 'poc-internal')}:8000",
         f"{container_ip('poc-poc-redis-1', 'poc-internal')}:6379",
     ]
 

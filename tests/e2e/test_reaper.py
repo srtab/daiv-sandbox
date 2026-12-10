@@ -26,10 +26,10 @@ if TYPE_CHECKING:
     import httpx
 
 REAPER_TIMERS = {
-    "POC_REAPER_INTERVAL_SECONDS": "2",
-    "POC_SESSION_GRACE_SECONDS": "4",
-    "POC_MAX_STOPPED_SESSIONS": "1",
-    "POC_RUNNING_SESSION_MAX_IDLE_SECONDS": "6",
+    "DAIV_SANDBOX_REAPER_INTERVAL_SECONDS": "2",
+    "DAIV_SANDBOX_SESSION_GRACE_SECONDS": "4",
+    "DAIV_SANDBOX_MAX_STOPPED_SESSIONS": "1",
+    "DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS": "6",
 }
 REMOVAL_DEADLINE = 15
 
@@ -38,7 +38,7 @@ def recreate_node_a(timers: dict[str, str]) -> None:
     lines = docker_out("inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", NODE_A).splitlines()
     env = dict(line.split("=", 1) for line in lines if "=" in line)
     args = [f"{name}={env.get(name, '')}" for name in NODE_A_COMPOSE_ENV]
-    args.append(f"POC_NODE_A_DOCKER_HOST={env.get('DOCKER_HOST', '')}")
+    args.append(f"E2E_NODE_A_DOCKER_HOST={env.get('DOCKER_HOST', '')}")
     make("recreate-node-a", *args, *(f"{name}={value}" for name, value in timers.items()))
     until(lambda: healthy(NODE_A_URL), 120, "node-a to answer again")
 

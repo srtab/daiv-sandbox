@@ -15,10 +15,9 @@ services:
   sandbox:
     image: ghcr.io/srtab/daiv-sandbox-router:main
     environment:
-      POC_LISTEN: ":8000"
-      POC_API_KEY_FILE: /run/secrets/daiv_sandbox_api_key
-      POC_NODE_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
-      POC_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
+      DAIV_SANDBOX_API_KEY_FILE: /run/secrets/daiv_sandbox_api_key
+      DAIV_SANDBOX_NODE_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
+      DAIV_SANDBOX_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
       SSL_CERT_FILE: /etc/poc/cabundle.pem
     networks:
       - internal
@@ -38,15 +37,15 @@ services:
     image: ghcr.io/srtab/daiv-sandbox-sandboxd:main
     environment:
       # Node hostnames may contain dots, which a node name does not allow.
-      POC_NODE: "{{.Node.ID}}"
-      POC_ROUTERS: tasks.sandbox:8000
-      POC_RUNTIME: runsc
-      POC_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
-      POC_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
-      POC_CA_CERT_FILE: /run/secrets/daiv_sandbox_egress_ca_cert
-      POC_CA_KEY_FILE: /run/secrets/daiv_sandbox_egress_ca_key
-      POC_DIALER_SOCKET: /run/poc-dialer/dialer.sock
-      POC_DOCKER_CONFIG: /etc/poc/docker-config.json
+      DAIV_SANDBOX_NODE: "{{.Node.ID}}"
+      DAIV_SANDBOX_ROUTERS: tasks.sandbox:8000
+      DAIV_SANDBOX_RUNTIME: runsc
+      DAIV_SANDBOX_API_KEY_FILE: /run/secrets/daiv_sandbox_node_api_key
+      DAIV_SANDBOX_SENTRY_DSN_FILE: /run/secrets/daiv_sandbox_sentry_dsn
+      DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv_sandbox_egress_ca_cert
+      DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv_sandbox_egress_ca_key
+      DAIV_SANDBOX_DIALER_SOCKET: /run/poc-dialer/dialer.sock
+      DAIV_SANDBOX_DOCKER_CONFIG: /etc/poc/docker-config.json
       SSL_CERT_FILE: /etc/poc/cabundle.pem
     networks:
       - internal

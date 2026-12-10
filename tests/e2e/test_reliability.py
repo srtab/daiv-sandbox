@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from .conftest import BENCH_IMAGE, NODE_A_URL, POC_URL, REPO_ROOT, ROUTER_2_URL, api_key, wait_nodes
+from .conftest import BENCH_IMAGE, NODE_A_URL, REPO_ROOT, ROUTER_2_URL, SANDBOX_URL, api_key, wait_nodes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -33,7 +33,7 @@ HANG_LIMIT = 30
 ATTACH = "^/opt/daiv/daiv-agent attach$"
 FAULT_CONTAINER = "poc-docker-fault-1"
 FAULT_DOCKER_HOST = "unix:///run/poc-docker/docker.sock"
-NODE_A_PRESERVED = ("POC_RUNTIME", "POC_AGENT_DELIVERY")
+NODE_A_PRESERVED = ("DAIV_SANDBOX_RUNTIME", "DAIV_SANDBOX_AGENT_DELIVERY")
 
 
 def container(node: str) -> str:
@@ -316,7 +316,7 @@ def recreate_node_a(docker: Callable[..., str], docker_host: str) -> None:
     out = docker("inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", container("node-a"))
     env = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
     preserved = [f"{name}={env.get(name, '')}" for name in NODE_A_PRESERVED]
-    make("recreate-node-a", f"POC_NODE_A_DOCKER_HOST={docker_host}", *preserved)
+    make("recreate-node-a", f"E2E_NODE_A_DOCKER_HOST={docker_host}", *preserved)
 
 
 @pytest.fixture
@@ -392,9 +392,9 @@ def test_r6_node_loss(api, api2, node_a, new_session, docker):
 def test_router_restart_routes_after_announce(api, new_session, docker):
     sid = new_session()
     docker("restart", container("router-1"))
-    until(lambda: healthy(POC_URL), 60, "router-1 to answer")
+    until(lambda: healthy(SANDBOX_URL), 60, "router-1 to answer")
 
-    with httpx.Client(base_url=POC_URL, headers={"X-API-Key": api_key()}, timeout=30) as fresh:
+    with httpx.Client(base_url=SANDBOX_URL, headers={"X-API-Key": api_key()}, timeout=30) as fresh:
         assert fresh.get(f"/session/{sid}/").status_code in (503, 204)
 
     def routes() -> bool:
@@ -452,14 +452,14 @@ def test_huge_output_bounded(api, node_a, new_session):
     print(f"huge output: node-a RSS peak {max(rss) / MIB:.0f} MiB over {len(rss)} samples")
 
 
-@pytest.mark.skipif(not os.environ.get("POC_SOAK"), reason="30-minute soak")
+@pytest.mark.skipif(not os.environ.get("E2E_SOAK"), reason="30-minute soak")
 def test_r7_soak(api, tmp_path):
     report = tmp_path / "soak.json"
     cmd = [
         sys.executable, str(REPO_ROOT / "bench" / "soak.py"),
         "--url", str(api.base_url), "--url", ROUTER_2_URL, "--duration", "1800", "--output", str(report),
     ]  # fmt: skip
-    env = {**os.environ, "POC_API_KEY": api_key()}
+    env = {**os.environ, "DAIV_SANDBOX_API_KEY": api_key()}
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     summary = json.loads(report.read_text())

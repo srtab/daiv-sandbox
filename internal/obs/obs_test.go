@@ -96,7 +96,7 @@ func setup(t *testing.T, o obs.Options) (*syncBuffer, *captureTransport) {
 func TestParseLevel(t *testing.T) {
 	for in, want := range map[string]slog.Level{
 		"debug": slog.LevelDebug, "info": slog.LevelInfo, "warning": slog.LevelWarn,
-		"error": slog.LevelError, "INFO": slog.LevelInfo, "": slog.LevelInfo,
+		"error": slog.LevelError, "CRITICAL": slog.LevelError, "INFO": slog.LevelInfo, "": slog.LevelInfo,
 	} {
 		got, err := obs.ParseLevel(in)
 		if err != nil || got != want {

@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	DefaultListen          = ":9000"
 	defaultAnnounceSeconds = 5
 	defaultForgetSeconds   = 86400
 	envLocal               = "local"
@@ -47,30 +46,39 @@ type Config struct {
 	SentrySendDefaultPII   bool
 }
 
+var Retired = envcfg.Retired
+
+func WarnUnused(used []string) { envcfg.WarnUnused(used) }
+
 func LoadConfig() (Config, error) {
+	c, _, err := LoadConfigUsed()
+	return c, err
+}
+
+func LoadConfigUsed() (Config, []string, error) {
 	var r envcfg.Reader
 	cfg := Config{
-		Listen:                 r.Str("POC_LISTEN", DefaultListen),
-		ClientKey:              r.Secret("POC_API_KEY"),
-		NodeKey:                r.Secret("POC_NODE_API_KEY"),
-		AnnounceInterval:       r.PositiveSeconds("POC_ANNOUNCE_INTERVAL_SECONDS", defaultAnnounceSeconds),
-		ForgetAfter:            r.PositiveSeconds("POC_NODE_FORGET_SECONDS", defaultForgetSeconds),
-		LogLevel:               r.Level("POC_LOG_LEVEL"),
-		SentryDSN:              r.Secret("POC_SENTRY_DSN"),
-		Environment:            r.Str("POC_ENVIRONMENT", envProduction),
-		SentryTracesSampleRate: r.Rate("POC_SENTRY_TRACES_SAMPLE_RATE"),
-		SentrySendDefaultPII:   r.Boolean("POC_SENTRY_SEND_DEFAULT_PII", false),
+		Listen:                 r.Listen(),
+		ClientKey:              r.Secret("DAIV_SANDBOX_API_KEY"),
+		NodeKey:                r.Secret("DAIV_SANDBOX_NODE_API_KEY"),
+		AnnounceInterval:       r.PositiveSeconds("DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS", defaultAnnounceSeconds),
+		ForgetAfter:            r.PositiveSeconds("DAIV_SANDBOX_NODE_FORGET_SECONDS", defaultForgetSeconds),
+		LogLevel:               r.Level("DAIV_SANDBOX_LOG_LEVEL"),
+		SentryDSN:              r.Secret("DAIV_SANDBOX_SENTRY_DSN"),
+		Environment:            r.Str("DAIV_SANDBOX_ENVIRONMENT", envProduction),
+		SentryTracesSampleRate: r.Rate("DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE"),
+		SentrySendDefaultPII:   r.Boolean("DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII", false),
 	}
 	if cfg.Environment != envProduction && cfg.Environment != envLocal {
-		r.Fail("POC_ENVIRONMENT must be %q or %q, got %q", envLocal, envProduction, cfg.Environment)
+		r.Fail("DAIV_SANDBOX_ENVIRONMENT must be %q or %q, got %q", envLocal, envProduction, cfg.Environment)
 	}
 	if cfg.ForgetAfter <= liveIntervals*cfg.AnnounceInterval {
-		r.Fail("POC_NODE_FORGET_SECONDS must be more than %d times POC_ANNOUNCE_INTERVAL_SECONDS", liveIntervals)
+		r.Fail("DAIV_SANDBOX_NODE_FORGET_SECONDS must be more than %d times DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS", liveIntervals)
 	}
 	if cfg.ClientKey == "" || cfg.NodeKey == "" {
-		r.Fail("POC_API_KEY and POC_NODE_API_KEY are required")
+		r.Fail("DAIV_SANDBOX_API_KEY and DAIV_SANDBOX_NODE_API_KEY are required")
 	}
-	return cfg, r.Err()
+	return cfg, r.Used(), r.Err()
 }
 
 type router struct {

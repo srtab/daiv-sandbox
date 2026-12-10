@@ -135,7 +135,7 @@ func (a *Announcer) advertiseURL() (string, error) {
 	a.mu.Unlock()
 	switch {
 	case err != nil && !failed:
-		slog.Warn("announce skipped: cannot derive the advertise URL; set POC_ADVERTISE_URL", "error", err)
+		slog.Warn("announce skipped: cannot derive the advertise URL; set DAIV_SANDBOX_ADVERTISE_URL", "error", err)
 	case err == nil:
 		slog.Info("advertise URL derived", "url", u)
 	}

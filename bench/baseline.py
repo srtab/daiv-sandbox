@@ -1,4 +1,4 @@
-"""Today's service as DAIV deploys it: the released 0.6.1 image as a container on 127.0.0.1:$POC_TODAY_PORT (8888).
+"""Today's service as DAIV deploys it: the released 0.6.1 image as a container on 127.0.0.1:$BASELINE_PORT (8888).
 
 python bench/baseline.py start --runtime runsc|runc --results-dir DIR | stop --results-dir DIR
 

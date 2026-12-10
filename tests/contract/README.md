@@ -15,7 +15,7 @@ Variables:
 
 - `DAIV_DIR` — the DAIV checkout, required: the target stops with an error without it. Its `.venv` must already be
   synced; the target never syncs it.
-- `POC_URL` — the router (default `http://localhost:9001`).
+- `SANDBOX_URL` — the router (default `http://localhost:9001`).
 
 The target leaves the DAIV checkout as it found it: `uv run --no-sync`, `PYTHONDONTWRITEBYTECODE=1`,
 `-p no:cacheprovider` and `--no-cov` (DAIV's `addopts` turn coverage on).
@@ -24,7 +24,7 @@ The target leaves the DAIV checkout as it found it: `uv run --no-sync`, `PYTHOND
 
 - The stack up, and the router key in `.secrets/api-key` (the node key for the one direct create on node-a).
 - The `docker` CLI and `make` on the host: the 503 case starts the docker-fault forwarder (`make fault-up`), recreates
-  node-a with `POC_NODE_A_DOCKER_HOST` pointing at it, stops the forwarder, then restores node-a and removes the
+  node-a with `E2E_NODE_A_DOCKER_HOST` pointing at it, stops the forwarder, then restores node-a and removes the
   forwarder. The 409 case holds a session's lock with a run that outlasts the 30 s lock wait, so the suite takes about a
   minute.
 

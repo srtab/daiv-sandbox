@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/dialer"
+	"github.com/srtab/daiv-sandbox/internal/envcfg"
 	"github.com/srtab/daiv-sandbox/internal/obs"
 )
 
@@ -63,9 +64,10 @@ func main() {
 }
 
 func run(socket string, timeout time.Duration) error {
-	level, err := obs.ParseLevel(os.Getenv("POC_LOG_LEVEL"))
-	if err != nil {
-		return fmt.Errorf("POC_LOG_LEVEL: %w", err)
+	var r envcfg.Reader
+	level := r.Level("DAIV_SANDBOX_LOG_LEVEL")
+	if err := r.Err(); err != nil {
+		return err
 	}
 	if _, err := obs.Setup(obs.Options{Service: "egress-dialer", Level: level}); err != nil {
 		return err

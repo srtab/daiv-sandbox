@@ -61,71 +61,80 @@ type Config struct {
 	SentrySendDefaultPII   bool
 }
 
+var Retired = envcfg.Retired
+
+func WarnUnused(used []string) { envcfg.WarnUnused(used) }
+
 func LoadConfig() (Config, error) {
+	c, _, err := LoadConfigUsed()
+	return c, err
+}
+
+func LoadConfigUsed() (Config, []string, error) {
 	var r envcfg.Reader
 	c := Config{
-		Node:                r.Str("POC_NODE", ""),
-		Listen:              r.Str("POC_LISTEN", ":8000"),
-		APIKey:              r.Secret("POC_API_KEY"),
-		Runtime:             r.Str("POC_RUNTIME", "runsc"),
-		StateDir:            r.Str("POC_STATE_DIR", "/var/lib/poc"),
-		CACertFile:          r.Str("POC_CA_CERT_FILE", ""),
-		CAKeyFile:           r.Str("POC_CA_KEY_FILE", ""),
-		DialerSocket:        r.Str("POC_DIALER_SOCKET", ""),
-		UpstreamExtraCAFile: r.Str("POC_UPSTREAM_EXTRA_CA_FILE", ""),
-		FrameTapFile:        r.Str("POC_FRAME_TAP_FILE", ""),
-		AgentDelivery:       r.Str("POC_AGENT_DELIVERY", DeliveryVolume),
-		RunUID:              r.Int32("POC_RUN_UID", 1000, 0, math.MaxInt32),
-		RunGID:              r.Int32("POC_RUN_GID", 1000, 0, math.MaxInt32),
-		PidsLimit:           r.Int("POC_PIDS_LIMIT", 512, 1, math.MaxInt64),
-		LockWait:            r.Seconds("POC_LOCK_WAIT_SECONDS", 30),
-		LinkKeepAlive:       r.PositiveSeconds("POC_LINK_KEEPALIVE_SECONDS", 15),
-		LinkWriteTimeout:    r.PositiveSeconds("POC_LINK_WRITE_TIMEOUT_SECONDS", 10),
-		DefaultCpus:         r.NonNegativeFloat("POC_DEFAULT_CPUS", 2),
-		CommandTimeout:      time.Duration(r.Int("POC_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
-		BrowserImage:        r.Str("POC_BROWSER_IMAGE", defaultBrowserImage),
-		BrowserStartTimeout: r.PositiveSeconds("POC_BROWSER_START_TIMEOUT_SECONDS", 20),
+		Node:                r.Str("DAIV_SANDBOX_NODE", ""),
+		Listen:              r.Listen(),
+		APIKey:              r.Secret("DAIV_SANDBOX_API_KEY"),
+		Runtime:             r.Str("DAIV_SANDBOX_RUNTIME", "runsc"),
+		StateDir:            r.Str("DAIV_SANDBOX_STATE_DIR", "/var/lib/daiv-sandbox"),
+		CACertFile:          r.Str("DAIV_SANDBOX_EGRESS_CA_CERT_FILE", ""),
+		CAKeyFile:           r.Str("DAIV_SANDBOX_EGRESS_CA_KEY_FILE", ""),
+		DialerSocket:        r.Str("DAIV_SANDBOX_DIALER_SOCKET", ""),
+		UpstreamExtraCAFile: r.Str("DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", ""),
+		FrameTapFile:        r.Str("DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", ""),
+		AgentDelivery:       r.Str("DAIV_SANDBOX_AGENT_DELIVERY", DeliveryVolume),
+		RunUID:              r.Int32("DAIV_SANDBOX_RUN_UID", 1000, 0, math.MaxInt32),
+		RunGID:              r.Int32("DAIV_SANDBOX_RUN_GID", 1000, 0, math.MaxInt32),
+		PidsLimit:           r.Int("DAIV_SANDBOX_PIDS_LIMIT", 512, 1, math.MaxInt64),
+		LockWait:            r.Seconds("DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS", 30),
+		LinkKeepAlive:       r.PositiveSeconds("DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS", 15),
+		LinkWriteTimeout:    r.PositiveSeconds("DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS", 10),
+		DefaultCpus:         r.NonNegativeFloat("DAIV_SANDBOX_DEFAULT_CPUS", 2),
+		CommandTimeout:      time.Duration(r.Int("DAIV_SANDBOX_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
+		BrowserImage:        r.Str("DAIV_SANDBOX_BROWSER_IMAGE", defaultBrowserImage),
+		BrowserStartTimeout: r.PositiveSeconds("DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS", 20),
 		// docs/rewrite/evidence/round2/browser-pids.json
-		BrowserPidsLimit: r.Int("POC_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),
+		BrowserPidsLimit: r.Int("DAIV_SANDBOX_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),
 
-		DockerTimeout:    r.PositiveSeconds("POC_DOCKER_TIMEOUT_SECONDS", 60),
-		ImagePullTimeout: r.PositiveSeconds("POC_IMAGE_PULL_TIMEOUT_SECONDS", 900),
-		StopTimeout:      r.Seconds("POC_STOP_TIMEOUT_SECONDS", 2),
-		DockerConfig:     r.Str("POC_DOCKER_CONFIG", defaultDockerConfig()),
+		DockerTimeout:    r.PositiveSeconds("DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS", 60),
+		ImagePullTimeout: r.PositiveSeconds("DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS", 900),
+		StopTimeout:      r.Seconds("DAIV_SANDBOX_STOP_TIMEOUT_SECONDS", 2),
+		DockerConfig:     r.Str("DAIV_SANDBOX_DOCKER_CONFIG", defaultDockerConfig()),
 
-		ReaperEnabled:  r.Boolean("POC_REAPER_ENABLED", true),
-		ReaperInterval: r.PositiveSeconds("POC_REAPER_INTERVAL_SECONDS", 600),
-		SessionGrace:   r.Seconds("POC_SESSION_GRACE_SECONDS", 21600),
-		MaxStopped:     r.Int32("POC_MAX_STOPPED_SESSIONS", 30, 0, math.MaxInt32),
-		RunningMaxIdle: r.Seconds("POC_RUNNING_SESSION_MAX_IDLE_SECONDS", 14400),
+		ReaperEnabled:  r.Boolean("DAIV_SANDBOX_REAPER_ENABLED", true),
+		ReaperInterval: r.PositiveSeconds("DAIV_SANDBOX_REAPER_INTERVAL_SECONDS", 600),
+		SessionGrace:   r.Seconds("DAIV_SANDBOX_SESSION_GRACE_SECONDS", 21600),
+		MaxStopped:     r.Int32("DAIV_SANDBOX_MAX_STOPPED_SESSIONS", 30, 0, math.MaxInt32),
+		RunningMaxIdle: r.Seconds("DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS", 14400),
 
-		Routers:          splitList(r.Str("POC_ROUTERS", "")),
-		AdvertiseURL:     r.Str("POC_ADVERTISE_URL", ""),
-		AnnounceInterval: r.PositiveSeconds("POC_ANNOUNCE_INTERVAL_SECONDS", 5),
+		Routers:          splitList(r.Str("DAIV_SANDBOX_ROUTERS", "")),
+		AdvertiseURL:     r.Str("DAIV_SANDBOX_ADVERTISE_URL", ""),
+		AnnounceInterval: r.PositiveSeconds("DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS", 5),
 
-		SentryDSN:              r.Secret("POC_SENTRY_DSN"),
-		Environment:            r.Str("POC_ENVIRONMENT", EnvProduction),
-		SentryTracesSampleRate: r.Rate("POC_SENTRY_TRACES_SAMPLE_RATE"),
-		SentrySendDefaultPII:   r.Boolean("POC_SENTRY_SEND_DEFAULT_PII", false),
+		SentryDSN:              r.Secret("DAIV_SANDBOX_SENTRY_DSN"),
+		Environment:            r.Str("DAIV_SANDBOX_ENVIRONMENT", EnvProduction),
+		SentryTracesSampleRate: r.Rate("DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE"),
+		SentrySendDefaultPII:   r.Boolean("DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII", false),
 	}
-	c.LogLevel = r.Level("POC_LOG_LEVEL")
+	c.LogLevel = r.Level("DAIV_SANDBOX_LOG_LEVEL")
 	if c.Environment != EnvProduction && c.Environment != EnvLocal {
-		r.Fail("POC_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
+		r.Fail("DAIV_SANDBOX_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
 	}
 	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
-		r.Fail("POC_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)
+		r.Fail("DAIV_SANDBOX_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)
 	}
 	if c.APIKey == "" {
-		r.Fail("POC_API_KEY is required")
+		r.Fail("DAIV_SANDBOX_API_KEY is required")
 	}
 	if c.AgentDelivery != DeliveryVolume && c.AgentDelivery != DeliveryCopy {
-		r.Fail("POC_AGENT_DELIVERY must be %q or %q, got %q", DeliveryVolume, DeliveryCopy, c.AgentDelivery)
+		r.Fail("DAIV_SANDBOX_AGENT_DELIVERY must be %q or %q, got %q", DeliveryVolume, DeliveryCopy, c.AgentDelivery)
 	}
 	if (c.CACertFile == "") != (c.CAKeyFile == "") {
-		r.Fail("POC_CA_CERT_FILE and POC_CA_KEY_FILE must be set together")
+		r.Fail("DAIV_SANDBOX_EGRESS_CA_CERT_FILE and DAIV_SANDBOX_EGRESS_CA_KEY_FILE must be set together")
 	}
 	validateAnnounce(&r, &c)
-	return c, r.Err()
+	return c, r.Used(), r.Err()
 }
 
 func splitList(v string) []string {
@@ -141,13 +150,13 @@ func splitList(v string) []string {
 func validateAnnounce(r *envcfg.Reader, c *Config) {
 	for _, router := range c.Routers {
 		if _, _, err := net.SplitHostPort(router); err != nil {
-			r.Fail("POC_ROUTERS entries must be host:port, got %q", router)
+			r.Fail("DAIV_SANDBOX_ROUTERS entries must be host:port, got %q", router)
 			return
 		}
 	}
 	if c.AdvertiseURL != "" {
 		if u, err := url.Parse(c.AdvertiseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			r.Fail("POC_ADVERTISE_URL must be an http or https URL, got %q", c.AdvertiseURL)
+			r.Fail("DAIV_SANDBOX_ADVERTISE_URL must be an http or https URL, got %q", c.AdvertiseURL)
 		}
 		return
 	}

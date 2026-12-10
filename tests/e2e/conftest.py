@@ -1,8 +1,8 @@
 """Fixtures for the end-to-end checks against the compose stack (`make up`).
 
-The tests skip unless the stack answers at POC_URL or E2E=1 is set (`make e2e` sets it, so a missing
-stack fails there). E2E_TARGET=today runs only the tests marked `both`, against today's service at POC_URL;
-POC_API_KEY overrides the client key read from .secrets/api-key.
+The tests skip unless the stack answers at SANDBOX_URL or E2E=1 is set (`make e2e` sets it, so a missing
+stack fails there). E2E_TARGET=today runs only the tests marked `both`, against today's service at SANDBOX_URL;
+DAIV_SANDBOX_API_KEY overrides the client key read from .secrets/api-key.
 """
 
 import contextlib
@@ -25,7 +25,7 @@ E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parents[1]
 SECRETS = REPO_ROOT / ".secrets"
 
-POC_URL = os.environ.get("POC_URL") or "http://localhost:9001"
+SANDBOX_URL = os.environ.get("SANDBOX_URL") or "http://localhost:9001"
 ROUTER_2_URL = "http://localhost:9002"
 NODE_A_URL = "http://localhost:9101"
 TARGET = os.environ.get("E2E_TARGET") or "poc"
@@ -41,7 +41,7 @@ def secret(name: str) -> str:
 
 
 def api_key() -> str:
-    return os.environ.get("POC_API_KEY") or secret("api-key")
+    return os.environ.get("DAIV_SANDBOX_API_KEY") or secret("api-key")
 
 
 def node_key() -> str:
@@ -70,8 +70,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for item in mine:
             if item.get_closest_marker("both") is None:
                 item.add_marker(poc_only)
-    if os.environ.get("E2E") != "1" and not _reachable(POC_URL):
-        no_stack = pytest.mark.skip(reason=f"no stack at {POC_URL} (make up, or E2E=1 to fail instead)")
+    if os.environ.get("E2E") != "1" and not _reachable(SANDBOX_URL):
+        no_stack = pytest.mark.skip(reason=f"no stack at {SANDBOX_URL} (make up, or E2E=1 to fail instead)")
         for item in mine:
             item.add_marker(no_stack)
 
@@ -82,7 +82,7 @@ def _client(base_url: str, key: str) -> httpx.Client:
 
 @pytest.fixture(scope="session")
 def api() -> Iterator[httpx.Client]:
-    with _client(POC_URL, api_key()) as client:
+    with _client(SANDBOX_URL, api_key()) as client:
         yield client
 
 

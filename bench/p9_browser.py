@@ -1,6 +1,6 @@
 """P9: the session browser, today against the POC: start, CDP round trip and page loads. Not gated.
 
-POC_TODAY_PORT=8889 uv run --all-extras --with websockets python bench/p9_browser.py --runtime runsc|runc \
+BASELINE_PORT=8889 uv run --all-extras --with websockets python bench/p9_browser.py --runtime runsc|runc \
     --rounds 5 --results-dir DIR
 
 Needs today's service (`baseline.py start --runtime R --results-dir DIR`) and the POC stack (`make up`) up on
@@ -63,7 +63,7 @@ BROWSER_LABELS = {
     "today": ("label=daiv.sandbox.type=browser", "label=daiv.sandbox.session={sid}"),
     "poc": ("label=daiv.poc.kind=browser", "label=daiv.poc.session={sid}"),
 }
-RUNTIME_ENV = {"today": (BASELINE_CONTAINER, "DAIV_SANDBOX_RUNTIME"), "poc": (NODE_A_CONTAINER, "POC_RUNTIME")}
+RUNTIME_ENV = {"today": (BASELINE_CONTAINER, "DAIV_SANDBOX_RUNTIME"), "poc": (NODE_A_CONTAINER, "DAIV_SANDBOX_RUNTIME")}
 TIMED = ("first_start_ms", "stop_ms", "warm_start_ms", "cdp_connect_ms")
 FAILURE_KEYS = ("phase", "error", "browser_process_crashed", "network_crashes")
 
@@ -288,7 +288,7 @@ def main() -> None:
         "environment": environment(args.runtime, args.quick),
         "runtimes": runtimes,
         "node_a_env": {
-            k: v for k, v in container_env(NODE_A_CONTAINER).items() if k.startswith("POC_") and "KEY" not in k
+            k: v for k, v in container_env(NODE_A_CONTAINER).items() if k.startswith("DAIV_SANDBOX_") and "KEY" not in k
         },
         "settings": {
             "rounds": args.rounds,

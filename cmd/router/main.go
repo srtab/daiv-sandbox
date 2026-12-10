@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/api"
+	"github.com/srtab/daiv-sandbox/internal/envcfg"
 	"github.com/srtab/daiv-sandbox/internal/obs"
 	"github.com/srtab/daiv-sandbox/internal/router"
 )
@@ -21,18 +23,16 @@ const (
 	healthTimeout     = 3 * time.Second
 )
 
-func listenAddr() string {
-	if v := os.Getenv("POC_LISTEN"); v != "" {
-		return v
-	}
-	return router.DefaultListen
-}
-
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
-		os.Exit(obs.HealthcheckHTTP(obs.LocalURL(listenAddr(), "/-/health/"), healthTimeout))
+		addr, err := envcfg.ListenAddr()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(obs.HealthcheckHTTP(obs.LocalURL(addr, "/-/health/"), healthTimeout))
 	}
-	cfg, err := router.LoadConfig()
+	cfg, used, err := router.LoadConfigUsed()
 	if err != nil {
 		slog.Error("router stopped", "error", err)
 		os.Exit(1)
@@ -45,6 +45,7 @@ func main() {
 		slog.Error("router stopped", "error", err)
 		os.Exit(1)
 	}
+	router.WarnUnused(used)
 	err = run(cfg)
 	if err != nil {
 		slog.Error("router stopped", "error", err)

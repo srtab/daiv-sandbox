@@ -161,8 +161,8 @@ run_build() {
 
 run_e2e() {
 	local rt=$1 soak=$2 rc
-	POC_RUNTIME=$rt up || { down; return 1; }
-	POC_SOAK=$soak POC_RUNTIME=$rt make e2e
+	DAIV_SANDBOX_RUNTIME=$rt up || { down; return 1; }
+	E2E_SOAK=$soak DAIV_SANDBOX_RUNTIME=$rt make e2e
 	rc=$?
 	make smoke || rc=1
 	collect_logs "e2e-$rt"
@@ -172,15 +172,15 @@ run_e2e() {
 
 run_browser() {
 	local i rc=0
-	POC_RUNTIME=runsc up || { down; return 1; }
+	DAIV_SANDBOX_RUNTIME=runsc up || { down; return 1; }
 	for i in $(seq 1 $BROWSER_REPEATS); do
-		POC_RUNTIME=runsc PYTEST_ADDOPTS=-s make e2e K=browser >"$OUT/browser-$i.log" 2>&1 || rc=1
+		DAIV_SANDBOX_RUNTIME=runsc PYTEST_ADDOPTS=-s make e2e K=browser >"$OUT/browser-$i.log" 2>&1 || rc=1
 		grep -oE 'B1[45] run[a-z]+: .*|[0-9]+ (passed|failed).*' "$OUT/browser-$i.log" | tail -3
 	done
 	collect_logs browser
 	down
-	POC_RUNTIME=runc up || { down; return 1; }
-	POC_RUNTIME=runc PYTEST_ADDOPTS=-s make e2e K="b14 or b15" >"$OUT/browser-runc.log" 2>&1 || rc=1
+	DAIV_SANDBOX_RUNTIME=runc up || { down; return 1; }
+	DAIV_SANDBOX_RUNTIME=runc PYTEST_ADDOPTS=-s make e2e K="b14 or b15" >"$OUT/browser-runc.log" 2>&1 || rc=1
 	grep -oE 'B1[45] run[a-z]+: .*|[0-9]+ (passed|failed).*' "$OUT/browser-runc.log" | tail -3
 	down
 	return $rc
@@ -189,8 +189,8 @@ run_browser() {
 run_quota_sweep() {
 	local c rc=0
 	for c in "${QUOTAS[@]}"; do
-		POC_DEFAULT_CPUS=$c up || { rc=1; down; continue; }
-		POC_DEFAULT_CPUS=$c PYTEST_ADDOPTS=-s make e2e \
+		DAIV_SANDBOX_DEFAULT_CPUS=$c up || { rc=1; down; continue; }
+		DAIV_SANDBOX_DEFAULT_CPUS=$c PYTEST_ADDOPTS=-s make e2e \
 			K="default-quota and (s5_fork_bomb or s7_egress_flood)" >"$OUT/quota-$c.log" 2>&1 || rc=1
 		grep -E 'S5 cpus=|flood |passed|failed' "$OUT/quota-$c.log" | tail -8
 		down
@@ -203,7 +203,7 @@ run_s3() {
 	up || { down; return 1; }
 	uv run --all-extras python bench/s3_ab.py --rounds 20 --cpuset 0-3 --label fixed \
 		--out "$OUT/s3-production.jsonl" || rc=1
-	POC_LINK_KEEPALIVE_SECONDS=4 POC_LINK_WRITE_TIMEOUT_SECONDS=4 make recreate-node-a || rc=1
+	DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS=4 DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS=4 make recreate-node-a || rc=1
 	uv run --all-extras python bench/s3_ab.py --rounds 10 --cpuset 0-3 --label fixed \
 		--out "$OUT/s3-amplified.jsonl" || rc=1
 	tail -1 "$OUT/s3-production.jsonl" "$OUT/s3-amplified.jsonl"
@@ -243,7 +243,7 @@ run_p1() {
 run_p4_sweep() {
 	local c rc=0
 	for c in "${P4_QUOTAS[@]}"; do
-		POC_DEFAULT_CPUS=$c uv run python bench/run_all.py --runtime runsc --only P4 --no-build \
+		DAIV_SANDBOX_DEFAULT_CPUS=$c uv run python bench/run_all.py --runtime runsc --only P4 --no-build \
 			>"$OUT/bench-runsc-p4-cpus$c.log" 2>&1
 		keep_bench "$OUT/bench-runsc-p4-cpus$c.log" "bench/runsc-p4-cpus$c" || rc=1
 	done
@@ -254,7 +254,7 @@ run_p9() {
 	local rt dir rc=0
 	for rt in runsc runc; do
 		dir=bench/results/round3-p9-$rt-$(date -u +%Y%m%dT%H%M%SZ)
-		POC_RUNTIME=$rt up || { rc=1; down; continue; }
+		DAIV_SANDBOX_RUNTIME=$rt up || { rc=1; down; continue; }
 		uv run --all-extras python bench/baseline.py start --runtime $rt --results-dir "$dir" || rc=1
 		uv run --all-extras --with websockets python bench/p9_browser.py --runtime $rt --rounds 5 \
 			--results-dir "$dir" >"$OUT/p9-$rt.log" 2>&1 || rc=1

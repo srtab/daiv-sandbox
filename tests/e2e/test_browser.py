@@ -23,7 +23,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from .cdp import Cdp, CdpError, cdp_url, extension_zip, start_browser, stop_browser
-from .conftest import NODE_A_URL, POC_URL, REPO_ROOT, api_key
+from .conftest import NODE_A_URL, REPO_ROOT, SANDBOX_URL, api_key
 from .test_security import NODE_A, UPSTREAM, container_ip, docker_out, egress, healthy, new_token, run, sha256
 
 if TYPE_CHECKING:
@@ -53,14 +53,14 @@ DUMP_WITHOUT_CRASHING = 0xFFFFFFFF
 BROWSER_PROCESS = re.compile(rb"\x05\x00\x00\x00ptype\x00+\x07\x00\x00\x00browser\x00")
 BROWSER_ATTEMPTS = 3
 NODE_A_COMPOSE_ENV = (
-    "POC_RUNTIME",
-    "POC_AGENT_DELIVERY",
-    "POC_FRAME_TAP_FILE",
-    "POC_LINK_KEEPALIVE_SECONDS",
-    "POC_LINK_WRITE_TIMEOUT_SECONDS",
-    "POC_DEFAULT_CPUS",
-    "POC_BROWSER_IMAGE",
-    "POC_BROWSER_PIDS_LIMIT",
+    "DAIV_SANDBOX_RUNTIME",
+    "DAIV_SANDBOX_AGENT_DELIVERY",
+    "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE",
+    "DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS",
+    "DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS",
+    "DAIV_SANDBOX_DEFAULT_CPUS",
+    "DAIV_SANDBOX_BROWSER_IMAGE",
+    "DAIV_SANDBOX_BROWSER_PIDS_LIMIT",
 )
 
 HOG = (
@@ -242,7 +242,7 @@ def running_extension(container: str) -> str | None:
 
 
 def cdp(sid: str) -> Cdp:
-    return Cdp(POC_URL, api_key(), sid)
+    return Cdp(SANDBOX_URL, api_key(), sid)
 
 
 def network_crashes(container: str) -> int:
@@ -343,7 +343,7 @@ def ws_echo(c: Cdp, target: str, message: str) -> dict:
 
 
 def closes_with(sid: str) -> int:
-    ws = connect(cdp_url(POC_URL, sid), additional_headers={"X-API-Key": api_key()}, proxy=None)
+    ws = connect(cdp_url(SANDBOX_URL, sid), additional_headers={"X-API-Key": api_key()}, proxy=None)
     with ws, pytest.raises(ConnectionClosed) as closed:
         ws.recv(timeout=30)
     assert closed.value.rcvd is not None, closed.value
@@ -362,7 +362,7 @@ def restart_node_a() -> None:
     lines = docker_out("inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", NODE_A).splitlines()
     env = dict(line.split("=", 1) for line in lines if "=" in line)
     args = [f"{name}={env.get(name, '')}" for name in NODE_A_COMPOSE_ENV]
-    args.append(f"POC_NODE_A_DOCKER_HOST={env.get('DOCKER_HOST', '')}")
+    args.append(f"E2E_NODE_A_DOCKER_HOST={env.get('DOCKER_HOST', '')}")
     docker_out("kill", NODE_A)
     try:
         until(lambda: inspect(NODE_A, "{{.State.Running}}") == "false", 60, "node-a to go down")
@@ -560,7 +560,7 @@ def test_b8_no_network(api, new_session):
 @despite_browser_crashes
 def test_b9_cdp(api, new_session):
     sid = new_session()
-    url = cdp_url(POC_URL, sid)
+    url = cdp_url(SANDBOX_URL, sid)
     for headers in ({"X-API-Key": "wrong"}, {}):
         with pytest.raises(InvalidStatus) as denied:
             connect(url, additional_headers=headers, proxy=None)

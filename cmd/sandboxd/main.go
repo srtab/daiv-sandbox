@@ -19,6 +19,7 @@ import (
 	"github.com/srtab/daiv-sandbox/internal/dialer"
 	"github.com/srtab/daiv-sandbox/internal/driver/docker"
 	"github.com/srtab/daiv-sandbox/internal/egress"
+	"github.com/srtab/daiv-sandbox/internal/envcfg"
 	"github.com/srtab/daiv-sandbox/internal/node"
 	"github.com/srtab/daiv-sandbox/internal/obs"
 )
@@ -34,9 +35,11 @@ const (
 )
 
 func subcommand(args []string) int {
-	listen := os.Getenv("POC_LISTEN")
-	if listen == "" {
-		listen = ":8000"
+	var r envcfg.Reader
+	listen := r.Listen()
+	if err := r.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
 	}
 	switch {
 	case len(args) == 1 && args[0] == "healthcheck":
@@ -44,9 +47,9 @@ func subcommand(args []string) int {
 	case len(args) == 1 && args[0] == "status":
 		return obs.NodeStatus(obs.LocalURL(listen, ""), os.Stdout, statusTimeout)
 	case len(args) == 2 && args[0] == "drain" && (args[1] == "on" || args[1] == "off"):
-		key, _, err := obs.Lookup("POC_API_KEY")
-		if err != nil || key == "" {
-			fmt.Fprintln(os.Stderr, "drain: POC_API_KEY or POC_API_KEY_FILE must be set")
+		key := r.Secret("DAIV_SANDBOX_API_KEY")
+		if err := r.Err(); err != nil || key == "" {
+			fmt.Fprintln(os.Stderr, "drain: DAIV_SANDBOX_API_KEY (or _FILE) must be set", err)
 			return 1
 		}
 		return obs.SetDrain(obs.LocalURL(listen, ""), key, args[1] == "on", drainTimeout)
@@ -59,7 +62,7 @@ func main() {
 	if len(os.Args) > 1 {
 		os.Exit(subcommand(os.Args[1:]))
 	}
-	cfg, err := node.LoadConfig()
+	cfg, used, err := node.LoadConfigUsed()
 	if err != nil {
 		slog.Error("sandboxd stopped", "error", err)
 		os.Exit(1)
@@ -72,6 +75,7 @@ func main() {
 		slog.Error("sandboxd stopped", "error", err)
 		os.Exit(1)
 	}
+	node.WarnUnused(used)
 	err = run(cfg)
 	if err != nil {
 		slog.Error("sandboxd stopped", "error", err)
@@ -161,7 +165,7 @@ func run(cfg node.Config) error {
 
 func startReaper(ctx context.Context, cfg node.Config, m *node.Manager) {
 	if !cfg.ReaperEnabled {
-		slog.Info("reaper disabled", "POC_REAPER_ENABLED", false)
+		slog.Info("reaper disabled", "DAIV_SANDBOX_REAPER_ENABLED", false)
 		return
 	}
 	slog.Info("reaper enabled", "enabled", true, "interval", cfg.ReaperInterval, "session_grace", cfg.SessionGrace,
@@ -174,7 +178,7 @@ func newProxy(cfg node.Config, store *egress.Store) (*egress.Proxy, error) {
 		return nil, nil
 	}
 	if cfg.DialerSocket == "" {
-		return nil, errors.New("POC_DIALER_SOCKET is required when the egress CA is set")
+		return nil, errors.New("DAIV_SANDBOX_DIALER_SOCKET is required when the egress CA is set")
 	}
 	certPEM, err := os.ReadFile(cfg.CACertFile)
 	if err != nil {
