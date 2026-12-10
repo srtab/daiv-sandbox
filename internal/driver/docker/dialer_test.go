@@ -494,3 +494,43 @@ func TestListNodeServicesReportsStart(t *testing.T) {
 		t.Fatalf("ListNodeServices entry %+v, want node %q, no kind, started %v", got, node, want)
 	}
 }
+
+func TestListNodeServicesSkipsRestartingContainer(t *testing.T) {
+	_, ids := dialerImages(t)
+	ctx := testCtx(t)
+	node := "svc-" + randomHex(4)
+	c, err := testDriver.c.ContainerCreate(ctx,
+		&container.Config{Image: ids[0], Cmd: []string{"false"}, Env: []string{nodeEnvPrefix + node}},
+		&container.HostConfig{NetworkMode: "none", RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyAlways}},
+		nil, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_ = testDriver.c.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
+	})
+	if err := testDriver.c.ContainerStart(ctx, c.ID, container.StartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if !inspect(t, c.ID).State.Restarting {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		services, err := testDriver.ListNodeServices(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := slices.ContainsFunc(services, func(s driver.NodeService) bool { return s.ID == c.ID })
+		if listed && inspect(t, c.ID).State.Restarting {
+			t.Fatalf("ListNodeServices lists %.12s while it is in restart backoff", c.ID)
+		}
+		if !listed {
+			return
+		}
+	}
+	t.Fatal("container never settled into restart backoff")
+}

@@ -158,6 +158,9 @@ func (d *Driver) ListNodeServices(ctx context.Context) ([]driver.NodeService, er
 		if err != nil {
 			return nil, unavailable(err)
 		}
+		if info.State != nil && info.State.Restarting {
+			continue
+		}
 		if info.Config != nil {
 			for _, e := range info.Config.Env {
 				if v, ok := strings.CutPrefix(e, nodeEnvPrefix); ok {

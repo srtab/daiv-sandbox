@@ -291,8 +291,21 @@ func TestConfigExplicitDockerConfigMustExist(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "config.json")
 	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_DOCKER_CONFIG": missing})
 	_, err := LoadConfig()
-	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DOCKER_CONFIG") || !strings.Contains(err.Error(), missing) {
-		t.Fatalf("err = %v, want one naming DAIV_SANDBOX_DOCKER_CONFIG and %s", err, missing)
+	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DOCKER_CONFIG") {
+		t.Fatalf("err = %v, want one naming DAIV_SANDBOX_DOCKER_CONFIG", err)
+	}
+}
+
+func TestConfigDockerConfigErrorKeepsValueOut(t *testing.T) {
+	const secret = "s3cr3t-registry-token"
+	inline := `{"auths":{"registry.example.com":{"auth":"` + secret + `"}}}`
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_DOCKER_CONFIG": inline})
+	_, err := LoadConfig()
+	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DOCKER_CONFIG") {
+		t.Fatalf("err = %v, want one naming DAIV_SANDBOX_DOCKER_CONFIG", err)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("err leaks the configured value: %v", err)
 	}
 }
 
