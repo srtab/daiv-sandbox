@@ -347,7 +347,7 @@ func TestAccessLogDropsQueryValues(t *testing.T) {
 func TestSentryEventCarriesNoHeaders(t *testing.T) {
 	_, tr := setup(t, obs.Options{})
 	h := obs.Recover(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("bad") }))
-	serve(h, "GET", "/x?token=abc", "X-API-Key", "secret")
+	serve(h, "GET", "/x?token=tokencanary", "X-API-Key", "secret")
 	evs := tr.captured()
 	if len(evs) != 1 {
 		t.Fatalf("got %d events", len(evs))
@@ -356,7 +356,7 @@ func TestSentryEventCarriesNoHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, leak := range []string{"secret", "abc"} {
+	for _, leak := range []string{"secret", "tokencanary"} {
 		if strings.Contains(string(b), leak) {
 			t.Errorf("%q leaked into event: %s", leak, b)
 		}
