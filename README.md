@@ -4,9 +4,9 @@
 [![Actions Status](https://github.com/srtab/daiv-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/srtab/daiv-sandbox/actions)
 
 > [!IMPORTANT]
-> From 1.0, daiv-sandbox is a Go service, and `ghcr.io/srtab/daiv-sandbox:main` is that service. `:0.6.1` is the
-> last release of the Python service: pin it to stay there for now. [Upgrading to 1.0](docs/upgrading-to-1.0.md)
-> takes a compose or Swarm deployment through the switch.
+> From 1.0, daiv-sandbox is a Go service, and `ghcr.io/srtab/daiv-sandbox:main` is that service; `:latest` moves to it
+> at the `v1.0.0` tag. `:0.6.1` is the last release of the Python service: pin it to stay there for now.
+> [Upgrading to 1.0](docs/upgrading-to-1.0.md) takes a compose or Swarm deployment through the switch.
 
 `daiv-sandbox` runs commands and file operations for [DAIV](https://github.com/srtab/daiv) agents inside per-session
 Docker containers. A session is one long-lived sandbox container, from the image the client names, with its
@@ -77,6 +77,7 @@ Start it and check it:
 ```bash
 docker compose -f compose.yml up -d
 docker compose -f compose.yml logs sandbox | grep runtime   # runtime=runsc, or runc
+until curl -s localhost:8000/-/capabilities/ | grep -q true; do sleep 5; done   # the browser image is pulled
 SMOKE_URL=http://localhost:8000 SMOKE_API_KEY=$(sudo cat secrets/api_key) python3 -I smoke.py
 ```
 
@@ -95,7 +96,7 @@ given. [`deploy/env.example`](deploy/env.example) lists the same settings.
 
 | Setting                                         | Default                 | Meaning                                                                                                                                                                       |
 | ----------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DAIV_SANDBOX_NODE`                             |                         | Node name, 1-63 letters, digits, `-` or `_`. Default: the Docker daemon's name, other characters turned into `-`.                                                             |
+| `DAIV_SANDBOX_NODE`                             |                         | Node name, 1-63 letters, digits, `-` or `_`. Default: the Docker daemon's name, other characters turned into `-`. `deploy/stack.yml` sets the Swarm node ID.                  |
 | `DAIV_SANDBOX_HOST`                             | `0.0.0.0`               | Listen address.                                                                                                                                                               |
 | `DAIV_SANDBOX_PORT`                             | `8000`                  | Listen port.                                                                                                                                                                  |
 | `DAIV_SANDBOX_API_KEY`                          |                         | Required secret: the key clients send in `X-API-Key`. Behind a router, the node key shared with it.                                                                           |
@@ -123,7 +124,7 @@ given. [`deploy/env.example`](deploy/env.example) lists the same settings.
 | `DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS`           | `60`                    | Timeout of a Docker API call.                                                                                                                                                 |
 | `DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS`       | `900`                   | Timeout of an image pull.                                                                                                                                                     |
 | `DAIV_SANDBOX_STOP_TIMEOUT_SECONDS`             | `2`                     | Grace before `SIGKILL` when stopping a session.                                                                                                                               |
-| `DAIV_SANDBOX_DOCKER_CONFIG`                    |                         | Registry logins for image pulls. Default: `$DOCKER_CONFIG/config.json` or `$HOME/.docker/config.json`.                                                                        |
+| `DAIV_SANDBOX_DOCKER_CONFIG`                    |                         | Registry logins, `auths` only (credential helpers are not run); must exist if set. Default: the first found of `$DOCKER_CONFIG/config.json` and `$HOME/.docker/config.json`.  |
 | `DAIV_SANDBOX_REAPER_ENABLED`                   | `true`                  | Remove stopped and idle sessions.                                                                                                                                             |
 | `DAIV_SANDBOX_REAPER_INTERVAL_SECONDS`          | `600`                   | Reaper sweep interval.                                                                                                                                                        |
 | `DAIV_SANDBOX_SESSION_GRACE_SECONDS`            | `21600`                 | Age after which a stopped session is removed.                                                                                                                                 |
@@ -164,10 +165,11 @@ configurable), `DAIV_SANDBOX_REDIS_URL`, `DAIV_SANDBOX_SESSION_LOCK_TTL_SECONDS`
 ## More than one host
 
 Run one `sandboxd` per host and put the router in front. [`deploy/stack.yml`](deploy/stack.yml) is a Swarm stack with
-two router replicas and `sandboxd` in `mode: global`. One host needs no router.
+two router replicas and `sandboxd` in `mode: global`. Create the dialers' network before the first deploy, with
+`docker network create --driver overlay --attachable daiv-sandbox-egress`. One host needs no router.
 
-- `sandboxd` keeps its session locks and egress state to itself, so there is exactly one per Docker daemon: a second
-  one with the same node name exits at start. Update it with `order: stop-first`.
+- `sandboxd` keeps its session locks and egress state to itself, so there is exactly one per Docker daemon: of two
+  with the same node name, the one that started later exits at start. Update it with `order: stop-first`.
 - Each `sandboxd` announces itself to the routers in `DAIV_SANDBOX_ROUTERS`, so a router needs no list of nodes.
 - A new session goes to the live, undrained node with the fewest sessions. Its id is `<node>.<container id>`, and the
   router sends each later request to the node the id names. When that node is down, its sessions answer `503` and
@@ -192,8 +194,8 @@ uid 1001, on `runc`, read-only, with no capabilities, and reaches it over a yamu
 `DAIV_SANDBOX_EGRESS_PROXY_NETWORK`, else `DAIV_SANDBOX_NETWORK`, else `bridge`. `sandboxd` recreates it when it is
 gone or out of date, and keeps it running after the last egress session ends. Give it a network that reaches the
 internet and none of your internal services: with `default: allow`, a session reaches whatever the dialer reaches.
-`sandboxd` warns when the dialer's default network is one `sandboxd` itself is on. On Swarm the network must be an
-attachable overlay.
+`sandboxd` warns at start when the dialer's network is one `sandboxd` itself is on. On Swarm the network must be an
+attachable overlay that `sandboxd` does not join.
 
 An `egress` block on `POST /session/`:
 
@@ -267,7 +269,8 @@ or a browser that is not running, closes with `4404`.
 - **gVisor when available.** `DAIV_SANDBOX_RUNTIME=auto` uses `runsc` when Docker has it registered and warns at start
   when it does not. Set `runsc` to refuse to start without it. Install gVisor on every host that runs untrusted code.
 - **Non-root, no capabilities.** Sandboxes run as `DAIV_SANDBOX_RUN_UID:DAIV_SANDBOX_RUN_GID` (`1000:1000`) with every
-  capability dropped, `no-new-privileges` and Docker's init as PID 1. The agent is mounted read-only.
+  capability dropped and `no-new-privileges`. PID 1 is `daiv-agent init`, which reaps orphaned processes. The agent is
+  mounted read-only.
 - **Limits.** Each sandbox has a pids limit (`DAIV_SANDBOX_PIDS_LIMIT`, 512) and a CPU quota
   (`DAIV_SANDBOX_DEFAULT_CPUS`, 2), and a request may set memory and CPUs. A timed-out command is killed with every
   process it started.

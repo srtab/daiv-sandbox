@@ -16,24 +16,26 @@ a new one.
 
 ## 1. Before
 
-- Pin today's version, so you choose the moment. `:main` moves at release. Set the service image to
-  `ghcr.io/srtab/daiv-sandbox:0.6.1`. If you set `DAIV_SANDBOX_BROWSER_IMAGE` (for example to `:main`), pin it to
-  `ghcr.io/srtab/daiv-sandbox-browser:0.6.1`; 0.6.1's default already is. Deploy it.
+- Pin today's version, so you choose the moment. `:main` moves at release, and `:latest` at the `v1.0.0` tag. Set the
+  service image to `ghcr.io/srtab/daiv-sandbox:0.6.1`. If you set `DAIV_SANDBOX_BROWSER_IMAGE` (for example to `:main`
+  or `:latest`), pin it to `ghcr.io/srtab/daiv-sandbox-browser:0.6.1`; 0.6.1's default already is. Deploy it.
 
   **Check:** `docker service inspect <stack>_sandbox -f '{{.Spec.TaskTemplate.ContainerSpec.Image}}'` prints the
   `0.6.1` image (on compose: `docker compose images sandbox` shows tag `0.6.1`).
 
 - Know the defaults that change. They apply to sessions created after the switch:
 
-  | Setting                     | 0.6.1                | 1.0                                             |
-  | --------------------------- | -------------------- | ----------------------------------------------- |
-  | `DAIV_SANDBOX_RUNTIME`      | `runc`               | `auto`: `runsc` when registered, else `runc`    |
-  | `DAIV_SANDBOX_DEFAULT_CPUS` | no limit             | 2 (`0` for none); a request's `cpus` still wins |
-  | `DAIV_SANDBOX_PIDS_LIMIT`   | no limit             | 512                                             |
-  | Capabilities                | Docker's default set | all dropped, with `no-new-privileges`           |
+  | Setting                                         | 0.6.1                  | 1.0                                             |
+  | ----------------------------------------------- | ---------------------- | ----------------------------------------------- |
+  | `DAIV_SANDBOX_RUNTIME`                          | `runc`                 | `auto`: `runsc` when registered, else `runc`    |
+  | `DAIV_SANDBOX_DEFAULT_CPUS`                     | no limit               | 2 (`0` for none); a request's `cpus` still wins |
+  | `DAIV_SANDBOX_PIDS_LIMIT`                       | no limit               | 512                                             |
+  | Capabilities                                    | Docker's default set   | all dropped, with `no-new-privileges`           |
+  | `DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS` | 14400, only with Redis | 14400, also without Redis                       |
 
   Builds and tests that use more than 2 cores get slower under the CPU default. Set `DAIV_SANDBOX_DEFAULT_CPUS=0`
-  to keep the old behaviour.
+  to keep the old behaviour. Without Redis, 0.6.1 never removed a running session; 1.0 removes one no request has
+  touched for 4 hours. Set `DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS=0` to keep the old behaviour.
 
 - Decide whether to install [gVisor](https://gvisor.dev/docs/user_guide/install/). With `runtime: auto`, 1.0 uses
   `runsc` when Docker has it registered and falls back to `runc` when it does not, and the start log says which.
@@ -56,59 +58,106 @@ nothing, or only containers you accept losing.
 
 ## 3. Switch
 
-Start from the file that matches your setup and keep your own changes: [`compose.yml`](../deploy/compose.yml)
-for one host, [`stack.yml`](../deploy/stack.yml) for Swarm.
+First, on either path, move your settings across:
 
-1. Change the image tag to `ghcr.io/srtab/daiv-sandbox:1.0`.
-2. Move your settings across. Remove any `DAIV_SANDBOX_BROWSER_IMAGE` pin: 1.0 starts the browser image of its own
-   version. Remove the retired ones, or leave them and read the warning at start (step 4). They are
-   `DAIV_SANDBOX_API_V1_STR`, `DAIV_SANDBOX_EGRESS_PROXY_IMAGE`, `DAIV_SANDBOX_EGRESS_PROXY_PORT`,
-   `DAIV_SANDBOX_EGRESS_PROXY_START_TIMEOUT_SECONDS`, `DAIV_SANDBOX_EGRESS_PROXY_RUNTIME`,
-   `DAIV_SANDBOX_EGRESS_PROXY_MEMORY_BYTES`, `DAIV_SANDBOX_EGRESS_PROXY_CPUS`, `DAIV_SANDBOX_REDIS_URL`,
-   `DAIV_SANDBOX_SESSION_LOCK_TTL_SECONDS` and `DAIV_SANDBOX_SESSION_LOCK_REFRESH_SECONDS`. The routes are served at
-   the root, so set an `/api/v1` prefix, if you had one, at your proxy. There is no Redis: session locks are in
-   memory. The egress proxy is now a dialer sandboxd starts itself.
-3. Run one `sandboxd` per host: `replicas: 1` on compose, `mode: global` on Swarm, both with
-   `update_config: order: stop-first`. `sandboxd` keeps session locks and egress state, and a second one on the same
-   Docker daemon exits.
-4. Add the router (`deploy/stack.yml`) only for more than one host. One host needs no router.
-5. Prepare the host.
-   - Compose: the `file:` secrets must be readable by uid 1001, which `sandboxd` runs as, and compose ignores a
-     secret's `uid` and `mode`:
+- Remove any `DAIV_SANDBOX_BROWSER_IMAGE` pin: 1.0 starts the browser image of its own version.
+- Remove the retired settings, or leave them and read the warning at start (step 4). They are
+  `DAIV_SANDBOX_API_V1_STR`, `DAIV_SANDBOX_EGRESS_PROXY_IMAGE`, `DAIV_SANDBOX_EGRESS_PROXY_PORT`,
+  `DAIV_SANDBOX_EGRESS_PROXY_START_TIMEOUT_SECONDS`, `DAIV_SANDBOX_EGRESS_PROXY_RUNTIME`,
+  `DAIV_SANDBOX_EGRESS_PROXY_MEMORY_BYTES`, `DAIV_SANDBOX_EGRESS_PROXY_CPUS`, `DAIV_SANDBOX_REDIS_URL`,
+  `DAIV_SANDBOX_SESSION_LOCK_TTL_SECONDS` and `DAIV_SANDBOX_SESSION_LOCK_REFRESH_SECONDS`. There is no Redis: session
+  locks are in memory. The egress proxy is now a dialer `sandboxd` starts itself.
+- The routes are served at the root, so set an `/api/v1` prefix, if you had one, at your proxy.
+- Registry logins for pulling session images are read from `DAIV_SANDBOX_DOCKER_CONFIG`, else from the first that
+  exists of `$DOCKER_CONFIG/config.json` and `$HOME/.docker/config.json`. The image user's home is `/home/app`, as in
+  0.6.1, so a file mounted at `/home/app/.docker/config.json` still works. Only its `auths` entries are used:
+  credential helpers (`credsStore`, `credHelpers`) are not run, and 0.6.1's image had none to run either. A
+  `DAIV_SANDBOX_DOCKER_CONFIG` that names a missing file stops the start.
+- Egress needs a CA certificate and key (PEM) in `DAIV_SANDBOX_EGRESS_CA_CERT_FILE` and
+  `DAIV_SANDBOX_EGRESS_CA_KEY_FILE`. Without them, an egress request answers `400`. Reuse the pair the old service
+  used.
 
-     ```bash
-     sudo chown 1001:1001 secrets/api_key secrets/egress_ca.key
-     sudo chmod 0400 secrets/api_key secrets/egress_ca.key
-     ```
+Then take the path that matches your setup. Keep `failure_action: rollback` on Swarm: with the default, `pause`, a
+failed start-first update stops halfway and leaves replicas on different versions.
 
-   - `sandboxd` needs the Docker socket, so it needs the host's docker group (the image assumes 991):
+### One host (compose, or Swarm on one node)
 
-     ```bash
-     export DOCKER_GID=$(getent group docker | cut -d: -f3)
-     ```
+Keep your own compose or stack file, and change it:
 
-     Compose passes it as `group_add: ["${DOCKER_GID:-991}"]`. Swarm passes it as `user: "1001:${DOCKER_GID:-991}"`,
-     so export it in the shell that runs **every** `docker stack deploy`, or the next deploy puts the default back.
-     With `mode: global`, all hosts must share that group id.
+1. Set the image to `ghcr.io/srtab/daiv-sandbox:1.0`.
+2. Run one replica, updated stop-first: `replicas: 1` and `update_config: order: stop-first`, and on Swarm also
+   `failure_action: rollback`. Of two `sandboxd` on one Docker daemon, the one that started later exits.
+3. Mount a named volume at `/var/lib/daiv-sandbox`, as [`compose.yml`](../deploy/compose.yml) does. It holds the live
+   sessions' egress policies and secrets and the drain flag. On Swarm the image's anonymous volume is a new one for
+   every task, so without a named volume an update or a restart loses them.
+4. Give `sandboxd` the Docker socket and the host's docker group (the image assumes 991):
 
-   - Swarm: the network named by `DAIV_SANDBOX_EGRESS_PROXY_NETWORK` must be an attachable overlay. `stack.yml`
-     creates `daiv-sandbox-egress` as one. If you name another, create it first with
-     `docker network create --driver overlay --attachable <name>`.
-   - Egress needs a CA certificate and key (PEM) in `DAIV_SANDBOX_EGRESS_CA_CERT_FILE` and
-     `DAIV_SANDBOX_EGRESS_CA_KEY_FILE`. Without them, an egress request answers `400`. Reuse the pair the old
-     service used.
-6. Deploy: `docker compose -f deploy/compose.yml up -d`, or
-   `docker stack deploy -c deploy/stack.yml <stack>`.
+   ```bash
+   export DOCKER_GID=$(getent group docker | cut -d: -f3)
+   ```
 
-**Check:** the service is healthy: `docker compose -f deploy/compose.yml ps` shows `sandbox` as `healthy`, or
-`docker service ls --filter name=<stack>_` shows every service at `n/n`.
+   Compose passes it as `group_add: ["${DOCKER_GID:-991}"]`. Swarm passes it as `user: "1001:${DOCKER_GID:-991}"`,
+   so export it in the shell that runs **every** `docker stack deploy`, or the next deploy puts the default back.
+
+5. Compose: the `file:` secrets must be readable by uid 1001, which `sandboxd` runs as, and compose ignores a secret's
+   `uid` and `mode`:
+
+   ```bash
+   sudo chown 1001:1001 secrets/api_key secrets/egress_ca.key
+   sudo chmod 0400 secrets/api_key secrets/egress_ca.key
+   ```
+
+   Swarm: set the secrets' `uid: "1001"`, `gid: "1001"` and `mode: 0400`, as [`stack.yml`](../deploy/stack.yml) does.
+
+6. Deploy: `docker compose up -d`, or `docker stack deploy -c <your file> <stack>`.
+
+**Check:** the service is healthy: `docker compose ps` shows it as `healthy`, or
+`docker service ls --filter name=<stack>_` shows it at `1/1`.
+
+### Several hosts (Swarm, with the router)
+
+Use [`deploy/stack.yml`](../deploy/stack.yml), with your settings carried into it: a replicated router in front of
+one `sandboxd` per host (`mode: global`).
+
+1. Create the secrets its header lists, with `docker secret create <name> -`. The router takes the clients' key
+   (`daiv_sandbox_api_key`) and swaps it for the nodes' key (`daiv_sandbox_node_api_key`).
+2. Create the network the egress dialers join, before the first deploy:
+
+   ```bash
+   docker network create --driver overlay --attachable daiv-sandbox-egress
+   ```
+
+   `sandboxd` must not join it: with `default: allow`, a session reaches whatever its dialer reaches. `sandboxd` warns
+   at start when it is on the dialer's network.
+
+3. Export the hosts' docker group in the shell that runs **every** `docker stack deploy`, or the next deploy puts the
+   default (991) back. With `mode: global`, all hosts must share that group id:
+
+   ```bash
+   export DOCKER_GID=$(getent group docker | cut -d: -f3)
+   ```
+
+4. Deploy, removing the old `sandbox` service with it: `docker stack deploy --prune -c deploy/stack.yml <stack>`.
+   `--prune` also removes the old stack's other services that `stack.yml` does not have, Redis included. Without
+   `--prune`, run `docker service rm <stack>_sandbox` first.
+5. Point the clients at the `router` service, which publishes port 8000. The nodes' ports are not published.
+
+**Check:** `docker service ls --filter name=<stack>_` shows `router` at `2/2`, `sandboxd` at one task per host, and
+no `<stack>_sandbox`; `docker network inspect daiv-sandbox-egress -f '{{.Attachable}}'` prints `true`.
 
 ## 4. Verify
 
-Run the smoke check from a checkout of this repository. It creates a session and runs a command, then checks
-files, egress and the browser, and closes the session. It needs Python 3 and no packages:
+Wait for the browser image first. `sandboxd` pulls it in the background at start, and a browser start answers `503`
+until it is there.
 
-`SMOKE_URL` is the host and published port of the service (compose), or of the router (Swarm).
+**Check:** `curl -s <service or router>/-/capabilities/` prints `{"browser":true}`. With several hosts the router asks
+one node, so also read the start log (`docker service logs <stack>_sandboxd`): a node that logged
+`browser image is not present; pulling it, and reporting no browser until then` is ready once it logs
+`pulled the browser image`.
+
+Run the smoke check from a checkout of this repository. It creates a session and runs a command, then checks
+files, egress and the browser, and closes the session. `SMOKE_URL` is the host and published port of the service
+(compose), or of the router (Swarm). It needs Python 3 and no packages:
 
 ```bash
 SMOKE_URL=http://localhost:8000 SMOKE_API_KEY=<the API key> python3 -I deploy/smoke.py
@@ -178,16 +227,16 @@ cases answer differently. DAIV's own traffic does not reach them.
 
 ### Grep: RE2 instead of POSIX ERE
 
-| Pattern or case                        | 0.6.1 (`grep -E`)                      | 1.0 (Go RE2)                                                                 |
-| -------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------- |
-| Backreferences `\1`                    | supported                              | `invalid_pattern`                                                            |
-| GNU word boundaries `\<` `\>`          | supported                              | translated to `\b`, so they work as before; only the match extent can differ |
-| Nested repetition `a**`                | accepted                               | `invalid_pattern`                                                            |
-| Repeat count over 1000, e.g. `a{1001}` | accepted                               | `invalid_pattern` (RE2 limit)                                                |
-| `a{,2}`                                | 0 to 2 repetitions (GNU)               | the literal text `a{,2}`                                                     |
-| `[\d]`                                 | matches `\` or `d`                     | a digit class                                                                |
-| Perl-isms `\d`, `(?i)`, lazy `*?`      | read differently, or literally         | accepted with Perl meaning                                                   |
-| `*TODO*`                               | `exec_failed` (grep warning on stderr) | `invalid_pattern`                                                            |
+| Pattern or case                        | 0.6.1 (`grep -E`)                      | 1.0 (Go RE2)                                                                                 |
+| -------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Backreferences `\1`                    | supported                              | `invalid_pattern`                                                                            |
+| GNU word boundaries `\<` `\>`          | supported                              | translated to `\b`, which matches at either edge of a word, so `\>foo` and `foo\<` can match |
+| Nested repetition `a**`                | accepted                               | `invalid_pattern`                                                                            |
+| Repeat count over 1000, e.g. `a{1001}` | accepted                               | `invalid_pattern` (RE2 limit)                                                                |
+| `a{,2}`                                | 0 to 2 repetitions (GNU)               | the literal text `a{,2}`                                                                     |
+| `[\d]`                                 | matches `\` or `d`                     | a digit class                                                                                |
+| Perl-isms `\d`, `(?i)`, lazy `*?`      | read differently, or literally         | accepted with Perl meaning                                                                   |
+| `*TODO*`                               | `exec_failed` (grep warning on stderr) | `invalid_pattern`                                                                            |
 
 ### Other differences
 
@@ -213,8 +262,6 @@ cases answer differently. DAIV's own traffic does not reach them.
   body.
 - **The browser has no network of its own.** Its container runs with `network_mode=none` and reaches `localhost` and
   egress through its agent. 0.6.1's browser joins the session's egress network.
-- **`DAIV_SANDBOX_FS_PRUNE_DIRS=""`** meant "prune nothing" in 0.6.1. In 1.0 an empty value means the default list;
-  set a value to replace the list.
 - **The egress dialer keeps running** after the last egress session ends, because `sandboxd` supervises it.
   Removing it by hand does nothing while `sandboxd` runs.
 

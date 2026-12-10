@@ -64,10 +64,12 @@ make get PKG=<module>@<ver>   # add or bump a Go dependency
 ## Invariants / footguns
 
 - **One `sandboxd` per Docker daemon** (`internal/node/single.go`): session locks, egress state and the drain flag
-  live in that process and its state dir, so a second one with the same node name exits at start. No Redis.
-- **Sandboxes and browsers run non-root with no capabilities**: `cap_drop=ALL`, `no-new-privileges`, Docker init, a
-  pids limit, a CPU quota, `network_mode=none` (`internal/driver/docker`). Don't add root execs or a network. The fs
-  code defends a container trust boundary, not a path prefix.
+  live in that process and its state dir, so of two with the same node name the later-started one exits at start.
+  No Redis.
+- **Sandboxes and browsers run non-root with no capabilities**: `cap_drop=ALL`, `no-new-privileges`, a pids limit, a
+  CPU quota, `network_mode=none` (`internal/driver/docker`). Docker's init is off: PID 1 is `daiv-agent init`, which
+  reaps (`internal/agent/reaper_linux.go`). Don't add root execs or a network. The fs code defends a container trust
+  boundary, not a path prefix.
 - **`cmd/daiv-agent` must not import `internal/obs` or Sentry**: it runs inside untrusted sandboxes. `make lint`
   checks `go list -deps`.
 - **Labels and names are 1.0's own; never reuse 0.6.1's.** Container labels `daiv.sandbox.{node,kind,workspace,owner,network}`,

@@ -11,13 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 daiv-sandbox is now a Go service. It replaces the Python service as a drop-in: the same image
 (`ghcr.io/srtab/daiv-sandbox`), port and API, and the same `DAIV_SANDBOX_*` names where the meaning is the same.
-`:main` publishes it from this release on; `:0.6.1` is the last release of the Python service. To switch, follow
-[Upgrading to 1.0](docs/upgrading-to-1.0.md).
+`:main` publishes it from this release on, and `:latest` moves to it at the `v1.0.0` tag; `:0.6.1` is the last
+release of the Python service. To switch, follow [Upgrading to 1.0](docs/upgrading-to-1.0.md).
 
 ### Breaking
 
 - The service is rewritten in Go: one `sandboxd` per host, `daiv-agent` inside each sandbox, and an egress dialer that `sandboxd` launches. Sessions do not survive the switch: a client that asks for a session the new service does not know gets `404` and starts a new one. Session ids are now `<node>.<container id>`.
-- One `sandboxd` per Docker daemon. A second one with the same node name exits at start, so run one replica per host (`replicas: 1` on compose, `mode: global` on Swarm) with `update_config: order: stop-first`, and add the router to scale across hosts.
+- One `sandboxd` per Docker daemon. Of two with the same node name, the one that started later exits at start, so run one replica per host (`replicas: 1` on compose, `mode: global` on Swarm) with `update_config: order: stop-first`, and add the router to scale across hosts.
 - New defaults for the sandboxes: `DAIV_SANDBOX_RUNTIME` is `auto` (`runsc` when Docker has it registered, else `runc` with a warning; an explicit `runsc` refuses to start without it; was `runc`), `DAIV_SANDBOX_DEFAULT_CPUS` is `2` (`0` for none; was no limit), `DAIV_SANDBOX_PIDS_LIMIT` is `512` (was no limit), and every capability is dropped, with `no-new-privileges` (was Docker's default set).
 - Retired settings, ignored with a warning at start: `DAIV_SANDBOX_API_V1_STR` (routes are served at the root; set a prefix at your proxy), `DAIV_SANDBOX_EGRESS_PROXY_IMAGE`, `DAIV_SANDBOX_EGRESS_PROXY_PORT`, `DAIV_SANDBOX_EGRESS_PROXY_START_TIMEOUT_SECONDS`, `DAIV_SANDBOX_EGRESS_PROXY_RUNTIME`, `DAIV_SANDBOX_EGRESS_PROXY_MEMORY_BYTES`, `DAIV_SANDBOX_EGRESS_PROXY_CPUS` (the egress dialer is not configurable), `DAIV_SANDBOX_REDIS_URL`, `DAIV_SANDBOX_SESSION_LOCK_TTL_SECONDS` and `DAIV_SANDBOX_SESSION_LOCK_REFRESH_SECONDS` (session locks are in memory).
 - `fs/grep` matches with Go's RE2 instead of `grep -E`: backreferences, nested repetition and repeat counts over 1000 give `invalid_pattern`, and GNU `\<` and `\>` are translated to `\b`. The upgrade guide lists every difference.
@@ -32,16 +32,17 @@ daiv-sandbox is now a Go service. It replaces the Python service as a drop-in: t
 - Draining a node: `sandboxd drain on|off` and `sandboxd status` in its container (`POST` and `DELETE /-/node/drain`, `GET /-/node/`). A draining node takes no new sessions, and the flag survives a restart.
 - Health checks in the `sandboxd` and router images.
 - New settings: `DAIV_SANDBOX_NODE`, `DAIV_SANDBOX_STATE_DIR`, `DAIV_SANDBOX_DIALER_IMAGE`, `DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE`, `DAIV_SANDBOX_AGENT_DELIVERY`, `DAIV_SANDBOX_DEFAULT_CPUS`, `DAIV_SANDBOX_PIDS_LIMIT`, `DAIV_SANDBOX_BROWSER_PIDS_LIMIT`, `DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS`, `DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS`, `DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS`, `DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS`, `DAIV_SANDBOX_DOCKER_CONFIG` (registry logins for image pulls) and `DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE`. `deploy/env.example` lists every setting with its default.
-- `deploy/compose.yml` (one host), `deploy/stack.yml` (Swarm, with the router) and `deploy/smoke.py`, a check of a running deployment that needs only Python 3.
+- `deploy/compose.yml` (one host), `deploy/stack.yml` (Swarm, with the router; create its external `daiv-sandbox-egress` network first) and `deploy/smoke.py`, a check of a running deployment that needs only Python 3.
 
 ### Changed
 
 - Egress needs no sidecar or network per session. A sandbox has no network at all: its agent's proxy on `127.0.0.1:3128` carries each connection to the egress proxy in `sandboxd`, which applies the policy and injects the secrets as before, and dials out through one egress dialer per node (`daiv-sandbox-dialer-<node>`). `sandboxd` launches the dialer from its own image on `DAIV_SANDBOX_EGRESS_PROXY_NETWORK` (else `DAIV_SANDBOX_NETWORK`, else `bridge`), replaces it when it is gone or out of date, and keeps it running after the last egress session ends. The live sessions' egress policies and secrets are kept, unencrypted, in `DAIV_SANDBOX_STATE_DIR`, so they survive a restart.
 - The egress proxy's TLS is Go's: it offers hybrid `X25519MLKEM768` upstream and to the sandbox's clients, and its leaf certificates are ECDSA P-256 (were RSA), still signed by your egress CA. See `QUANTUM_SAFE.md`.
 - Commands, file operations and seeding run in `daiv-agent` inside the sandbox, as the sandbox user, instead of shell snippets run as root. A file that user cannot read gives `permission_denied`, `fs/write` refuses any existing entry, and `fs/edit` writes through symlinks; the upgrade guide lists every difference.
-- `DAIV_SANDBOX_FS_PRUNE_DIRS=""` means the default list; it used to prune nothing.
 - The browser has no network of its own (`network_mode=none`) and reaches `localhost` and egress through its own `daiv-agent`. It drops every capability, with `no-new-privileges` and a pids limit of 1 per MiB of its memory, at least `DAIV_SANDBOX_BROWSER_PIDS_LIMIT`. `DAIV_SANDBOX_BROWSER_IMAGE` defaults to the browser image of the same build. The start body is read only as multipart.
 - `DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS` works without Redis.
+- Registry logins for image pulls come from `DAIV_SANDBOX_DOCKER_CONFIG`, else the first that exists of `$DOCKER_CONFIG/config.json` and `$HOME/.docker/config.json` (`/home/app/.docker/config.json` in the image, as in 0.6.1). Only the file's `auths` entries are used: credential helpers are not run. A `DAIV_SANDBOX_DOCKER_CONFIG` that names a missing file stops the start.
+- A trailing-slash redirect (`307`) sends a `Location` relative to the request path, so it works behind a proxy that adds a path prefix.
 - Docker resources carry new labels, `daiv.sandbox.kind`, `daiv.sandbox.node`, `daiv.sandbox.workspace`, `daiv.sandbox.owner` and `daiv.sandbox.network`, instead of `daiv.sandbox.type`, `daiv.sandbox.session` and `daiv.sandbox.egress`. Each workspace is a named volume (`daiv-sandbox-ws-*`), and the agent comes from one (`daiv-sandbox-agent-*`).
 - `DAIV_SANDBOX_LOG_LEVEL` ignores case and reads `critical` as `error`. `DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE` is accepted but does nothing: the service sends no traces.
 - The image is `debian:trixie-slim` with static Go binaries. It still runs as `app` (uid 1001) in the docker group (build arg `DOCKER_GID`, default `991`).
