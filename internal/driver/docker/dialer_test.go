@@ -25,6 +25,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/api/types/network"
 
 	"github.com/srtab/daiv-sandbox/internal/dialer"
 	"github.com/srtab/daiv-sandbox/internal/driver"
@@ -295,6 +296,50 @@ func TestEnsureDialerReusesOnlyARunningDialerOfTheSameImage(t *testing.T) {
 	wantGone(t, c)
 }
 
+func TestEnsureDialerReplacesDialerOnAnotherNetwork(t *testing.T) {
+	_, ids := dialerImages(t)
+	ctx := testCtx(t)
+	netName := "daiv-sandbox-test-egress-" + randomHex(4)
+	if _, err := testDriver.c.NetworkCreate(ctx, netName, network.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = testDriver.c.NetworkRemove(context.Background(), netName) })
+	node := dialerNode(t)
+	spec := func(net, level string) driver.DialerSpec {
+		return driver.DialerSpec{Image: ids[0], Node: node, Network: net, LogLevel: level}
+	}
+
+	onBridge := ensureDialer(t, spec("bridge", "info"))
+	if again := ensureDialer(t, spec("bridge", "info")); again != onBridge {
+		t.Fatal("a dialer on the default bridge was not reused")
+	}
+	onDefault := ensureDialer(t, spec("default", "info"))
+	if again := ensureDialer(t, spec("default", "info")); again != onDefault {
+		t.Fatal("a dialer on network default, which Docker reports as bridge, was not reused")
+	}
+	onBridge = ensureDialer(t, spec("bridge", "info"))
+	onNet := ensureDialer(t, spec(netName, "info"))
+	if onNet == onBridge {
+		t.Fatal("the dialer stayed on the default bridge after the network setting changed")
+	}
+	wantGone(t, onBridge)
+	if _, ok := inspect(t, onNet).NetworkSettings.Networks[netName]; !ok {
+		t.Fatalf("new dialer is not on %s", netName)
+	}
+	if again := ensureDialer(t, spec(netName, "info")); again != onNet {
+		t.Fatal("a dialer on the named network was not reused")
+	}
+
+	debug := ensureDialer(t, spec(netName, "debug"))
+	if debug == onNet || !slices.Contains(inspect(t, debug).Config.Env, "DAIV_SANDBOX_LOG_LEVEL=debug") {
+		t.Fatal("the dialer kept its log level after the setting changed")
+	}
+	wantGone(t, onNet)
+	if again := ensureDialer(t, spec("bridge", "debug")); again == debug {
+		t.Fatal("the dialer stayed on the named network after the setting went back to the default bridge")
+	}
+}
+
 func TestEnsureDialerReplacesUnhealthyDialer(t *testing.T) {
 	_, ids := dialerImages(t)
 	node := dialerNode(t)
@@ -401,11 +446,17 @@ func TestSelfImageAndRemoveDialer(t *testing.T) {
 	if got, err := testDriver.SelfImage(ctx, id); err != nil || got != ids[1] {
 		t.Fatalf("SelfImage = %q, %v; want %q", got, err, ids[1])
 	}
+	if got, err := testDriver.SelfNetworks(ctx, id); err != nil || !slices.Equal(got, []string{"bridge"}) {
+		t.Fatalf("SelfNetworks = %q, %v; want [bridge]", got, err)
+	}
 	if err := testDriver.RemoveDialer(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	wantGone(t, id)
 	if _, err := testDriver.SelfImage(ctx, id); !errors.Is(err, driver.ErrNotFound) {
 		t.Fatalf("SelfImage of a removed container: %v", err)
+	}
+	if _, err := testDriver.SelfNetworks(ctx, id); !errors.Is(err, driver.ErrNotFound) {
+		t.Fatalf("SelfNetworks of a removed container: %v", err)
 	}
 }

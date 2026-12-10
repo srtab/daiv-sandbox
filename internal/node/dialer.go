@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/srtab/daiv-sandbox/internal/dialer"
@@ -55,8 +56,12 @@ func StartDialer(ctx context.Context, d driver.Driver, cfg Config, selfID string
 		}
 		var err error
 		if image, err = d.SelfImage(ctx, selfID); err != nil {
-			return nil, fmt.Errorf("egress dialer image: %w", err)
+			return nil, fmt.Errorf("egress dialer image: set DAIV_SANDBOX_DIALER_IMAGE when sandboxd's own container "+
+				"is not on the Docker daemon it controls: %w", err)
 		}
+	}
+	if !cfg.EgressNetworkNamed && selfID != "" {
+		warnSharedNetwork(ctx, d, selfID, cfg.EgressNetwork)
 	}
 	s := NewDialerSupervisor(d, driver.DialerSpec{
 		Image: image, Node: cfg.Node, Network: cfg.EgressNetwork, LogLevel: strings.ToLower(cfg.LogLevel.String()),
@@ -68,4 +73,16 @@ func StartDialer(ctx context.Context, d driver.Driver, cfg Config, selfID string
 	rw.Close()
 	slog.Info("egress dialer ready", "image", image, "network", cfg.EgressNetwork)
 	return s, nil
+}
+
+func warnSharedNetwork(ctx context.Context, d driver.Driver, selfID, network string) {
+	nets, err := d.SelfNetworks(ctx, selfID)
+	if err != nil {
+		slog.Debug("cannot list sandboxd's own networks", "error", err)
+		return
+	}
+	if slices.Contains(nets, network) {
+		slog.Warn("the egress dialer joins "+network+", a network sandboxd is on; "+
+			"set DAIV_SANDBOX_EGRESS_PROXY_NETWORK to a dedicated network", "network", network)
+	}
 }

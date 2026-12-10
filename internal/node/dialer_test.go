@@ -99,6 +99,28 @@ func TestSupervisorReplacesStoppedDialer(t *testing.T) {
 	}
 }
 
+func TestSupervisorReplacesDialerOfOtherSettings(t *testing.T) {
+	f := newFakeDriver(t)
+	onOld := f.addDialer(driver.DialerSpec{Image: "img@1", Node: "n", Network: "old"}, true)
+	sup := NewDialerSupervisor(f, dialerSpec("img@1"))
+	openDialer(t, sup)
+	created, removed := f.dialerLists()
+	if len(created) != 1 || !slices.Equal(removed, []string{onOld}) {
+		t.Fatalf("created %v, removed %v; want the dialer on another network replaced", created, removed)
+	}
+	if got, _ := f.dialerSpecOf(created[0]); got.Network != "egress" {
+		t.Fatalf("new dialer on %q, want egress", got.Network)
+	}
+
+	debug := dialerSpec("img@1")
+	debug.LogLevel = "debug"
+	openDialer(t, NewDialerSupervisor(f, debug))
+	created, removed = f.dialerLists()
+	if len(created) != 2 || !slices.Equal(removed, []string{onOld, created[0]}) {
+		t.Fatalf("created %v, removed %v; want the dialer of another log level replaced", created, removed)
+	}
+}
+
 func TestSupervisorRecreatesDialerThatWillNotAttach(t *testing.T) {
 	f := newFakeDriver(t)
 	stuck := f.addDialer(dialerSpec("img@1"), true)
@@ -206,6 +228,55 @@ func TestDialerImageFromSelf(t *testing.T) {
 
 	if _, err := StartDialer(testCtx(t), f, egressConfig(), ""); err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DIALER_IMAGE") {
 		t.Fatalf("outside a container without DAIV_SANDBOX_DIALER_IMAGE: err %v", err)
+	}
+	if _, err := StartDialer(testCtx(t), f, egressConfig(), "elsewhere"); err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DIALER_IMAGE") {
+		t.Fatalf("own container not on the Docker daemon: err %v, want it to name DAIV_SANDBOX_DIALER_IMAGE", err)
+	}
+}
+
+func TestDialerOnSandboxdNetworkWarns(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		named bool
+		warn  bool
+	}{
+		{"default network that sandboxd is on", false, true},
+		{"network the operator named", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &logRecorder{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(logs))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+			f := newFakeDriver(t)
+			f.set(func(f *fakeDriver) {
+				f.selfImages["self"] = "sha256:self"
+				f.selfNetworks["self"] = []string{"bridge", "internal"}
+			})
+			cfg := egressConfig()
+			cfg.EgressNetwork, cfg.EgressNetworkNamed = "bridge", tc.named
+			if _, err := StartDialer(testCtx(t), f, cfg, "self"); err != nil {
+				t.Fatal(err)
+			}
+			var warnings []string
+			logs.mu.Lock()
+			for _, r := range logs.records {
+				if r.level == slog.LevelWarn {
+					warnings = append(warnings, r.line)
+				}
+			}
+			logs.mu.Unlock()
+			if !tc.warn {
+				if len(warnings) != 0 {
+					t.Fatalf("warnings %q", warnings)
+				}
+				return
+			}
+			if len(warnings) != 1 || !strings.Contains(warnings[0], "bridge") ||
+				!strings.Contains(warnings[0], "DAIV_SANDBOX_EGRESS_PROXY_NETWORK") {
+				t.Fatalf("warnings %q, want one naming bridge and DAIV_SANDBOX_EGRESS_PROXY_NETWORK", warnings)
+			}
+		})
 	}
 }
 

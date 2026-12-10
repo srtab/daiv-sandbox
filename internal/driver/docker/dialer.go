@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	labelNetwork  = "daiv.sandbox.network"
 	kindDialer    = "dialer"
 	dialerPrefix  = "daiv-sandbox-dialer-"
 	dialerBinary  = "/usr/local/bin/egress-dialer"
@@ -50,7 +51,7 @@ func (d *Driver) EnsureDialer(ctx context.Context, s driver.DialerSpec) (string,
 	}
 	keep := ""
 	for _, c := range cs {
-		problem := d.dialerProblem(ctx, c, img.ID)
+		problem := d.dialerProblem(ctx, c, img.ID, s)
 		if keep == "" && problem == "" {
 			keep = c.ID
 			continue
@@ -69,9 +70,13 @@ func (d *Driver) EnsureDialer(ctx context.Context, s driver.DialerSpec) (string,
 	return d.createDialer(ctx, s, img)
 }
 
-func (d *Driver) dialerProblem(ctx context.Context, c container.Summary, imageID string) string {
-	if c.ImageID != imageID {
+// The network is compared by label, not HostConfig.NetworkMode, which Docker rewrites ("default" becomes "bridge").
+func (d *Driver) dialerProblem(ctx context.Context, c container.Summary, imageID string, s driver.DialerSpec) string {
+	switch {
+	case c.ImageID != imageID:
 		return "runs image " + c.ImageID
+	case c.Labels[labelNetwork] != s.Network:
+		return "on network " + c.Labels[labelNetwork]
 	}
 	info, err := d.c.ContainerInspect(ctx, c.ID)
 	switch {
@@ -81,14 +86,18 @@ func (d *Driver) dialerProblem(ctx context.Context, c container.Summary, imageID
 		return "not running"
 	case info.State.Health != nil && info.State.Health.Status == container.Unhealthy:
 		return "unhealthy"
+	case s.LogLevel != "" && (info.Config == nil || !slices.Contains(info.Config.Env, logLevelEnv(s.LogLevel))):
+		return "another log level"
 	}
 	return ""
 }
 
+func logLevelEnv(level string) string { return "DAIV_SANDBOX_LOG_LEVEL=" + level }
+
 func (d *Driver) createDialer(ctx context.Context, s driver.DialerSpec, img image.InspectResponse) (string, error) {
 	var env []string
 	if s.LogLevel != "" {
-		env = []string{"DAIV_SANDBOX_LOG_LEVEL=" + s.LogLevel}
+		env = []string{logLevelEnv(s.LogLevel)}
 	}
 	// Docker gives a container an anonymous volume for each VOLUME of its image that no mount covers.
 	var mounts []mount.Mount
@@ -102,7 +111,7 @@ func (d *Driver) createDialer(ctx context.Context, s driver.DialerSpec, img imag
 		User:       dialerUser,
 		Env:        env,
 		Entrypoint: []string{dialerBinary, "wait"},
-		Labels:     map[string]string{labelKind: kindDialer, labelNode: s.Node},
+		Labels:     map[string]string{labelKind: kindDialer, labelNode: s.Node, labelNetwork: s.Network},
 		Healthcheck: &container.HealthConfig{
 			Test:     []string{"CMD", dialerBinary, "healthcheck"},
 			Interval: dialerHealthInterval, Timeout: dialerHealthTimeout, Retries: dialerHealthRetries,
@@ -173,4 +182,17 @@ func (d *Driver) SelfImage(ctx context.Context, selfID string) (string, error) {
 		return "", wrap(err)
 	}
 	return c.Image, nil
+}
+
+func (d *Driver) SelfNetworks(ctx context.Context, selfID string) ([]string, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	c, err := d.c.ContainerInspect(ctx, selfID)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if c.NetworkSettings == nil {
+		return nil, nil
+	}
+	return slices.Sorted(maps.Keys(c.NetworkSettings.Networks)), nil
 }

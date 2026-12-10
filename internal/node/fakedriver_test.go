@@ -69,6 +69,7 @@ type fakeDriver struct {
 	dialersCreated, dialersRemoved []string
 	dialerAttachErrs               int
 	selfImages                     map[string]string
+	selfNetworks                   map[string][]string
 }
 
 type fakeDialer struct {
@@ -123,7 +124,8 @@ var _ driver.Driver = (*fakeDriver)(nil)
 
 func newFakeDriver(t *testing.T) *fakeDriver {
 	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{},
-		volumes: map[string]time.Time{}, dialers: map[string]*fakeDialer{}, selfImages: map[string]string{}}
+		volumes: map[string]time.Time{}, dialers: map[string]*fakeDialer{}, selfImages: map[string]string{},
+		selfNetworks: map[string][]string{}}
 }
 
 func randomContainerID() string {
@@ -803,7 +805,7 @@ func (f *fakeDriver) addVolume(name string, created time.Time) {
 	f.volumes[name] = created
 }
 
-// EnsureDialer plays the Docker driver: it keeps one running dialer of the spec's image and node, and removes the rest.
+// EnsureDialer plays the Docker driver: it keeps one running dialer of exactly the spec, and removes the node's others.
 func (f *fakeDriver) EnsureDialer(_ context.Context, s driver.DialerSpec) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -814,7 +816,7 @@ func (f *fakeDriver) EnsureDialer(_ context.Context, s driver.DialerSpec) (strin
 		if dl.spec.Node != s.Node {
 			continue
 		}
-		if keep == "" && dl.running && dl.spec.Image == s.Image {
+		if keep == "" && dl.running && dl.spec == s {
 			keep = id
 			continue
 		}
@@ -885,6 +887,15 @@ func (f *fakeDriver) SelfImage(_ context.Context, selfID string) (string, error)
 		return "", fmt.Errorf("%w: container %s", driver.ErrNotFound, selfID)
 	}
 	return img, nil
+}
+
+func (f *fakeDriver) SelfNetworks(_ context.Context, selfID string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.selfImages[selfID]; !ok {
+		return nil, fmt.Errorf("%w: container %s", driver.ErrNotFound, selfID)
+	}
+	return slices.Clone(f.selfNetworks[selfID]), nil
 }
 
 // addDialer puts a dialer in place as an earlier sandboxd would have, outside the created list.

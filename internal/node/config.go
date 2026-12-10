@@ -30,6 +30,7 @@ var defaultBrowserImage = "daiv-sandbox-browser:dev"
 type Config struct {
 	Node, Listen, APIKey, Runtime, StateDir, FrameTapFile, AgentDelivery   string
 	CACertFile, CAKeyFile, UpstreamExtraCAFile, DialerImage, EgressNetwork string
+	EgressNetworkNamed                                                     bool
 
 	RunUID, RunGID                  int
 	PidsLimit                       int64
@@ -91,7 +92,7 @@ func LoadConfigUsed() (Config, []string, error) {
 		CACertFile:          r.Str("DAIV_SANDBOX_EGRESS_CA_CERT_FILE", ""),
 		CAKeyFile:           r.Str("DAIV_SANDBOX_EGRESS_CA_KEY_FILE", ""),
 		DialerImage:         r.Str("DAIV_SANDBOX_DIALER_IMAGE", ""),
-		EgressNetwork:       r.Str("DAIV_SANDBOX_EGRESS_PROXY_NETWORK", r.Str("DAIV_SANDBOX_NETWORK", "bridge")),
+		EgressNetwork:       r.Str("DAIV_SANDBOX_EGRESS_PROXY_NETWORK", r.Str("DAIV_SANDBOX_NETWORK", "")),
 		UpstreamExtraCAFile: r.Str("DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", ""),
 		FrameTapFile:        r.Str("DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", ""),
 		AgentDelivery:       r.Str("DAIV_SANDBOX_AGENT_DELIVERY", DeliveryVolume),
@@ -129,6 +130,9 @@ func LoadConfigUsed() (Config, []string, error) {
 		SentrySendDefaultPII:   r.Boolean("DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII", false),
 	}
 	c.LogLevel = r.Level("DAIV_SANDBOX_LOG_LEVEL")
+	if c.EgressNetworkNamed = c.EgressNetwork != ""; !c.EgressNetworkNamed {
+		c.EgressNetwork = "bridge"
+	}
 	if c.Environment != EnvProduction && c.Environment != EnvLocal {
 		r.Fail("DAIV_SANDBOX_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
 	}

@@ -58,6 +58,7 @@ type Driver interface {
 	AttachDialer(ctx context.Context, id string) (io.ReadWriteCloser, error)
 	RemoveDialer(ctx context.Context, id string) error
 	SelfImage(ctx context.Context, selfID string) (string, error)
+	SelfNetworks(ctx context.Context, selfID string) ([]string, error)
 }
 
 type DialerSpec struct {
