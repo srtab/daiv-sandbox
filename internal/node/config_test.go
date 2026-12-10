@@ -307,6 +307,16 @@ func TestConfigDockerConfigErrorKeepsValueOut(t *testing.T) {
 	if strings.Contains(err.Error(), secret) {
 		t.Fatalf("err leaks the configured value: %v", err)
 	}
+
+	long := strings.Repeat("x", 5000)
+	setEnv(t, map[string]string{"DAIV_SANDBOX_NODE": "node-a", "DAIV_SANDBOX_API_KEY": "k", "DAIV_SANDBOX_DOCKER_CONFIG": long})
+	_, err = LoadConfig()
+	if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DOCKER_CONFIG") {
+		t.Fatalf("a 5000-byte value: err = %v, want one naming DAIV_SANDBOX_DOCKER_CONFIG", err)
+	}
+	if strings.Contains(err.Error(), long[:100]) {
+		t.Fatalf("err leaks the configured value: %v", err)
+	}
 }
 
 func TestConfigReaperDefaults(t *testing.T) {

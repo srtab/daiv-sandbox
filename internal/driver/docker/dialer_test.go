@@ -524,8 +524,9 @@ func TestListNodeServicesSkipsRestartingContainer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		restartingThroughout := inspect(t, c.ID).State.Restarting
 		listed := slices.ContainsFunc(services, func(s driver.NodeService) bool { return s.ID == c.ID })
-		if listed && inspect(t, c.ID).State.Restarting {
+		if listed && restartingThroughout {
 			t.Fatalf("ListNodeServices lists %.12s while it is in restart backoff", c.ID)
 		}
 		if !listed {

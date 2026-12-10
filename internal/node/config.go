@@ -139,6 +139,8 @@ func LoadConfigUsed() (Config, []string, error) {
 		c.DockerConfig = defaultDockerConfig()
 	} else if _, err := os.Stat(c.DockerConfig); errors.Is(err, fs.ErrNotExist) {
 		r.Fail("DAIV_SANDBOX_DOCKER_CONFIG names a file that does not exist (it must be a path, not the file's contents)")
+	} else if err != nil {
+		r.Fail("DAIV_SANDBOX_DOCKER_CONFIG names a file that cannot be read (it must be a path, not the file's contents)")
 	}
 	if c.Environment != EnvProduction && c.Environment != EnvLocal {
 		r.Fail("DAIV_SANDBOX_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
