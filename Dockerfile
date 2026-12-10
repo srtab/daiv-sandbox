@@ -18,7 +18,7 @@ RUN groupadd -g 1001 app && useradd -u 1001 -g app -M -d /nonexistent -s /usr/sb
     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
 FROM base AS sandboxd
-# Swarm services cannot group_add, so the host's docker GID is baked in; an existing group with that GID is reused.
+# The default docker group for runs that add none (e.g. plain docker run); an existing group with that GID is reused.
 ARG DOCKER_GID=991
 RUN g=$(getent group "${DOCKER_GID}" | cut -d: -f1) || true; \
     if [ -z "$g" ]; then groupadd -g "${DOCKER_GID}" docker; g=docker; fi; \
