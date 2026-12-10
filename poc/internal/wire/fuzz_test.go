@@ -57,6 +57,13 @@ func FuzzBodyReader(f *testing.F) {
 		if n, again := r.Read(make([]byte, 1)); n != 0 || again != err {
 			t.Fatalf("read after %v: %d bytes, %v", err, n, again)
 		}
+		whole, err := readBody(bytes.NewReader(data), MaxMsgBytes)
+		switch {
+		case wantErr == io.EOF && (err != nil || !bytes.Equal(whole, want)):
+			t.Fatalf("readBody: %d bytes, %v; want %d bytes", len(whole), err, len(want))
+		case wantErr != io.EOF && (whole != nil || err == nil):
+			t.Fatalf("readBody: %d bytes, %v; want an error", len(whole), err)
+		}
 	})
 }
 

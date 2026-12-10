@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"runtime"
@@ -578,5 +579,54 @@ func TestSpliceTCPResetWithIdleYamuxPeer(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Splice still blocked 2s after the TCP side was reset while the yamux peer was idle")
+	}
+}
+
+type writeRecorder struct {
+	net.Conn
+	writes [][]byte
+}
+
+func (w *writeRecorder) Write(p []byte) (int, error) {
+	w.writes = append(w.writes, bytes.Clone(p))
+	return len(p), nil
+}
+
+func TestReplyWithBodyOfKnownSizeIsOneWrite(t *testing.T) {
+	for _, body := range [][]byte{nil, []byte("x"), bytes.Repeat([]byte("ab"), MaxMsgBytes/2)} {
+		var w writeRecorder
+		if err := ReplyWithBody(&w, map[string]int{"n": len(body)}, bytes.NewReader(body)); err != nil {
+			t.Fatal(err)
+		}
+		if len(w.writes) != 1 {
+			t.Fatalf("%d-byte body: %d writes, want 1", len(body), len(w.writes))
+		}
+		r := bytes.NewReader(w.writes[0])
+		var resp Response
+		if err := ReadMsg(r, &resp); err != nil || !resp.OK || string(resp.Result) != fmt.Sprintf(`{"n":%d}`, len(body)) {
+			t.Fatalf("%d-byte body: reply %+v, err %v", len(body), resp, err)
+		}
+		got, err := io.ReadAll(NewBodyReader(r))
+		if err != nil || !bytes.Equal(got, body) || r.Len() != 0 {
+			t.Fatalf("%d-byte body: read %d bytes, err %v, %d bytes left over", len(body), len(got), err, r.Len())
+		}
+	}
+}
+
+func TestReadBodyReadsAOneChunkBodyWithoutRegrowing(t *testing.T) {
+	body := bytes.Repeat([]byte("x"), 512_000)
+	framed := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
+	framed = append(append(framed, body...), 0, 0, 0, 0)
+	const runs = 20
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
+		if got, err := readBody(bytes.NewReader(framed), int64(len(body))); err != nil || len(got) != len(body) {
+			t.Fatalf("read %d bytes, err %v", len(got), err)
+		}
+	}
+	runtime.ReadMemStats(&after)
+	if perRun := (after.TotalAlloc - before.TotalAlloc) / runs; perRun > uint64(len(body))+64<<10 {
+		t.Fatalf("%d bytes allocated per read of a %d-byte body", perRun, len(body))
 	}
 }

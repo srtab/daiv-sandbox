@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -211,7 +213,7 @@ func CallReadBody(ctx context.Context, s *yamux.Session, op string, args, out an
 			return err
 		}
 		var err error
-		body, err = readBody(NewBodyReader(st), maxBody)
+		body, err = readBody(st, maxBody)
 		return err
 	})
 	if err != nil {
@@ -363,14 +365,26 @@ func roundTrip(ctx context.Context, s *yamux.Session, op string, args any, fn fu
 }
 
 func readBody(r io.Reader, maxBody int64) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(r, maxBody+1))
-	if err != nil {
-		return nil, err
+	b := &bodyReader{r: r}
+	var body []byte
+	for {
+		if err := b.next(); err == io.EOF {
+			return body, nil
+		} else if err != nil {
+			return nil, err
+		}
+		if int64(len(body))+int64(b.left) > maxBody {
+			return nil, fmt.Errorf("%w: body over %d bytes", ErrTooLarge, maxBody)
+		}
+		if need := len(body) + int(b.left); need > cap(body) {
+			body = append(make([]byte, 0, max(need, 2*cap(body))), body...)
+		}
+		n, err := io.ReadFull(b, body[len(body):len(body)+int(b.left)])
+		body = body[:len(body)+n]
+		if err != nil {
+			return nil, unexpected(err)
+		}
 	}
-	if int64(len(body)) > maxBody {
-		return nil, fmt.Errorf("%w: body over %d bytes", ErrTooLarge, maxBody)
-	}
-	return body, nil
 }
 
 // A body is sent as length-prefixed chunks ended by a zero-length chunk, so a sender that stops
@@ -408,26 +422,30 @@ type bodyReader struct {
 	err  error
 }
 
-func (b *bodyReader) Read(p []byte) (int, error) {
-	if b.err != nil {
-		return 0, b.err
-	}
-	for b.left == 0 {
+// next reads chunk headers until one starts a chunk with bytes left in it.
+func (b *bodyReader) next() error {
+	for b.err == nil && b.left == 0 {
 		var hdr [4]byte
 		if _, err := io.ReadFull(b.r, hdr[:]); err != nil {
 			b.err = unexpected(err)
-			return 0, b.err
+			break
 		}
 		n := binary.BigEndian.Uint32(hdr[:])
-		if n == 0 {
+		switch {
+		case n == 0:
 			b.err = io.EOF
-			return 0, b.err
-		}
-		if n > MaxMsgBytes {
+		case n > MaxMsgBytes:
 			b.err = fmt.Errorf("%w: body chunk of %d bytes", ErrTooLarge, n)
-			return 0, b.err
+		default:
+			b.left = n
 		}
-		b.left = n
+	}
+	return b.err
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	if err := b.next(); err != nil {
+		return 0, err
 	}
 	if uint32(len(p)) > b.left {
 		p = p[:b.left]
@@ -486,7 +504,21 @@ func Reply(stream net.Conn, result any, err error) error {
 	return writeReply(stream, &okResponse{OK: true, Result: result})
 }
 
+// ReplyWithBody sends a *bytes.Reader body of at most MaxMsgBytes in the same write as the reply.
 func ReplyWithBody(stream net.Conn, result any, body io.Reader) error {
+	if br, ok := body.(*bytes.Reader); ok && br.Len() <= MaxMsgBytes {
+		if head, err := frame(&okResponse{OK: true, Result: result}); err == nil {
+			n := br.Len()
+			buf := slices.Grow(head, 8+n)
+			if n > 0 {
+				buf = binary.BigEndian.AppendUint32(buf, uint32(n))
+				buf = buf[:len(buf)+n]
+				_, _ = br.Read(buf[len(buf)-n:])
+			}
+			_, err = stream.Write(append(buf, 0, 0, 0, 0))
+			return err
+		}
+	}
 	if err := Reply(stream, result, nil); err != nil {
 		return err
 	}
