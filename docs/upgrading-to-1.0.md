@@ -85,8 +85,9 @@ failed start-first update stops halfway and leaves replicas on different version
 Keep your own compose or stack file, and change it:
 
 1. Set the image to `ghcr.io/srtab/daiv-sandbox:1.0`.
-2. Run one replica, updated stop-first: `replicas: 1` and `update_config: order: stop-first`, and on Swarm also
-   `failure_action: rollback`. Of two `sandboxd` on one Docker daemon, the one that started later exits.
+2. Run one replica: `replicas: 1`. Compose's recreate is already stop-first; on Swarm also set
+   `update_config: order: stop-first` and `failure_action: rollback`. Of two `sandboxd` on one Docker daemon, the one
+   that started later exits.
 3. Mount a named volume at `/var/lib/daiv-sandbox`, as [`compose.yml`](../deploy/compose.yml) does. It holds the live
    sessions' egress policies and secrets and the drain flag. On Swarm the image's anonymous volume is a new one for
    every task, so without a named volume an update or a restart loses them.
@@ -193,8 +194,9 @@ docker network ls -q --filter label=daiv.sandbox.type=egress_network | xargs -r 
 
 Remove Redis too, if nothing else uses it: 1.0 does not.
 
-0.6.1 could leak anonymous volumes. List them with `docker volume ls -f dangling=true` and review them before you
-remove anything; do not prune blindly.
+Dangling volumes can be 0.6.1's leaked anonymous volumes, or 1.0's own anonymous `/var/lib/daiv-sandbox` volumes from
+replicas that ran before the named volume. List them with `docker volume ls -f dangling=true` and inspect each before
+you remove it; do not prune blindly.
 
 **Check:** both filters print nothing: `docker ps -aq --filter label=daiv.sandbox.type`, and
 `docker network ls -q --filter label=daiv.sandbox.type=egress_network`.
@@ -203,7 +205,8 @@ remove anything; do not prune blindly.
 
 Do this only if you must go back to 0.6.1.
 
-1. Drain as in step 2.
+1. Drain as in step 2, but check for 1.0's sessions: `docker ps -q --filter label=daiv.sandbox.kind=sandbox` prints
+   nothing, or only containers you accept losing.
 2. Put the `:0.6.1` image, and the settings you removed, back, and deploy. Then remove what 1.0 created. It labels its
    resources with `daiv.sandbox.kind`: session and browser containers, the egress dialer
    (`daiv-sandbox-dialer-<node>`), and the volumes of the agent and of each workspace (`daiv-sandbox-agent-*`,

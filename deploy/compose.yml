@@ -30,8 +30,6 @@ services:
     restart: unless-stopped
     deploy:
       replicas: 1
-      update_config:
-        order: stop-first
 
 volumes:
   daiv-sandbox-state:
