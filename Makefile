@@ -2,6 +2,8 @@ GO_RUN = docker run --rm --init -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e
 	-v $(CURDIR):/src -w /src -v daiv-sandbox-go:/go
 GO_IMAGE = golang:1.25-trixie
 GO = $(GO_RUN) $(GO_IMAGE)
+# A local gofmt when there is one (DAIV's sandbox has no Docker), else the Go image's.
+GOFMT = $(if $(shell command -v gofmt 2>/dev/null),gofmt,$(GO) gofmt)
 DOCKER_SOCK = /var/run/docker.sock
 GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat -c %g $(DOCKER_SOCK)) \
 	-e TEST_RUNTIME $(GO_IMAGE)
@@ -16,7 +18,7 @@ DOCKER_FREE_PKGS = ./internal/node ./internal/sessionid ./internal/router ./cmd/
 
 # Go module downloads in docker build need the host network (bridge DNS gives Go only IPv6 here).
 BUILD = docker build --network host
-DOCKER_GID ?= $(shell stat -c %g $(DOCKER_SOCK))
+DOCKER_GID ?= $(shell stat -c %g $(DOCKER_SOCK) 2>/dev/null)
 COMPOSE = SECRETS_GID=$(shell id -g) docker compose -f compose.yml
 CTX = testinfra/context
 DJANGO_TARBALL = bench/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
@@ -26,7 +28,7 @@ export DOCKER_GID SANDBOX_URL E2E_TARGET DAIV_SANDBOX_RUNTIME DAIV_SANDBOX_AGENT
 	DAIV_SANDBOX_BROWSER_IMAGE DAIV_SANDBOX_BROWSER_PIDS_LIMIT DAIV_SANDBOX_LOG_LEVEL DAIV_SANDBOX_REAPER_ENABLED DAIV_SANDBOX_REAPER_INTERVAL_SECONDS \
 	DAIV_SANDBOX_SESSION_GRACE_SECONDS DAIV_SANDBOX_MAX_STOPPED_SESSIONS DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint check-names check-deploy check-docs fuzz test-docker docker-free images bench-images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
+.PHONY: get build test unit lint fmt vet lint-fix check-names check-deploy check-docs fuzz test-docker docker-free images bench-images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make get PKG=<module>@<version>" >&2; exit 2; }
@@ -39,13 +41,23 @@ test:
 	$(GO) go test -race ./...
 
 unit:
-	uv run --all-extras pytest tests/unit --no-cov -q
+	uv run --all-extras pytest tests/unit -q
 
 lint: check-names
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
 	$(GO) sh -c 'if go list -deps ./cmd/daiv-agent | grep -E "getsentry|/internal/obs"; then \
 		echo "cmd/daiv-agent must not depend on sentry or internal/obs" >&2; exit 1; fi'
 	uv run --python 3.13 --no-project -- python -m py_compile browser/launch.py browser/save_tabs.py
+
+fmt:
+	$(GOFMT) -w .
+
+vet:
+	$(GO) go vet ./...
+
+lint-fix: fmt
+	uv run --only-group=dev ruff check . --fix
+	uv run --only-group=dev ruff format .
 
 check-names:
 	./scripts/check-names.sh
@@ -128,7 +140,7 @@ down:
 	vols=$$(docker volume ls -q --filter label=daiv.sandbox.kind); [ -z "$$vols" ] || docker volume rm $$vols
 
 e2e:
-	E2E=1 uv run --all-extras --with websockets pytest tests/e2e --no-cov -v -k "$(K)"
+	E2E=1 uv run --all-extras --with websockets pytest tests/e2e -v -k "$(K)"
 
 smoke:
 	@SMOKE_URL=$(or $(SANDBOX_URL),http://localhost:9001) SMOKE_API_KEY="$${DAIV_SANDBOX_API_KEY:-$$(cat .secrets/api-key)}" python3 -I deploy/smoke.py

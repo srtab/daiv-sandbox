@@ -1,0 +1,133 @@
+name: Images
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, claude/elastic-dijkstra-cace30]
+    tags: ["v*"]
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    name: publish daiv-sandbox-browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.pin.outputs.tag }}
+      version: ${{ steps.pin.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ghcr.io/srtab/daiv-sandbox-browser
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      # sandboxd's default browser image names this tag, so it must be one this job pushes.
+      - name: Pick the browser tag the other images pin
+        id: pin
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          short="sha-${GITHUB_SHA::7}"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="${GITHUB_REF_NAME#v}" version="$GITHUB_REF_NAME"
+          else
+            tag="$short" version="$short"
+          fi
+          if ! printf '%s\n' "$TAGS" | grep -qxF "ghcr.io/srtab/daiv-sandbox-browser:$tag"; then
+            printf 'the browser image is not tagged %s; its tags are:\n%s\n' "$tag" "$TAGS" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: browser/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  publish:
+    name: publish ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [browser]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: daiv-sandbox
+            target: sandboxd
+          - image: daiv-sandbox-router
+            target: router
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ghcr.io/srtab/${{ matrix.image }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          target: ${{ matrix.target }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.browser.outputs.version }}
+            BROWSER_IMAGE=ghcr.io/srtab/daiv-sandbox-browser:${{ needs.browser.outputs.tag }}
