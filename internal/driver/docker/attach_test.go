@@ -139,29 +139,94 @@ func TestAttachConnStreamErrors(t *testing.T) {
 	}
 }
 
-type failingReader struct {
-	data []byte
-	err  error
+// cutReader returns each chunk from its own Read, then err; with together, err comes with the last chunk.
+type cutReader struct {
+	chunks   [][]byte
+	err      error
+	together bool
 }
 
-func (f *failingReader) Read(p []byte) (int, error) {
-	if len(f.data) == 0 {
-		return 0, f.err
+func (c *cutReader) Read(p []byte) (int, error) {
+	if len(c.chunks) == 0 {
+		return 0, c.err
 	}
-	n := copy(p, f.data)
-	f.data = f.data[n:]
+	n := copy(p, c.chunks[0])
+	if c.chunks[0] = c.chunks[0][n:]; len(c.chunks[0]) > 0 {
+		return n, nil
+	}
+	c.chunks = c.chunks[1:]
+	if len(c.chunks) == 0 && c.together {
+		return n, c.err
+	}
 	return n, nil
 }
 
-func TestAttachConnReadErrorIsUnavailable(t *testing.T) {
+func cutAttach(t *testing.T, src io.Reader, size int) *attachConn {
+	t.Helper()
 	ours, peer := net.Pipe()
-	defer peer.Close()
-	src := &failingReader{data: stdFrame(stdcopy.Stdout, "partial"), err: errors.New("link reset")}
-	a := newAttachConn(types.HijackedResponse{Conn: ours, Reader: bufio.NewReader(src)}, "0123456789ab", "dialer link")
-	defer a.Close()
-	got, err := readAll(t, a, 64)
-	if string(got) != "partial" || !errors.Is(err, driver.ErrUnavailable) || err.Error() != "driver: sandbox unavailable: dialer link ended: link reset" {
+	t.Cleanup(func() { ours.Close(); peer.Close() })
+	a := newAttachConn(types.HijackedResponse{Conn: ours, Reader: bufio.NewReaderSize(src, size)}, "0123456789ab", "dialer link")
+	t.Cleanup(func() { a.Close() })
+	return a
+}
+
+func TestAttachConnReadErrorIsUnavailable(t *testing.T) {
+	src := &cutReader{chunks: [][]byte{stdFrame(stdcopy.Stdout, "whole frame")}, err: errors.New("link reset")}
+	got, err := readAll(t, cutAttach(t, src, 4096), 64)
+	if string(got) != "whole frame" || !errors.Is(err, driver.ErrUnavailable) || err.Error() != "driver: sandbox unavailable: dialer link ended: link reset" {
 		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestAttachConnCutInsideAFrame(t *testing.T) {
+	reset := errors.New("link reset")
+	body := strings.Repeat("0123456789", 4)
+	half := body[:len(body)/2]
+	for _, c := range []struct {
+		name     string
+		typ      stdcopy.StdType
+		cut      error
+		together bool
+		wantOut  string
+		wantEnd  string
+	}{
+		{"EOF in a stdout body", stdcopy.Stdout, io.EOF, false, half, "dialer link ended"},
+		{"EOF with the last stdout bytes", stdcopy.Stdout, io.EOF, true, half, "dialer link ended"},
+		{"error in a stdout body", stdcopy.Stdout, reset, false, half, "dialer link ended: link reset"},
+		{"error with the last stdout bytes", stdcopy.Stdout, reset, true, half, "dialer link ended: link reset"},
+		{"EOF in a stderr body", stdcopy.Stderr, io.EOF, false, "", "dialer link ended"},
+		{"EOF with the last stderr bytes", stdcopy.Stderr, io.EOF, true, "", "dialer link ended"},
+		{"error in a stderr body", stdcopy.Stderr, reset, false, "", "dialer link ended: link reset"},
+		{"error with the last stderr bytes", stdcopy.Stderr, reset, true, "", "dialer link ended: link reset"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			frame := stdFrame(c.typ, body)
+			src := &cutReader{chunks: [][]byte{frame[:8], []byte(half)}, err: c.cut, together: c.together}
+			// A 16-byte bufio buffer hands a 40-byte body read straight to src, so (n > 0, err) reaches Read.
+			a := cutAttach(t, src, 16)
+			var got []byte
+			var end error
+			buf := make([]byte, 64)
+			for end == nil {
+				n, err := a.Read(buf)
+				if n > 0 && err != nil {
+					t.Fatalf("Read returned %d bytes with %v; the error must wait for the next Read", n, err)
+				}
+				if n == 0 && err == nil {
+					t.Fatal("Read returned 0 bytes and no error")
+				}
+				got, end = append(got, buf[:n]...), err
+			}
+			if string(got) != c.wantOut || !strings.HasPrefix(body, string(got)) {
+				t.Fatalf("stdout %q, want %q, a prefix of the frame's body", got, c.wantOut)
+			}
+			if !errors.Is(end, driver.ErrUnavailable) || errors.Is(end, io.EOF) || end.Error() != "driver: sandbox unavailable: "+c.wantEnd {
+				t.Fatalf("end: %v, want ErrUnavailable: %s", end, c.wantEnd)
+			}
+			if n, again := a.Read(buf); n != 0 || again == nil || again.Error() != end.Error() {
+				t.Fatalf("Read after the end: %d, %v", n, again)
+			}
+		})
 	}
 }
 
