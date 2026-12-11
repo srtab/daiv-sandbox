@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -650,30 +652,84 @@ func (d *Driver) awaitExecStart(ctx context.Context, execID string, resp *types.
 
 type attachConn struct {
 	resp      types.HijackedResponse
-	r         *io.PipeReader
+	name      string
+	stderr    *stderrLog
+	left      int
+	err       error
+	closed    atomic.Bool
 	closeOnce sync.Once
 }
 
 func newAttachConn(resp types.HijackedResponse, containerID, name string) *attachConn {
-	pr, pw := io.Pipe()
-	a := &attachConn{resp: resp, r: pr}
-	obs.Go(name+" reader", func() {
-		stderr := &stderrLog{msg: name + " stderr", id: containerID[:min(12, len(containerID))], tail: cappedBuffer{limit: stderrTailCap}}
-		_, err := stdcopy.StdCopy(nonEmptyWriter{pw}, stderr, resp.Reader)
-		msg := name + " ended"
-		if err != nil {
-			msg += ": " + err.Error()
-		}
-		if tail := strings.TrimSpace(stderr.tail.String()); tail != "" {
-			msg += ": " + tail
-		}
-		pw.CloseWithError(fmt.Errorf("%w: %s", driver.ErrUnavailable, msg))
-	})
-	return a
+	stderr := &stderrLog{msg: name + " stderr", id: containerID[:min(12, len(containerID))], tail: cappedBuffer{limit: stderrTailCap}}
+	return &attachConn{resp: resp, name: name, stderr: stderr}
 }
 
 func (a *attachConn) Read(p []byte) (int, error) {
-	return a.r.Read(p)
+	if a.closed.Load() {
+		return 0, io.ErrClosedPipe
+	}
+	if a.err != nil {
+		return 0, a.err
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for a.left == 0 {
+		if err := a.nextFrame(); err != nil {
+			return 0, a.end(err)
+		}
+	}
+	n, err := a.resp.Reader.Read(p[:min(len(p), a.left)])
+	a.left -= n
+	if err != nil {
+		err = a.end(err)
+		if n > 0 {
+			err = nil
+		}
+	}
+	return n, err
+}
+
+func (a *attachConn) nextFrame() error {
+	var hdr [8]byte
+	if _, err := io.ReadFull(a.resp.Reader, hdr[:]); err != nil {
+		return err
+	}
+	size := int(binary.BigEndian.Uint32(hdr[4:]))
+	switch typ := stdcopy.StdType(hdr[0]); typ {
+	case stdcopy.Stdin, stdcopy.Stdout:
+		a.left = size
+		return nil
+	case stdcopy.Stderr, stdcopy.Systemerr:
+		payload := make([]byte, size)
+		if _, err := io.ReadFull(a.resp.Reader, payload); err != nil {
+			return err
+		}
+		if typ == stdcopy.Systemerr {
+			return fmt.Errorf("error from daemon in stream: %s", payload)
+		}
+		_, _ = a.stderr.Write(payload)
+		return nil
+	default:
+		return fmt.Errorf("Unrecognized input header: %d", hdr[0])
+	}
+}
+
+// end records why the stream ended; like stdcopy.StdCopy, it treats an end of file inside a frame as a clean end.
+func (a *attachConn) end(err error) error {
+	if a.closed.Load() {
+		return io.ErrClosedPipe
+	}
+	msg := a.name + " ended"
+	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		msg += ": " + err.Error()
+	}
+	if tail := strings.TrimSpace(a.stderr.tail.String()); tail != "" {
+		msg += ": " + tail
+	}
+	a.err = fmt.Errorf("%w: %s", driver.ErrUnavailable, msg)
+	return a.err
 }
 
 func (a *attachConn) Write(p []byte) (int, error) {
@@ -686,21 +742,11 @@ func (a *attachConn) Write(p []byte) (int, error) {
 
 func (a *attachConn) Close() error {
 	a.closeOnce.Do(func() {
+		a.closed.Store(true)
 		_ = a.resp.CloseWrite()
 		a.resp.Close()
-		_ = a.r.Close()
 	})
 	return nil
-}
-
-// nonEmptyWriter drops empty frames, which a pipe would hand to Read as (0, nil).
-type nonEmptyWriter struct{ w io.Writer }
-
-func (n nonEmptyWriter) Write(p []byte) (int, error) {
-	if len(p) == 0 {
-		return 0, nil
-	}
-	return n.w.Write(p)
 }
 
 type stderrLog struct {
