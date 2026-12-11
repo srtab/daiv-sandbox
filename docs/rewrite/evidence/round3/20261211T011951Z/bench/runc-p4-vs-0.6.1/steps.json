@@ -1,0 +1,162 @@
+[
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "today",
+   "--round",
+   "1",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 25
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "poc",
+   "--round",
+   "1",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 19
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "poc",
+   "--round",
+   "2",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 18
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "today",
+   "--round",
+   "2",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 21
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "today",
+   "--round",
+   "3",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 22
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "poc",
+   "--round",
+   "3",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 19
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "poc",
+   "--round",
+   "4",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 19
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "today",
+   "--round",
+   "4",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 21
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "today",
+   "--round",
+   "5",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 21
+ },
+ {
+  "id": "P4",
+  "script": "p4_egress.py",
+  "argv": [
+   "--target",
+   "poc",
+   "--round",
+   "5",
+   "--iterations",
+   "1",
+   "--internet-iterations",
+   "1"
+  ],
+  "rc": 0,
+  "seconds": 19
+ }
+]

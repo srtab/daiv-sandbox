@@ -1,0 +1,117 @@
+{
+ "id": "p4",
+ "target": "poc",
+ "url": "http://localhost:9101",
+ "summary": {
+  "local_git_clone": {
+   "gated": true,
+   "n": 5,
+   "errors": 0,
+   "seconds_p50": 3.9068440300000002,
+   "bytes_p50": 13021071,
+   "mbps_p50": 3.3329021839656083,
+   "mbps_min": 3.2676942450779247
+  },
+  "local_blob_200m": {
+   "gated": true,
+   "n": 5,
+   "errors": 0,
+   "seconds_p50": 3.059333,
+   "bytes_p50": 209715200,
+   "mbps_p50": 68.54932104481597,
+   "mbps_min": 65.12593050818457
+  }
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "finished_at": "2026-12-10T23:15:30+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.92595779,
+      "bytes": 13019626
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 3.009447,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "finished_at": "2026-12-10T23:15:45+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.7487375259999993,
+      "bytes": 13021299
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 3.126412,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "finished_at": "2026-12-10T23:16:01+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.9837539940000006,
+      "bytes": 13017690
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 3.059333,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "finished_at": "2026-12-10T23:16:17+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.9068440300000002,
+      "bytes": 13021129
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 3.220149,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 5,
+   "finished_at": "2026-12-10T23:16:32+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.834436279,
+      "bytes": 13021071
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.998702,
+      "bytes": 209715200
+     }
+    ]
+   }
+  }
+ ]
+}

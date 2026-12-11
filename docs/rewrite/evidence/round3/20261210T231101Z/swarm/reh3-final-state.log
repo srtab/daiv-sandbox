@@ -1,0 +1,17 @@
+== volumes
+cac82bff459a5b3d32600357c61dbb8660abcaf945163cbcec6bb5f806eb2743 used_by=3bc445d347f4 
+daiv-sandbox-agent-3b79375111f18f4b used_by=8d15dc1b6427 
+daiv-sandbox-ws-04c33024b821aa19c077f0432e3d48f8 used_by=8d15dc1b6427 
+rehearsal_daiv-sandbox-state used_by=ebf1ab064752 
+== containers
+8d15dc1b6427 python:3.14-slim-trixie Up 40 seconds 
+ebf1ab064752 daiv-sandbox:dev Up About a minute (healthy) rehearsal_sandbox.1.okh6m1vrzk2wz2ofslmo57b8z
+758f7974e780 daiv-sandbox:0.6.1-local Exited (0) About a minute ago rehearsal_sandbox.1.py6d03mjhye6o7l3m248ksulb
+4ffe7aae4416 f7bf34b5d5e7 Up 2 minutes (healthy) 
+3bc445d347f4 daiv-sandbox:dev Exited (0) 2 minutes ago rehearsal_sandbox.1.ldfic2vsqkj4nvnk2o0z6v7i5
+8acd79d93221 daiv-sandbox:0.6.1-local Exited (0) 2 minutes ago rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk
+== service ps
+okh6m1vrzk2w rehearsal_sandbox.1 daiv-sandbox:dev desired=Running current=Running about a minute ago err=
+py6d03mjhye6 rehearsal_sandbox.1 daiv-sandbox:0.6.1-local desired=Shutdown current=Shutdown about a minute ago err=
+ldfic2vsqkj4 rehearsal_sandbox.1 daiv-sandbox:dev desired=Shutdown current=Shutdown 2 minutes ago err=
+j4y4ck4jnvxo rehearsal_sandbox.1 daiv-sandbox:0.6.1-local desired=Shutdown current=Shutdown 2 minutes ago err=

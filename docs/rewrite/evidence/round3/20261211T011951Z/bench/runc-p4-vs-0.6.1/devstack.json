@@ -1,0 +1,54 @@
+{
+ "names": [
+  "daiv-db",
+  "daiv-redis",
+  "daiv-mailpit",
+  "daiv-gitlab",
+  "daiv-gitlab-runner",
+  "daiv-sandbox"
+ ],
+ "ps_before": [
+  "daiv-db\t(absent)",
+  "daiv-redis\t(absent)",
+  "daiv-mailpit\t(absent)",
+  "daiv-gitlab\t(absent)",
+  "daiv-gitlab-runner\t(absent)",
+  "daiv-sandbox\t(absent)"
+ ],
+ "stopped_at": "2026-12-11T01:27:27+00:00",
+ "running": [],
+ "left_alone": {
+  "daiv-db": {
+   "exists": false
+  },
+  "daiv-redis": {
+   "exists": false
+  },
+  "daiv-mailpit": {
+   "exists": false
+  },
+  "daiv-gitlab": {
+   "exists": false
+  },
+  "daiv-gitlab-runner": {
+   "exists": false
+  },
+  "daiv-sandbox": {
+   "exists": false
+  }
+ },
+ "stop": {},
+ "start": {},
+ "ready": {},
+ "final_states": {},
+ "ps_after": [
+  "daiv-db\t(absent)",
+  "daiv-redis\t(absent)",
+  "daiv-mailpit\t(absent)",
+  "daiv-gitlab\t(absent)",
+  "daiv-gitlab-runner\t(absent)",
+  "daiv-sandbox\t(absent)"
+ ],
+ "restored_at": "2026-12-11T01:31:08+00:00",
+ "ok": true
+}

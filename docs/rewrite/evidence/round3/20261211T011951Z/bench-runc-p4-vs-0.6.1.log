@@ -1,0 +1,163 @@
+results: /home/bench/daiv-sandbox/bench/results/20261211T012726Z
+0.6.1: Pulling from srtab/daiv-sandbox
+02d1332bef59: Pulling fs layer
+6b37362b3da7: Pulling fs layer
+5c21337b2448: Pulling fs layer
+ad232412d02e: Pulling fs layer
+8def98961a31: Pulling fs layer
+a81579fc79db: Pulling fs layer
+4f4fb700ef54: Pulling fs layer
+9b4c2686fef5: Pulling fs layer
+f48230f43b4e: Pulling fs layer
+4f4fb700ef54: Already exists
+44136fa355b3: Already exists
+5c21337b2448: Download complete
+f48230f43b4e: Download complete
+a81579fc79db: Download complete
+ad232412d02e: Download complete
+8def98961a31: Download complete
+02d1332bef59: Download complete
+21bbcf6dd8f7: Download complete
+6b37362b3da7: Download complete
+9b4c2686fef5: Download complete
+6b37362b3da7: Pull complete
+5c21337b2448: Pull complete
+ad232412d02e: Pull complete
+8def98961a31: Pull complete
+a81579fc79db: Pull complete
+4f4fb700ef54: Pull complete
+f48230f43b4e: Pull complete
+9b4c2686fef5: Pull complete
+02d1332bef59: Pull complete
+Digest: sha256:ffa3ab8d221cfd437cc6a0eac192e3795ef3c8e1eb098189baa956a9f9bd3aeb
+Status: Downloaded newer image for ghcr.io/srtab/daiv-sandbox:0.6.1
+ghcr.io/srtab/daiv-sandbox:0.6.1
+0.6.1: Pulling from srtab/daiv-sandbox-egress
+Digest: sha256:5f9e576054d0330c54daf577acacaa091d8d3fb8d73aa22049f92804b71b8d2c
+Status: Downloaded newer image for ghcr.io/srtab/daiv-sandbox-egress:0.6.1
+ghcr.io/srtab/daiv-sandbox-egress:0.6.1
+make: Entering directory '/home/bench/daiv-sandbox'
+SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network daiv-sandbox-dev-egress Creating 
+ Network daiv-sandbox-internal Creating 
+ Volume daiv-sandbox-dev_state-a Creating 
+ Volume daiv-sandbox-dev_state-b Creating 
+ Volume daiv-sandbox-dev_docker-fault Creating 
+ Volume daiv-sandbox-dev_state-a Created 
+ Volume daiv-sandbox-dev_docker-fault Created 
+ Volume daiv-sandbox-dev_state-b Created 
+ Network daiv-sandbox-internal Created 
+ Container daiv-sandbox-dev-node-a-1 Creating 
+ Container daiv-sandbox-dev-router-1-1 Creating 
+ Container daiv-sandbox-dev-redis-1 Creating 
+ Container daiv-sandbox-dev-node-b-1 Creating 
+ Container daiv-sandbox-dev-router-2-1 Creating 
+ Network daiv-sandbox-dev-egress Created 
+ Container daiv-sandbox-dev-upstream-1 Creating 
+ Container daiv-sandbox-dev-router-1-1 Created 
+ Container daiv-sandbox-dev-router-2-1 Created 
+ Container daiv-sandbox-dev-node-a-1 Created 
+ Container daiv-sandbox-dev-node-b-1 Created 
+ Container daiv-sandbox-dev-redis-1 Created 
+ Container daiv-sandbox-dev-upstream-1 Created 
+ Container daiv-sandbox-dev-upstream-1 Starting 
+ Container daiv-sandbox-dev-node-a-1 Starting 
+ Container daiv-sandbox-dev-router-1-1 Starting 
+ Container daiv-sandbox-dev-redis-1 Starting 
+ Container daiv-sandbox-dev-router-2-1 Starting 
+ Container daiv-sandbox-dev-node-b-1 Starting 
+ Container daiv-sandbox-dev-node-a-1 Started 
+ Container daiv-sandbox-dev-upstream-1 Started 
+ Container daiv-sandbox-dev-redis-1 Started 
+ Container daiv-sandbox-dev-router-2-1 Started 
+ Container daiv-sandbox-dev-router-1-1 Started 
+ Container daiv-sandbox-dev-node-b-1 Started 
+ Container daiv-sandbox-dev-router-1-1 Waiting 
+ Container daiv-sandbox-dev-router-2-1 Waiting 
+ Container daiv-sandbox-dev-node-a-1 Waiting 
+ Container daiv-sandbox-dev-node-b-1 Waiting 
+ Container daiv-sandbox-dev-redis-1 Waiting 
+ Container daiv-sandbox-dev-upstream-1 Waiting 
+ Container daiv-sandbox-dev-redis-1 Healthy 
+ Container daiv-sandbox-dev-upstream-1 Healthy 
+ Container daiv-sandbox-dev-node-a-1 Healthy 
+ Container daiv-sandbox-dev-router-1-1 Healthy 
+ Container daiv-sandbox-dev-router-2-1 Healthy 
+ Container daiv-sandbox-dev-node-b-1 Healthy 
+make: Leaving directory '/home/bench/daiv-sandbox'
+== P4 p4_egress.py --target today --round 1 --iterations 1 --internet-iterations 1
+P4 today round 1 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-today.json
+== P4 p4_egress.py --target poc --round 1 --iterations 1 --internet-iterations 1
+P4 poc round 1 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 2 --iterations 1 --internet-iterations 1
+P4 poc round 2 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-poc.json
+== P4 p4_egress.py --target today --round 2 --iterations 1 --internet-iterations 1
+P4 today round 2 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-today.json
+== P4 p4_egress.py --target today --round 3 --iterations 1 --internet-iterations 1
+P4 today round 3 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-today.json
+== P4 p4_egress.py --target poc --round 3 --iterations 1 --internet-iterations 1
+P4 poc round 3 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 4 --iterations 1 --internet-iterations 1
+P4 poc round 4 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-poc.json
+== P4 p4_egress.py --target today --round 4 --iterations 1 --internet-iterations 1
+P4 today round 4 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-today.json
+== P4 p4_egress.py --target today --round 5 --iterations 1 --internet-iterations 1
+P4 today round 5 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-today.json
+== P4 p4_egress.py --target poc --round 5 --iterations 1 --internet-iterations 1
+P4 poc round 5 -> /home/bench/daiv-sandbox/bench/results/20261211T012726Z/p4-poc.json
+make: Entering directory '/home/bench/daiv-sandbox'
+SECRETS_GID=1001 docker compose -f compose.yml --profile fault stop
+ Container daiv-sandbox-dev-node-a-1 Stopping 
+ Container daiv-sandbox-dev-router-1-1 Stopping 
+ Container daiv-sandbox-dev-redis-1 Stopping 
+ Container daiv-sandbox-dev-router-2-1 Stopping 
+ Container daiv-sandbox-dev-upstream-1 Stopping 
+ Container daiv-sandbox-dev-node-b-1 Stopping 
+ Container daiv-sandbox-dev-node-a-1 Stopped 
+ Container daiv-sandbox-dev-upstream-1 Stopped 
+ Container daiv-sandbox-dev-router-2-1 Stopped 
+ Container daiv-sandbox-dev-router-1-1 Stopped 
+ Container daiv-sandbox-dev-redis-1 Stopped 
+ Container daiv-sandbox-dev-node-b-1 Stopped 
+ids=$(docker ps -aq --filter label=daiv.sandbox.kind); [ -z "$ids" ] || docker rm -f -v $ids
+e40c18a317c7
+4c298dbd153c
+SECRETS_GID=1001 docker compose -f compose.yml --profile fault down -v --remove-orphans
+ Container daiv-sandbox-dev-node-a-1 Stopping 
+ Container daiv-sandbox-dev-node-b-1 Stopping 
+ Container daiv-sandbox-dev-router-1-1 Stopping 
+ Container daiv-sandbox-dev-upstream-1 Stopping 
+ Container daiv-sandbox-dev-redis-1 Stopping 
+ Container daiv-sandbox-dev-router-2-1 Stopping 
+ Container daiv-sandbox-dev-node-b-1 Stopped 
+ Container daiv-sandbox-dev-node-b-1 Removing 
+ Container daiv-sandbox-dev-router-1-1 Stopped 
+ Container daiv-sandbox-dev-router-1-1 Removing 
+ Container daiv-sandbox-dev-router-2-1 Stopped 
+ Container daiv-sandbox-dev-router-2-1 Removing 
+ Container daiv-sandbox-dev-upstream-1 Stopped 
+ Container daiv-sandbox-dev-upstream-1 Removing 
+ Container daiv-sandbox-dev-redis-1 Stopped 
+ Container daiv-sandbox-dev-redis-1 Removing 
+ Container daiv-sandbox-dev-node-a-1 Stopped 
+ Container daiv-sandbox-dev-node-a-1 Removing 
+ Container daiv-sandbox-dev-node-b-1 Removed 
+ Container daiv-sandbox-dev-redis-1 Removed 
+ Container daiv-sandbox-dev-router-1-1 Removed 
+ Container daiv-sandbox-dev-upstream-1 Removed 
+ Container daiv-sandbox-dev-node-a-1 Removed 
+ Container daiv-sandbox-dev-router-2-1 Removed 
+ Volume daiv-sandbox-dev_state-a Removing 
+ Volume daiv-sandbox-dev_state-b Removing 
+ Network daiv-sandbox-dev-egress Removing 
+ Network daiv-sandbox-internal Removing 
+ Volume daiv-sandbox-dev_state-a Removed 
+ Volume daiv-sandbox-dev_docker-fault Removing 
+ Volume daiv-sandbox-dev_state-b Removed 
+ Volume daiv-sandbox-dev_docker-fault Removed 
+ Network daiv-sandbox-dev-egress Removed 
+ Network daiv-sandbox-internal Removed 
+vols=$(docker volume ls -q --filter label=daiv.sandbox.kind); [ -z "$vols" ] || docker volume rm $vols
+daiv-sandbox-agent-f527e7251f1e2020
+make: Leaving directory '/home/bench/daiv-sandbox'
+summary: /home/bench/daiv-sandbox/bench/results/20261211T012726Z/summary.json ok=True

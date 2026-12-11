@@ -1,0 +1,13 @@
+started_at=2026-12-10T23:11:01Z
+git_head=6f8d256ca9da76f8650fd22c0816993b150264a8 dirty=0
+kernel=5.14.0-687.66.1.el9_8.x86_64
+os=Rocky Linux 9.8 (Blue Onyx)
+cpu=Intel(R) Xeon(R) Platinum 8280 CPU @ 2.70GHz
+cpus=4
+mem_total=16110548 kB
+tsc_flags=constant_tsc 
+clocksource=tsc
+clocksources_available=kvm-clock tsc hpet acpi_pm 
+docker=29.10.2
+runsc_runtime=/usr/bin/runsc ["--overlay2=none","--file-access=shared"]
+runsc=runsc version release-20261130.0

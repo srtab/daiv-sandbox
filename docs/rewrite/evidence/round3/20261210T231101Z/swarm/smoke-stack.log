@@ -1,0 +1,72 @@
+DOCKER_GID=994
+== secrets and network
+3wh2unbp8c9mr6fcfgvqd0c0a
+o31h1h3mf50ahzcb395fwc78x
+p5m4ayfzyrfudvb27th961o5a
+c22jumpzst5szpjuth6lj3tl0
+iblsgbv9ty539wo9xx8k2y9zo
+== deploy 2026-12-10T23:25:02Z
+Since --detach=false was not specified, tasks will be created in the background.
+In a future release, --detach=false will become the default.
+Creating network daiv-sandbox_internal
+Creating service daiv-sandbox_router
+Creating service daiv-sandbox_sandboxd
+daiv-sandbox_router at 2/2 after 10s
+daiv-sandbox_sandboxd at 1/1 after 0s
+ID             NAME                    MODE         REPLICAS   IMAGE                     PORTS
+io69zpwh452g   daiv-sandbox_router     replicated   2/2        daiv-sandbox-router:dev   *:8000->8000/tcp
+k9qohnw2uifq   daiv-sandbox_sandboxd   global       1/1        daiv-sandbox:dev          
+daiv-sandbox_router.1 daiv-sandbox-router:dev Running 4 seconds ago 
+daiv-sandbox_router.2 daiv-sandbox-router:dev Running 4 seconds ago 
+daiv-sandbox_sandboxd.rde9qqkoxkqcvwtdh0l81x120 daiv-sandbox:dev Running 4 seconds ago 
+== capabilities via the router
+{"browser":true}
+== smoke 2026-12-10T23:25:13Z
+ok health 3ms
+ok nodes 1ms rde9qqkoxkqcvwtdh0l81x120=live(dev-6f8d256)
+ok legacy_id 1ms
+ok create 9074ms
+ok seed 9ms
+ok run 29ms
+ok read 5ms
+ok egress 544ms
+ok browser_start 2502ms
+ok cdp 193ms
+ok browser_stop 1392ms
+ok close 99ms
+smoke exit=0 (python3 Python 3.9.25)
+== logs
+time=2026-12-10T23:25:04.173Z level=INFO msg=runtime service=sandboxd runtime=runsc
+time=2026-12-10T23:25:04.809Z level=INFO msg="egress dialer started" service=sandboxd container=abf9393c993c image=sha256:f7bf34b5d5e7339b61eea8ac4e356a0f590348a2edfb93215d8d5d0f85d0850f network=daiv-sandbox-egress
+time=2026-12-10T23:25:04.877Z level=INFO msg="egress dialer ready" service=sandboxd image=sha256:f7bf34b5d5e7339b61eea8ac4e356a0f590348a2edfb93215d8d5d0f85d0850f network=daiv-sandbox-egress
+time=2026-12-10T23:25:04.897Z level=INFO msg=listening service=sandboxd node=rde9qqkoxkqcvwtdh0l81x120 version=dev-6f8d256 addr=0.0.0.0:8000
+time=2026-12-10T23:25:04.900Z level=WARN msg="announce skipped: cannot derive the advertise URL; set DAIV_SANDBOX_ADVERTISE_URL" service=sandboxd error="dial udp: lookup tasks.router on 127.0.0.11:53: no such host"
+time=2026-12-10T23:25:03.780Z level=INFO msg=listening service=router version=dev-6f8d256 addr=0.0.0.0:8000
+time=2026-12-10T23:25:09.898Z level=INFO msg="node announced" service=router node=rde9qqkoxkqcvwtdh0l81x120 host=10.0.2.7:8000 version=dev-6f8d256
+time=2026-12-10T23:25:03.814Z level=INFO msg=listening service=router version=dev-6f8d256 addr=0.0.0.0:8000
+time=2026-12-10T23:25:09.898Z level=INFO msg="node announced" service=router node=rde9qqkoxkqcvwtdh0l81x120 host=10.0.2.7:8000 version=dev-6f8d256
+time=2026-12-10T23:25:13.479Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+key in logs: 0
+node key in logs: 0
+daiv-sandbox-dialer-rde9qqkoxkqcvwtdh0l81x120 f7bf34b5d5e7 dialer daiv-sandbox-egress Up 23 seconds (healthy)
+== teardown 2026-12-10T23:25:27Z
+Removing service daiv-sandbox_router
+Removing service daiv-sandbox_sandboxd
+Removing network daiv-sandbox_internal
+abf9393c993c
+daiv-sandbox-agent-3b79375111f18f4b
+daiv-sandbox_daiv-sandbox-state
+daiv-sandbox-egress
+daiv_sandbox_api_key
+daiv_sandbox_node_api_key
+daiv_sandbox_egress_ca_cert
+daiv_sandbox_egress_ca_key
+== after teardown
+services: 0 stack containers: 0 kind containers: 0 kind volumes: 0 secrets: 0
+bridge bridge local
+docker_gwbridge bridge local
+host host local
+ingress overlay swarm
+none null local
+0
+exit=0

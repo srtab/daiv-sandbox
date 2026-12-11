@@ -1,0 +1,6 @@
+# Override for the Swarm deploy smoke: the :1.0 images are not published, so use the ones built on the droplet.
+services:
+  router:
+    image: daiv-sandbox-router:dev
+  sandboxd:
+    image: daiv-sandbox:dev

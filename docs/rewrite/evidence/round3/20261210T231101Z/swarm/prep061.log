@@ -1,0 +1,19 @@
+clocksource before: tsc (available: kvm-clock tsc hpet acpi_pm )
+clocksource after: tsc
+rel061 HEAD fa780953f13be3f5a0d90bcc3652a7f2e3caf492
+tree fa78095 ec123f91c14e20e3e1b6407cb07a43635426881d tag v0.6.1 ec123f91c14e20e3e1b6407cb07a43635426881d (aa3636c2fb8185a594a9d8a30a6c5a5ddccb84e6)
+docker group gid 994; socket root:docker(994) 660
+sha256:d9114bbb1577b0287f8d1ed1f48fcfc1fa0f089ff7ee9a652e24540c1427b8db
+sha256:eae6ea8dea00ef06df8f9ec73c6a65316922e936ddf118522afd421801cf52b4
+sha256:93cdd6426404d4982c0431cf9dd7cbd0028f27af9c29ebf3b82584b459811174
+ghcr.io/srtab/daiv-sandbox:0.6.1
+ghcr.io/srtab/daiv-sandbox-egress:0.6.1
+daiv-sandbox-browser:0.6.1-local id=93cdd6426404 digest=sha256:93cdd6426404d4982c0431cf9dd7cbd0028f27af9c29ebf3b82584b459811174 45 seconds ago
+daiv-sandbox-egress:0.6.1-local id=eae6ea8dea00 digest=sha256:eae6ea8dea00ef06df8f9ec73c6a65316922e936ddf118522afd421801cf52b4 About a minute ago
+daiv-sandbox:0.6.1-local id=d9114bbb1577 digest=sha256:d9114bbb1577b0287f8d1ed1f48fcfc1fa0f089ff7ee9a652e24540c1427b8db About a minute ago
+ghcr.io/srtab/daiv-sandbox:0.6.1 id=ffa3ab8d221c digest=sha256:ffa3ab8d221cfd437cc6a0eac192e3795ef3c8e1eb098189baa956a9f9bd3aeb 5 minutes ago
+ghcr.io/srtab/daiv-sandbox-egress:0.6.1 id=5f9e576054d0 digest=sha256:5f9e576054d0330c54daf577acacaa091d8d3fb8d73aa22049f92804b71b8d2c 6 minutes ago
+uid=1001(app) gid=1001(app) groups=1001(app),994(docker)
+uid=1001(app) gid=1001(app) groups=1001(app),991(docker)
+prep061 done
+exit=0

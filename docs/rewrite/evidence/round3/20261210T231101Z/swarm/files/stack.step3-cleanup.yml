@@ -1,0 +1,46 @@
+# Rehearsal step 3: the guide's one-host path on Swarm, applied to stack.step1.yml.
+services:
+  sandbox:
+    image: daiv-sandbox:dev
+    user: "1001:${DOCKER_GID:-991}"
+    environment:
+      DAIV_SANDBOX_REDIS_URL: redis://redis:6379/0
+      DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/egress_ca.crt
+      DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/egress_ca.key
+    ports:
+      - "8000:8000"
+    secrets:
+      - source: daiv_sandbox_api_key
+        uid: "1001"
+        gid: "1001"
+        mode: 0400
+      - source: daiv_sandbox_egress_ca_cert
+        target: egress_ca.crt
+        uid: "1001"
+        gid: "1001"
+        mode: 0400
+      - source: daiv_sandbox_egress_ca_key
+        target: egress_ca.key
+        uid: "1001"
+        gid: "1001"
+        mode: 0400
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - daiv-sandbox-state:/var/lib/daiv-sandbox
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+        failure_action: rollback
+
+
+volumes:
+  daiv-sandbox-state:
+
+secrets:
+  daiv_sandbox_api_key:
+    external: true
+  daiv_sandbox_egress_ca_cert:
+    external: true
+  daiv_sandbox_egress_ca_key:
+    external: true
