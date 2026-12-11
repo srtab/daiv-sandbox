@@ -153,7 +153,7 @@ func DocRoutes(version string) map[string]http.HandlerFunc {
 	const html = "text/html; charset=utf-8"
 	return map[string]http.HandlerFunc{
 		"GET /openapi.json": serve("application/json", spec),
-		"GET /docs":         serve(html, DocsHTML("openapi.json")),
-		"GET /redoc":        serve(html, RedocHTML("openapi.json")),
+		"GET /docs":         serve(html, []byte(docsHTML)),
+		"GET /redoc":        serve(html, []byte(redocHTML)),
 	}
 }
