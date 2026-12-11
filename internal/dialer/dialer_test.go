@@ -1,10 +1,14 @@
 package dialer
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -155,4 +159,85 @@ func TestDialHonoursContext(t *testing.T) {
 	if time.Since(start) > time.Second {
 		t.Fatal("did not honour ctx")
 	}
+}
+
+type recordingConn struct {
+	net.Conn
+	src    io.Reader
+	mu     sync.Mutex
+	writes []int
+}
+
+func (c *recordingConn) Read(p []byte) (int, error) { return c.src.Read(p) }
+func (c *recordingConn) Close() error               { return nil }
+
+func (c *recordingConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.writes = append(c.writes, len(p))
+	return len(p), nil
+}
+
+func TestUpstreamIsCopiedIn256KiBChunks(t *testing.T) {
+	src := &recordingConn{src: bytes.NewReader(make([]byte, 1<<20))}
+	dst := &recordingConn{}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	pipe(&wg, dst, src, upstreamBufs)
+	if want := []int{256 << 10, 256 << 10, 256 << 10, 256 << 10}; !slices.Equal(dst.writes, want) {
+		t.Fatalf("writes to the link: %v, want %v", dst.writes, want)
+	}
+}
+
+func tcpPair(t *testing.T) (a, b net.Conn) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := ln.Accept()
+		accepted <- c
+	}()
+	a, err = net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = <-accepted
+	if b == nil {
+		t.Fatal("accept failed")
+	}
+	t.Cleanup(func() { a.Close(); b.Close() })
+	return a, b
+}
+
+func TestIdleUpstreamHoldsNoBuffer(t *testing.T) {
+	var taken atomic.Int32
+	bufs := &sync.Pool{New: func() any {
+		taken.Add(1)
+		b := make([]byte, 64)
+		return &b
+	}}
+	up, server := tcpPair(t)
+	link, client := net.Pipe()
+	defer client.Close()
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go pipe(&wg, link, up, bufs)
+
+	time.Sleep(100 * time.Millisecond)
+	if n := taken.Load(); n != 0 {
+		t.Fatalf("an idle upstream took %d buffers", n)
+	}
+	if _, err := server.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 2)
+	if _, err := io.ReadFull(client, got); err != nil || string(got) != "hi" {
+		t.Fatalf("link got %q, %v", got, err)
+	}
+	server.Close()
+	wg.Wait()
 }

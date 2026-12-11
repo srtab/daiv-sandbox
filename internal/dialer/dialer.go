@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/obs"
@@ -19,7 +20,19 @@ const (
 	maxErrMessage  = 400
 )
 
+var (
+	upstreamBufs = bufPool(256 << 10)
+	linkBufs     = bufPool(32 << 10)
+)
+
 type closeWriter interface{ CloseWrite() error }
+
+func bufPool(size int) *sync.Pool {
+	return &sync.Pool{New: func() any {
+		b := make([]byte, size)
+		return &b
+	}}
+}
 
 func readRequest(c net.Conn) (string, error) {
 	c.SetReadDeadline(time.Now().Add(requestTimeout))
@@ -83,21 +96,25 @@ func handle(c net.Conn, dialTimeout time.Duration) {
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
-	obs.Go("dialer upstream pipe", func() { pipe(&wg, up, c) })
-	obs.Go("dialer client pipe", func() { pipe(&wg, c, up) })
+	obs.Go("dialer upstream pipe", func() { pipe(&wg, up, c, linkBufs) })
+	obs.Go("dialer client pipe", func() { pipe(&wg, c, up, upstreamBufs) })
 	wg.Wait()
 }
 
-func pipe(wg *sync.WaitGroup, dst, src net.Conn) {
+func pipe(wg *sync.WaitGroup, dst, src net.Conn, bufs *sync.Pool) {
 	defer wg.Done()
-	buf := make([]byte, 32*1024)
 	for {
-		n, err := src.Read(buf)
+		awaitData(src)
+		buf := bufs.Get().(*[]byte)
+		n, err := src.Read(*buf)
+		var werr error
 		if n > 0 {
-			if _, werr := dst.Write(buf[:n]); werr != nil {
-				src.Close()
-				return
-			}
+			_, werr = dst.Write((*buf)[:n])
+		}
+		bufs.Put(buf)
+		if werr != nil {
+			src.Close()
+			return
 		}
 		if err != nil {
 			if cw, ok := dst.(closeWriter); ok {
@@ -108,6 +125,24 @@ func pipe(wg *sync.WaitGroup, dst, src net.Conn) {
 			return
 		}
 	}
+}
+
+// awaitData waits until c has bytes or an error to read, so an idle connection holds no buffer from the pool;
+// a zero-length Read returns at once in Go, hence the peek.
+func awaitData(c net.Conn) {
+	sc, ok := c.(syscall.Conn)
+	if !ok {
+		return
+	}
+	rc, err := sc.SyscallConn()
+	if err != nil {
+		return
+	}
+	var b [1]byte
+	_ = rc.Read(func(fd uintptr) bool {
+		_, _, err := syscall.Recvfrom(int(fd), b[:], syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
+		return err != syscall.EAGAIN
+	})
 }
 
 func handshake(c net.Conn, hostport string) error {
