@@ -1,11 +1,13 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,5 +150,55 @@ func TestLinkClosesWhenAgentStopsAnswering(t *testing.T) {
 			t.Fatal("link still open after 2s of an unread peer")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+type tapLog struct {
+	mu     sync.Mutex
+	writes [][]byte
+}
+
+func (t *tapLog) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.writes = append(t.writes, bytes.Clone(p))
+	return len(p), nil
+}
+
+func (t *tapLog) Close() error { return nil }
+
+func TestLinkWritesEachDataFrameInOneWrite(t *testing.T) {
+	nodeEnd, agentEnd := net.Pipe()
+	tap := &tapLog{}
+	reply := strings.Repeat("r", 100<<10)
+	serve := egressOnly(func(_ context.Context, c net.Conn) { _, _ = io.WriteString(c, reply) })
+	l, err := newLink(nodeEnd, tap, serve, wire.NodeConfig(wire.DefaultKeepAlive, wire.DefaultWriteTimeout))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.close)
+	sess, err := wire.ServerSession(agentEnd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sess.Close() })
+	if got, err := io.ReadAll(openEgress(t, sess)); err != nil || string(got) != reply {
+		t.Fatalf("agent read %d bytes, %v", len(got), err)
+	}
+	tap.mu.Lock()
+	defer tap.mu.Unlock()
+	data := 0
+	for _, w := range tap.writes {
+		size := 12
+		if w[1] == 0 {
+			size += int(binary.BigEndian.Uint32(w[8:12]))
+			data++
+		}
+		if len(w) != size {
+			t.Fatalf("a %d-byte write of frame type %d is not one whole frame", len(w), w[1])
+		}
+	}
+	if data == 0 {
+		t.Fatal("the node wrote no data frames")
 	}
 }

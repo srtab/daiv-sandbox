@@ -187,11 +187,15 @@ func NodeConfig(keepAlive, writeTimeout time.Duration) *yamux.Config {
 }
 
 func ClientSession(rwc io.ReadWriteCloser) (*yamux.Session, error) {
-	return yamux.Client(rwc, NodeConfig(DefaultKeepAlive, DefaultWriteTimeout))
+	return ClientSessionWith(rwc, NodeConfig(DefaultKeepAlive, DefaultWriteTimeout))
+}
+
+func ClientSessionWith(rwc io.ReadWriteCloser, cfg *yamux.Config) (*yamux.Session, error) {
+	return yamux.Client(&frameWriter{ReadWriteCloser: rwc}, cfg)
 }
 
 func ServerSession(rwc io.ReadWriteCloser) (*yamux.Session, error) {
-	return yamux.Server(rwc, AgentConfig())
+	return yamux.Server(&frameWriter{ReadWriteCloser: rwc}, AgentConfig())
 }
 
 func Call(ctx context.Context, s *yamux.Session, op string, args, out any) error {

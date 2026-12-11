@@ -47,7 +47,7 @@ func newLink(rwc io.ReadWriteCloser, tap io.WriteCloser, serve streamServer, cfg
 	if tap != nil {
 		rwc = &tapConn{ReadWriteCloser: rwc, tap: tap}
 	}
-	sess, err := yamux.Client(rwc, cfg)
+	sess, err := wire.ClientSessionWith(rwc, cfg)
 	if err != nil {
 		rwc.Close()
 		return nil, err
