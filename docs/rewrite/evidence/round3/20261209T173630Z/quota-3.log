@@ -1,0 +1,78 @@
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "default-quota and (s5_fork_bomb or s7_egress_flood)"
+/home/poc/daiv-sandbox/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- /home/poc/daiv-sandbox/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/poc/daiv-sandbox
+configfile: pyproject.toml
+plugins: env-1.8.8, anyio-4.16.0, xdist-3.8.0, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 97 items / 95 deselected / 2 selected
+
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[default-quota] S5 cpus=None: bomb run exit 0; neighbour fs/ls p95 3.31 -> 4.85 ms (1.46x); bomb sandbox 249.73% cpu, 1060 host pids
+PASSED
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[default-quota] flood {'ok': 4430, 'refused': 368, 'error': 0}; node-a rss/goroutines before {'node': 'node-a', 'sessions': 2, 'goroutines': 27, 'rss_bytes': 26394624, 'draining': False, 'clocksource': 'tsc'}, peak {'node': 'node-a', 'sessions': 2, 'goroutines': 145, 'rss_bytes': 40067072, 'draining': False, 'clocksource': 'tsc'}, after {'node': 'node-a', 'sessions': 2, 'goroutines': 25, 'rss_bytes': 28360704, 'draining': False, 'clocksource': 'tsc'}
+flood neighbour fs/ls p95 3.46 -> 7.21 ms (2.09x); cpu zen_einstein 202.61% / poc-node-a-1 35.92%
+FAILED
+
+=================================== FAILURES ===================================
+________________ test_s7_egress_flood_isolation[default-quota] _________________
+
+node_a = <httpx.Client object at 0x7fd8eb885810>
+new_session = <function new_session.<locals>.create at 0x7fd8ec5c2a30>
+sandbox_container = <function sandbox_container.<locals>.<lambda> at 0x7fd8eb87ee50>
+cpus = None
+
+    @pytest.mark.parametrize("cpus", [pytest.param(None, id="default-quota"), pytest.param(1.5, id="cpu-quota")])
+    def test_s7_egress_flood_isolation(node_a, new_session, sandbox_container, cpus):
+        _, token = new_token()
+        flooder = new_session(image=BENCH_IMAGE, egress=egress(token), client=node_a, cpus=cpus)
+        other = new_session(client=node_a)
+        before = node_a_status()
+        neighbour = Neighbour(node_a, other, seconds=8)
+    
+        outcome: dict[str, tuple[int, str]] = {}
+        thread = threading.Thread(
+            target=lambda: outcome.update(flood=python(node_a, flooder, EGRESS_FLOOD, "300", "15", timeout=300))
+        )
+        thread.start()
+        time.sleep(3)
+        try:
+            neighbour.measure()
+        except AssertionError as exc:
+            pytest.fail(f"the neighbour's fs/ls failed during the flood: {exc}")
+        peak = node_a_status()
+        cpu = docker_out("stats", "--no-stream", "--format", "{{.Name}} {{.CPUPerc}}", sandbox_container(flooder), NODE_A)
+        thread.join(timeout=400)
+        time.sleep(10)
+        after = node_a_status()
+    
+        contained("flood" in outcome and outcome["flood"][0] == 0, f"the flood's run failed: {outcome}")
+        print(f"flood {outcome['flood'][1].strip()}; node-a rss/goroutines before {before}, peak {peak}, after {after}")
+        print(f"flood {neighbour}; cpu {' / '.join(cpu.splitlines())}")
+        contained(healthy(NODE_A_URL), "node-a stopped answering /-/health/ after the flood")
+>       neighbour.check("flood")
+
+poc/tests/e2e/test_security.py:882: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <tests.e2e.test_security.Neighbour object at 0x7fd8eb887d90>
+load = 'flood'
+
+    def check(self, load: str) -> None:
+>       assert self.during <= LATENCY_FACTOR * self.baseline, f"{self} over {self.seconds} s windows during the {load}"
+E       AssertionError: neighbour fs/ls p95 3.46 -> 7.21 ms (2.09x) over 8 s windows during the flood
+E       assert 0.007208859799538914 <= (2 * 0.003457045400318748)
+E        +  where 0.007208859799538914 = <tests.e2e.test_security.Neighbour object at 0x7fd8eb887d90>.during
+E        +  and   0.003457045400318748 = <tests.e2e.test_security.Neighbour object at 0x7fd8eb887d90>.baseline
+
+poc/tests/e2e/test_security.py:203: AssertionError
+=========================== short test summary info ============================
+FAILED poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[default-quota]
+============ 1 failed, 1 passed, 95 deselected in 86.89s (0:01:26) =============
+make: *** [Makefile:123: e2e] Error 1
+make: Leaving directory '/home/poc/daiv-sandbox/poc'

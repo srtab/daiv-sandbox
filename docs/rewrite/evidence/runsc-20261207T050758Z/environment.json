@@ -1,0 +1,27 @@
+{
+  "started_at": "2026-12-07T05:08:01+00:00",
+  "runtime": "runsc",
+  "quick": false,
+  "kernel": "6.8.0-138-generic",
+  "os": "Ubuntu 24.04.5 LTS",
+  "cpu": "AMD Ryzen 7 7730U with Radeon Graphics",
+  "cpus": 16,
+  "mem_total_kib": 39955604,
+  "docker": "27.2.0",
+  "runsc_args": ["--overlay2=none", "--file-access=shared"],
+  "runsc": "runsc version release-20261130.0",
+  "python": "3.14.7",
+  "git_head": "fe43a380b402dd31a0ea053e72c0ff7f46ffce2a",
+  "git_dirty": false,
+  "images": {
+    "poc-sandboxd": "sha256:2b445d5de7e415bb17ad2b5f1f2f269820d60ea67f8d4b67ee519b44f3abdbf4",
+    "poc-router": "sha256:899e564cbea9bb20ac66f775138b474252d8ab590842424c9b9b16ffc6bb84a3",
+    "poc-dialer": "sha256:148027727b167cbc5d9ab5f5148b2d2874a2d32c390568b565722570e8e05c4a",
+    "poc-upstream": "sha256:c816f6db100d7b50ff2ccc0d36caf08a5d1bdb51811e4ed5a2018f835e1db546",
+    "poc-bench-sandbox": "sha256:d535d610747e5e8309e3f5c425ea7fd7f469d34594d16b870576f1457c7771ff",
+    "poc-sidecar-baseline": "sha256:8c4ffa4cf8a3e30d93b6e44be6d04a4df9e8d591fc63895ab711339c35427a5f",
+    "poc-baseline-service": "sha256:aaf9c65c4751ef39b3555f6aa8d1da6be99616b17fc09249778eed92a5b521cc",
+    "python:3.14-slim-trixie": "sha256:d8f0d5177291a2af21536287c48e3d17fea2d6bff80436c9bd206dd505b29e52",
+    "alpine:latest": "sha256:b92841763c5c2140a20eeb2a44e94ebb0e80fd51d9d6b5895ea72fa999525d68"
+  }
+}

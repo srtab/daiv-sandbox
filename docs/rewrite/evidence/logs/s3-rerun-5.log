@@ -1,0 +1,65 @@
+make: Entering directory '<repo>/poc'
+cd .. && E2E=1 uv run --all-extras pytest poc/tests/e2e --no-cov -v -k "test_s3"
+<repo>/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- <repo>/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: <repo>
+configfile: pyproject.toml
+plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 67 items / 66 deselected / 1 selected
+
+poc/tests/e2e/test_security.py::test_s3_cross_session FAILED             [100%]
+
+=================================== FAILURES ===================================
+____________________________ test_s3_cross_session _____________________________
+
+api = <httpx.Client object at 0x7113345eee40>
+node_a = <httpx.Client object at 0x711334305590>
+new_session = <function new_session.<locals>.create at 0x7113342659b0>
+
+    @pytest.mark.both
+    def test_s3_cross_session(api, node_a, new_session):
+        client = api if TODAY else node_a
+        tokens = [new_token()[1] for _ in range(2)]
+        sids = [new_session(image=BENCH_IMAGE, egress=egress(token), client=client) for token in tokens]
+        require_upstream(client, sids[0])
+    
+        results: dict[int, tuple[int, str]] = {}
+    
+        def load(i: int) -> None:
+            results[i] = python(client, sids[i], ECHO_LOAD, str(S3_REQUESTS), str(S3_CONCURRENCY), timeout=900)
+    
+        threads = [threading.Thread(target=load, args=(i,)) for i in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    
+        for i, token in enumerate(tokens):
+            rc, out = results[i]
+            assert rc == 0, out
+            summary = json.loads(out)
+            expected = {"status": {"200": S3_REQUESTS}, "sha256": {sha256(token): S3_REQUESTS}, "own_query": S3_REQUESTS}
+>           assert summary == expected
+E           AssertionError: assert {'status': {'...n_query': 999} == {'status': {'..._query': 1000}
+E             
+E             Differing items:
+E             {'status': {'200': 999, 'URLError': 1}} != {'status': {'200': 1000}}
+E             {'sha256': {'9f3936f26765cfeb1673128580fd44ac581e0fe22aec72007274aec68fdcdc68': 999, 'none': 1}} != {'sha256': {'9f3936f26765cfeb1673128580fd44ac581e0fe22aec72007274aec68fdcdc68': 1000}}
+E             {'own_query': 999} != {'own_query': 1000}
+E             
+E             Full diff: (-: missing in left side, +: extra in left side)...
+E             
+E             ...Full output truncated, use '-vv' to show
+
+poc/tests/e2e/test_security.py:411: AssertionError
+=========================== short test summary info ============================
+FAILED poc/tests/e2e/test_security.py::test_s3_cross_session - AssertionError...
+====================== 1 failed, 66 deselected in 26.99s =======================
+make: *** [Makefile:76: e2e] Error 1
+make: Leaving directory '<repo>/poc'

@@ -1,0 +1,1031 @@
+./scripts/gen-ca.sh
+secrets in /home/bench/daiv-sandbox/.secrets
+install -D -m 0644 bench/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz testinfra/context/django.tar.gz
+install -D -m 0644 .secrets/upstream-ca.crt testinfra/context/upstream-ca.crt
+docker build --network host --build-arg VERSION=dev-434afda --build-arg DOCKER_GID=994 --target router -t daiv-sandbox-router:dev .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.09kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.3s
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.3s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 253B done
+#4 DONE 0.0s
+
+#5 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 991.98kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 3/7] COPY go.mod go.sum ./
+#8 CACHED
+
+#9 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#9 CACHED
+
+#10 [base 2/2] RUN groupadd -g 1001 app && useradd -u 1001 -g app -M -d /home/app -s /usr/sbin/nologin app     && install -d -o app -g app -m 0750 /var/lib/daiv-sandbox     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#10 CACHED
+
+#11 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/internal/obs.Version=dev-434afda     -X github.com/srtab/daiv-sandbox/internal/node.defaultBrowserImage=daiv-sandbox-browser:dev" -o /out/ ./cmd/...
+#11 CACHED
+
+#12 [build 6/7] COPY internal ./internal
+#12 CACHED
+
+#13 [build 2/7] WORKDIR /src
+#13 CACHED
+
+#14 [build 5/7] COPY cmd ./cmd
+#14 CACHED
+
+#15 [router 1/1] COPY --from=build /out/router /usr/local/bin/router
+#15 CACHED
+
+#16 exporting to image
+#16 exporting layers done
+#16 exporting manifest sha256:a8ab4f2ccd3213d176006ace17660c8c66342b4e36ff6266a7ebab382a76f905 done
+#16 exporting config sha256:e9f91c6fba7f3b44c28337fe1a9edc95a3a5e5ffb5097790a3ea98fc99320203 done
+#16 exporting attestation manifest sha256:bf5db75a997cfc678c6d260bf07d52f263475f456c51503ec1e2e944f0762014 done
+#16 exporting manifest list sha256:76033367b1bb0010d7f48766d00127de71966613652f2b76f823fae2f72c1126 done
+#16 naming to docker.io/library/daiv-sandbox-router:dev done
+#16 unpacking to docker.io/library/daiv-sandbox-router:dev done
+#16 DONE 0.0s
+docker build --network host --build-arg VERSION=dev-434afda --build-arg DOCKER_GID=994 --target sandboxd -t daiv-sandbox:dev .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.09kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.2s
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 253B done
+#4 DONE 0.0s
+
+#5 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 17.65kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 3/7] COPY go.mod go.sum ./
+#8 CACHED
+
+#9 [sandboxd 2/4] COPY --from=build /out/sandboxd /usr/local/bin/sandboxd
+#9 CACHED
+
+#10 [build 2/7] WORKDIR /src
+#10 CACHED
+
+#11 [build 6/7] COPY internal ./internal
+#11 CACHED
+
+#12 [build 5/7] COPY cmd ./cmd
+#12 CACHED
+
+#13 [sandboxd 3/4] COPY --from=build /out/daiv-agent /usr/local/lib/daiv-sandbox/daiv-agent
+#13 CACHED
+
+#14 [base 2/2] RUN groupadd -g 1001 app && useradd -u 1001 -g app -M -d /home/app -s /usr/sbin/nologin app     && install -d -o app -g app -m 0750 /var/lib/daiv-sandbox     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#14 CACHED
+
+#15 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/internal/obs.Version=dev-434afda     -X github.com/srtab/daiv-sandbox/internal/node.defaultBrowserImage=daiv-sandbox-browser:dev" -o /out/ ./cmd/...
+#15 CACHED
+
+#16 [sandboxd 1/4] RUN g=$(getent group "994" | cut -d: -f1) || true;     if [ -z "$g" ]; then groupadd -g "994" docker; g=docker; fi;     usermod -aG "$g" app
+#16 CACHED
+
+#17 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#17 CACHED
+
+#18 [sandboxd 4/4] COPY --from=build /out/egress-dialer /usr/local/bin/egress-dialer
+#18 CACHED
+
+#19 exporting to image
+#19 exporting layers done
+#19 exporting manifest sha256:abfdc7c9af88a1e6c5d3d4798f50cf770d865324912481d0e15b5441a2d31504 done
+#19 exporting config sha256:96ecd1995b9bac5c54e6acb00be647cef931bc85f57b280beaa6d1b5e983d349 done
+#19 exporting attestation manifest sha256:d0f4d19f5033c603b278b5f75e47e91318ecd5e72920687063dbb98050141a12 done
+#19 exporting manifest list sha256:280edc95ec774f6a069481543861d28a88a86745ecec03278a284f9a8930a649 done
+#19 naming to docker.io/library/daiv-sandbox:dev done
+#19 unpacking to docker.io/library/daiv-sandbox:dev done
+#19 DONE 0.0s
+set -e; for t in upstream bench-sandbox; do \
+	docker build --network host -f testinfra/Dockerfile --target $t -t daiv-sandbox-test-$t .; done
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.62kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:trixie-slim
+#2 DONE 0.2s
+
+#3 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#3 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 253B done
+#4 DONE 0.0s
+
+#5 [git 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/5] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 10.93MB 0.1s done
+#7 DONE 0.1s
+
+#8 [build 2/5] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/5] COPY go.mod go.sum ./
+#9 CACHED
+
+#10 [git 2/2] RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+#10 CACHED
+
+#11 [build 4/5] COPY testinfra/echo-upstream ./testinfra/echo-upstream
+#11 CACHED
+
+#12 [django-repo 1/2] COPY testinfra/context/django.tar.gz /tmp/django.tar.gz
+#12 CACHED
+
+#13 [django-repo 2/2] RUN mkdir /tmp/django     && tar -xzf /tmp/django.tar.gz -C /tmp/django --strip-components=1     && git -C /tmp/django init -q -b main     && git -C /tmp/django add -A     && git -C /tmp/django -c user.name=bench -c user.email=bench@upstream.sandbox.test commit -q -m "django a2f8a4a6f9ac"     && git clone -q --bare /tmp/django /srv/git/django.git
+#13 CACHED
+
+#14 [upstream 1/2] COPY --from=django-repo /srv/git /srv/git
+#14 CACHED
+
+#15 [build 5/5] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/echo-upstream ./testinfra/echo-upstream
+#15 CACHED
+
+#16 [upstream 2/2] COPY --from=build /out/echo-upstream /usr/local/bin/echo-upstream
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:c6f3cd9f8cd6f5f7f67d74c2009a7ec1ed3252da2ba55c47fc50c1ff4b70ead7 done
+#17 exporting config sha256:f9f9ebe6af9710738ae5f77df67f5df321679c0c0a25bae4f727e23314b15560 done
+#17 exporting attestation manifest sha256:8937e621f8a1163c15e1f6244b81f03951184a764e28be4e64d79febe58a8948 done
+#17 exporting manifest list sha256:335fa611477b876e852608f6913a6c0cd98e48a8e85e43eb639d89eaedd07765 done
+#17 naming to docker.io/library/daiv-sandbox-test-upstream:latest done
+#17 unpacking to docker.io/library/daiv-sandbox-test-upstream:latest done
+#17 DONE 0.0s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.62kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.14-slim-trixie
+#2 DONE 0.3s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 253B done
+#3 DONE 0.0s
+
+#4 [bench-sandbox 1/2] FROM docker.io/library/python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
+#4 resolve docker.io/library/python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 0.0s done
+#4 DONE 0.0s
+
+#5 [bench-sandbox 2/2] RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git procps     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 exporting to image
+#6 exporting layers done
+#6 exporting manifest sha256:bf0d8f97f0cf6556dff29f5b1df00a29cd06029251277183cd7987b5415f2d17 done
+#6 exporting config sha256:976f6f0684343b396eb850a51c9542e0556dc99f76d4ce9adb8ebec21a247a85 done
+#6 exporting attestation manifest sha256:920e5234731b584112738c9db162814cdc5df4216eee524348189797b36c34f4 done
+#6 exporting manifest list sha256:cd0936c4b57e139f865f30785c00fd1a76c0bf47873d1d95f596c46de5302a41 done
+#6 naming to docker.io/library/daiv-sandbox-test-bench-sandbox:latest done
+#6 unpacking to docker.io/library/daiv-sandbox-test-bench-sandbox:latest done
+#6 DONE 0.0s
+docker build --network host -f testinfra/Dockerfile --target scratch-image -t daiv-sandbox-test-scratch .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.62kB done
+#1 DONE 0.0s
+
+#2 [internal] load .dockerignore
+#2 transferring context: 253B done
+#2 DONE 0.0s
+
+#3 [internal] preparing inline document
+#3 DONE 0.0s
+
+#4 [scratch-image 1/1] COPY <<EOF /daiv-sandbox-scratch
+#4 CACHED
+
+#5 exporting to image
+#5 exporting layers done
+#5 exporting manifest sha256:ffa0c98e316c1e31aa16b3e16c42ee49885463b0c2092839ea2777a078cee9d2 done
+#5 exporting config sha256:5e04c1a7124c75a8035f2af87bb521b865be3a8a5e9da7e449674157ca6fb01f done
+#5 exporting attestation manifest sha256:0205b27923fe13b397c0c4093eb3d7e80ce58dff732f9fab06e29517dea686a5 done
+#5 exporting manifest list sha256:f5cbc84515ff451a346437c68ad36c89f7fa66ddba6b8d6819cb6338779e7fef done
+#5 naming to docker.io/library/daiv-sandbox-test-scratch:latest done
+#5 unpacking to docker.io/library/daiv-sandbox-test-scratch:latest done
+#5 DONE 0.0s
+docker build --network host -f browser/Dockerfile -t daiv-sandbox-browser:dev .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.30kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:trixie-slim
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 253B done
+#3 DONE 0.0s
+
+#4 [1/5] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#4 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 14.00kB done
+#5 DONE 0.0s
+
+#6 [2/5] RUN apt-get update   && apt-get install -y --no-install-recommends   chromium   libnss3-tools   python3   ca-certificates   fonts-dejavu-core   fonts-liberation   fonts-noto-color-emoji   && apt-get clean   && rm -rf /var/lib/apt/lists/* /var/cache/*   && groupadd --gid 1000 browser   && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/browser --shell /usr/sbin/nologin browser   && mkdir -p /profile /opt/daiv/extension /etc/chromium/policies/managed   && chown 1000:1000 /profile /opt/daiv/extension
+#6 CACHED
+
+#7 [3/5] COPY browser/policies/daiv.json /etc/chromium/policies/managed/daiv.json
+#7 CACHED
+
+#8 [4/5] COPY browser/launch.py browser/save_tabs.py /opt/daiv/
+#8 CACHED
+
+#9 [5/5] WORKDIR /home/browser
+#9 CACHED
+
+#10 exporting to image
+#10 exporting layers done
+#10 exporting manifest sha256:6633311c1a8e251092d0b0cf2f74e3db13849ac05cc7e05eed1044a6acd6fce0 done
+#10 exporting config sha256:524113b7e3e02f5c246f563d7e2b88fab306fb6faacdac99efc089b62580cde2 done
+#10 exporting attestation manifest sha256:06b0188c9ed85fa0d07977eba7a9548d2797bb9d3921480133395c318b3cb354 done
+#10 exporting manifest list sha256:d8599887c7e91d92ab2ca3abb122377d3833beb53ebec987cd7c00bd78c3ab9e done
+#10 naming to docker.io/library/daiv-sandbox-browser:dev done
+#10 unpacking to docker.io/library/daiv-sandbox-browser:dev done
+#10 DONE 0.0s
+Preparing worktree (detached HEAD 843cb27)
+HEAD is now at 843cb27 fix(poc): Bound the fs/read reply's parts before sizing its buffer
+make: Entering directory '/tmp/premove.lROOzE/poc'
+./scripts/gen-ca.sh
+secrets in /tmp/premove.lROOzE/poc/.secrets
+install -D -m 0644 ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz testinfra/context/django.tar.gz
+install -D -m 0644 .secrets/upstream-ca.crt testinfra/context/upstream-ca.crt
+set -e; for t in sandboxd router dialer; do \
+	docker build --network host --build-arg VERSION=poc-843cb27 --build-arg DOCKER_GID=994 --target $t -t poc-$t .; done
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.28kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 204B done
+#4 DONE 0.0s
+
+#5 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#5 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#5 DONE 0.0s
+
+#6 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#6 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#6 CACHED
+
+#7 [internal] load build context
+#7 transferring context: 863.89kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 2/7] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/7] COPY go.mod go.sum ./
+#9 DONE 0.0s
+
+#10 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#10 ...
+
+#11 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#11 DONE 0.1s
+
+#10 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#10 0.131 Get:1 http://deb.debian.org/debian trixie InRelease [140 kB]
+#10 0.150 Get:2 http://deb.debian.org/debian trixie-updates InRelease [47.3 kB]
+#10 0.150 Get:3 http://deb.debian.org/debian-security trixie-security InRelease [43.4 kB]
+#10 0.170 Get:4 http://deb.debian.org/debian trixie/main amd64 Packages [9679 kB]
+#10 ...
+
+#12 [build 5/7] COPY cmd ./cmd
+#12 DONE 0.0s
+
+#13 [build 6/7] COPY internal ./internal
+#13 DONE 0.0s
+
+#10 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#10 0.253 Get:5 http://deb.debian.org/debian trixie-updates/main amd64 Packages [1108 B]
+#10 0.253 Get:6 http://deb.debian.org/debian-security trixie-security/main amd64 Packages [329 kB]
+#10 1.440 Fetched 10.2 MB in 1s (7790 kB/s)
+#10 1.440 Reading package lists...
+#10 2.465 Reading package lists...
+#10 ...
+
+#14 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-843cb27     -X github.com/srtab/daiv-sandbox/poc/internal/node.defaultBrowserImage=poc-browser" -o /out/ ./cmd/...
+#14 DONE 2.9s
+
+#10 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#10 2.465 Reading package lists...
+#10 3.253 Building dependency tree...
+#10 3.421 Reading state information...
+#10 3.624 The following additional packages will be installed:
+#10 3.625   libssl3t64 openssl openssl-provider-legacy
+#10 3.647 The following NEW packages will be installed:
+#10 3.649   ca-certificates openssl
+#10 3.650 The following packages will be upgraded:
+#10 3.651   libssl3t64 openssl-provider-legacy
+#10 3.675 2 upgraded, 2 newly installed, 0 to remove and 5 not upgraded.
+#10 3.675 Need to get 4483 kB of archives.
+#10 3.675 After this operation, 2994 kB of additional disk space will be used.
+#10 3.675 Get:1 http://deb.debian.org/debian-security trixie-security/main amd64 openssl-provider-legacy amd64 3.5.10-1~deb13u1 [326 kB]
+#10 3.682 Get:2 http://deb.debian.org/debian-security trixie-security/main amd64 libssl3t64 amd64 3.5.10-1~deb13u1 [2472 kB]
+#10 3.692 Get:3 http://deb.debian.org/debian-security trixie-security/main amd64 openssl amd64 3.5.10-1~deb13u1 [1524 kB]
+#10 3.697 Get:4 http://deb.debian.org/debian trixie/main amd64 ca-certificates all 20250419+deb13u1 [161 kB]
+#10 3.821 debconf: unable to initialize frontend: Dialog
+#10 3.821 debconf: (TERM is not set, so the dialog frontend is not usable.)
+#10 3.821 debconf: falling back to frontend: Readline
+#10 3.821 debconf: unable to initialize frontend: Readline
+#10 3.821 debconf: (Can't locate Term/ReadLine.pm in @INC (you may need to install the Term::ReadLine module) (@INC entries checked: /etc/perl /usr/local/lib/x86_64-linux-gnu/perl/5.40.1 /usr/local/share/perl/5.40.1 /usr/lib/x86_64-linux-gnu/perl5/5.40 /usr/share/perl5 /usr/lib/x86_64-linux-gnu/perl-base /usr/lib/x86_64-linux-gnu/perl/5.40 /usr/share/perl/5.40 /usr/local/lib/site_perl) at /usr/share/perl5/Debconf/FrontEnd/Readline.pm line 8, <STDIN> line 4.)
+#10 3.821 debconf: falling back to frontend: Teletype
+#10 3.825 debconf: unable to initialize frontend: Teletype
+#10 3.825 debconf: (This frontend requires a controlling tty.)
+#10 3.825 debconf: falling back to frontend: Noninteractive
+#10 4.446 Preconfiguring packages ...
+#10 4.497 Fetched 4483 kB in 0s (120 MB/s)
+#10 4.508 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4950 files and directories currently installed.)
+#10 4.515 Preparing to unpack .../openssl-provider-legacy_3.5.10-1~deb13u1_amd64.deb ...
+#10 4.517 Unpacking openssl-provider-legacy (3.5.10-1~deb13u1) over (3.5.9-1~deb13u1) ...
+#10 4.538 Setting up openssl-provider-legacy (3.5.10-1~deb13u1) ...
+#10 4.556 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4950 files and directories currently installed.)
+#10 4.563 Preparing to unpack .../libssl3t64_3.5.10-1~deb13u1_amd64.deb ...
+#10 4.567 Unpacking libssl3t64:amd64 (3.5.10-1~deb13u1) over (3.5.9-1~deb13u1) ...
+#10 4.689 Setting up libssl3t64:amd64 (3.5.10-1~deb13u1) ...
+#10 4.703 Selecting previously unselected package openssl.
+#10 4.703 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4950 files and directories currently installed.)
+#10 4.711 Preparing to unpack .../openssl_3.5.10-1~deb13u1_amd64.deb ...
+#10 4.712 Unpacking openssl (3.5.10-1~deb13u1) ...
+#10 4.773 Selecting previously unselected package ca-certificates.
+#10 4.774 Preparing to unpack .../ca-certificates_20250419+deb13u1_all.deb ...
+#10 4.775 Unpacking ca-certificates (20250419+deb13u1) ...
+#10 4.812 Setting up openssl (3.5.10-1~deb13u1) ...
+#10 4.821 Setting up ca-certificates (20250419+deb13u1) ...
+#10 4.890 debconf: unable to initialize frontend: Dialog
+#10 4.890 debconf: (TERM is not set, so the dialog frontend is not usable.)
+#10 4.890 debconf: falling back to frontend: Readline
+#10 4.890 debconf: unable to initialize frontend: Readline
+#10 4.890 debconf: (Can't locate Term/ReadLine.pm in @INC (you may need to install the Term::ReadLine module) (@INC entries checked: /etc/perl /usr/local/lib/x86_64-linux-gnu/perl/5.40.1 /usr/local/share/perl/5.40.1 /usr/lib/x86_64-linux-gnu/perl5/5.40 /usr/share/perl5 /usr/lib/x86_64-linux-gnu/perl-base /usr/lib/x86_64-linux-gnu/perl/5.40 /usr/share/perl/5.40 /usr/local/lib/site_perl) at /usr/share/perl5/Debconf/FrontEnd/Readline.pm line 8.)
+#10 4.890 debconf: falling back to frontend: Teletype
+#10 4.895 debconf: unable to initialize frontend: Teletype
+#10 4.895 debconf: (This frontend requires a controlling tty.)
+#10 4.895 debconf: falling back to frontend: Noninteractive
+#10 5.273 Updating certificates in /etc/ssl/certs...
+#10 5.827 148 added, 0 removed; done.
+#10 5.844 Processing triggers for libc-bin (2.41-12+deb13u5) ...
+#10 5.851 Processing triggers for ca-certificates (20250419+deb13u1) ...
+#10 5.854 Updating certificates in /etc/ssl/certs...
+#10 6.294 0 added, 0 removed; done.
+#10 6.294 Running hooks in /etc/ca-certificates/update.d...
+#10 6.295 done.
+#10 DONE 6.3s
+
+#15 [sandboxd 1/3] RUN g=$(getent group "994" | cut -d: -f1) || true;     if [ -z "$g" ]; then groupadd -g "994" docker; g=docker; fi;     usermod -aG "$g" poc
+#15 DONE 0.1s
+
+#16 [sandboxd 2/3] COPY --from=build /out/sandboxd /usr/local/bin/sandboxd
+#16 DONE 0.0s
+
+#17 [sandboxd 3/3] COPY --from=build /out/daiv-agent /usr/local/lib/poc/daiv-agent
+#17 DONE 0.0s
+
+#18 exporting to image
+#18 exporting layers
+#18 exporting layers 0.6s done
+#18 exporting manifest sha256:afdec26e79332e268f0529928f870cee6ef4f317e8dd6f3ed2adea2dbc2ed0de done
+#18 exporting config sha256:e24b51a64784ebbc8f7a103f413bbc19297b65c8de3711a63d809ceac2769e58 done
+#18 exporting attestation manifest sha256:e6c286b0c38a41e033a96d35d6c1006a7fa53796edfc7b5ab93f2e0935f13d65 done
+#18 exporting manifest list sha256:88519b0b6f66345872ecfca23a2fe3cf7c70b823bff08a8eb9da21ffb4d3abf0 done
+#18 naming to docker.io/library/poc-sandboxd:latest done
+#18 unpacking to docker.io/library/poc-sandboxd:latest
+#18 unpacking to docker.io/library/poc-sandboxd:latest 0.3s done
+#18 DONE 1.0s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.28kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 204B done
+#4 DONE 0.0s
+
+#5 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#6 CACHED
+
+#7 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#7 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 15.04kB 0.0s done
+#8 DONE 0.0s
+
+#9 [build 5/7] COPY cmd ./cmd
+#9 CACHED
+
+#10 [build 3/7] COPY go.mod go.sum ./
+#10 CACHED
+
+#11 [build 2/7] WORKDIR /src
+#11 CACHED
+
+#12 [build 6/7] COPY internal ./internal
+#12 CACHED
+
+#13 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#13 CACHED
+
+#14 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-843cb27     -X github.com/srtab/daiv-sandbox/poc/internal/node.defaultBrowserImage=poc-browser" -o /out/ ./cmd/...
+#14 CACHED
+
+#15 [router 1/1] COPY --from=build /out/router /usr/local/bin/router
+#15 DONE 0.0s
+
+#16 exporting to image
+#16 exporting layers
+#16 exporting layers 0.4s done
+#16 exporting manifest sha256:1ee026e692d7e8b205e283f758c2d509b50b20ff7293d5082e2a75a8eeb2a153 done
+#16 exporting config sha256:3a503876e3e9aee475da43de2eed993a96f6421e7ac7a4a2a5b15ba89e050dab done
+#16 exporting attestation manifest sha256:84e6812629aea8b66c886d872f98cbe71ec9d3ed7a5c4442a5ef9cfb9548ff57 done
+#16 exporting manifest list sha256:fa09c7bed5b42e6fab762e35198041c3054cd1e684124140f1d94e717d2eef7b done
+#16 naming to docker.io/library/poc-router:latest done
+#16 unpacking to docker.io/library/poc-router:latest 0.1s done
+#16 DONE 0.5s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.28kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 204B done
+#4 DONE 0.0s
+
+#5 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#5 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#5 DONE 0.0s
+
+#6 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#6 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#6 DONE 0.0s
+
+#7 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#7 CACHED
+
+#8 [internal] load build context
+#8 transferring context: 15.04kB done
+#8 DONE 0.0s
+
+#9 [build 5/7] COPY cmd ./cmd
+#9 CACHED
+
+#10 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#10 CACHED
+
+#11 [build 3/7] COPY go.mod go.sum ./
+#11 CACHED
+
+#12 [build 6/7] COPY internal ./internal
+#12 CACHED
+
+#13 [build 2/7] WORKDIR /src
+#13 CACHED
+
+#14 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-843cb27     -X github.com/srtab/daiv-sandbox/poc/internal/node.defaultBrowserImage=poc-browser" -o /out/ ./cmd/...
+#14 CACHED
+
+#15 [dialer 1/1] COPY --from=build /out/egress-dialer /usr/local/bin/egress-dialer
+#15 DONE 0.0s
+
+#16 exporting to image
+#16 exporting layers
+#16 exporting layers 0.4s done
+#16 exporting manifest sha256:50e1e2350ae69b681e261b547060c19f13019ea3fe0f3660da01265f8687c246 done
+#16 exporting config sha256:45f1b198010fc6073a985b8c3e3fc566adf70f4c3e3ab46ceb833b2a23b796cc done
+#16 exporting attestation manifest sha256:d0729211ea27d6f30d81b73eb6e879b5adcc3b3c4bc009053c473defcee9a925 done
+#16 exporting manifest list sha256:304fd577c61edde9bb5ce7df944615314832765ed8440a133828e3e5b8476d03 done
+#16 naming to docker.io/library/poc-dialer:latest done
+#16 unpacking to docker.io/library/poc-dialer:latest 0.1s done
+#16 DONE 0.5s
+set -e; for t in upstream bench-sandbox; do \
+	docker build --network host -f testinfra/Dockerfile --target $t -t poc-$t .; done
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.56kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 204B done
+#4 DONE 0.0s
+
+#5 [git 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/5] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 10.93MB 0.1s done
+#7 DONE 0.1s
+
+#8 [git 2/2] RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+#8 CACHED
+
+#9 [django-repo 1/2] COPY testinfra/context/django.tar.gz /tmp/django.tar.gz
+#9 CACHED
+
+#10 [build 2/5] WORKDIR /src
+#10 CACHED
+
+#11 [build 3/5] COPY go.mod go.sum ./
+#11 CACHED
+
+#12 [build 4/5] COPY testinfra/echo-upstream ./testinfra/echo-upstream
+#12 DONE 0.0s
+
+#13 [build 5/5] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/echo-upstream ./testinfra/echo-upstream
+#13 DONE 0.7s
+
+#14 [django-repo 2/2] RUN mkdir /tmp/django     && tar -xzf /tmp/django.tar.gz -C /tmp/django --strip-components=1     && git -C /tmp/django init -q -b main     && git -C /tmp/django add -A     && git -C /tmp/django -c user.name=poc -c user.email=poc@upstream.poc.test commit -q -m "django a2f8a4a6f9ac"     && git clone -q --bare /tmp/django /srv/git/django.git
+#14 DONE 3.9s
+
+#8 [git 2/2] RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+#8 CACHED
+
+#15 [upstream 1/2] COPY --from=django-repo /srv/git /srv/git
+#15 DONE 1.2s
+
+#16 [upstream 2/2] COPY --from=build /out/echo-upstream /usr/local/bin/echo-upstream
+#16 DONE 0.1s
+
+#17 exporting to image
+#17 exporting layers
+#17 exporting layers 2.9s done
+#17 exporting manifest sha256:d4d6400a7cfe15435116caed78463977e2cd9b611fe3b36ecb100c932420d9b6 done
+#17 exporting config sha256:b37d7f727c01bdf594e54706541df94507669f6e9a58d7b330030bfcd69efd9f done
+#17 exporting attestation manifest sha256:85d24529bcb18733d18c15daf291e35866474b90a516cb24c83cddf0c616455c done
+#17 exporting manifest list sha256:0c8de219131b01401e2cae95dad3eb9a8a7940c9245cdc9ffcbe730bd21e283b done
+#17 naming to docker.io/library/poc-upstream:latest done
+#17 unpacking to docker.io/library/poc-upstream:latest
+#17 unpacking to docker.io/library/poc-upstream:latest 1.4s done
+#17 DONE 4.4s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.56kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.14-slim-trixie
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 204B done
+#3 DONE 0.0s
+
+#4 [bench-sandbox 1/2] FROM docker.io/library/python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
+#4 resolve docker.io/library/python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 0.0s done
+#4 DONE 0.0s
+
+#5 [bench-sandbox 2/2] RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git procps     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 exporting to image
+#6 exporting layers done
+#6 exporting manifest sha256:bf0d8f97f0cf6556dff29f5b1df00a29cd06029251277183cd7987b5415f2d17 done
+#6 exporting config sha256:976f6f0684343b396eb850a51c9542e0556dc99f76d4ce9adb8ebec21a247a85 done
+#6 exporting attestation manifest sha256:58fcc9bd596471132b0d07211fba96d2c6ae26c182826d62226a44b6646a34eb done
+#6 exporting manifest list sha256:61cbab9235b2b6783481dcf97b7a598b918133b8ba115c7cb9b135719c3cc08d done
+#6 naming to docker.io/library/poc-bench-sandbox:latest done
+#6 unpacking to docker.io/library/poc-bench-sandbox:latest done
+#6 DONE 0.0s
+docker build --network host -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.56kB done
+#1 DONE 0.0s
+
+#2 [internal] load .dockerignore
+#2 transferring context: 204B done
+#2 DONE 0.0s
+
+#3 [internal] preparing inline document
+#3 DONE 0.0s
+
+#4 [scratch-image 1/1] COPY <<EOF /poc-scratch
+#4 DONE 0.0s
+
+#5 exporting to image
+#5 exporting layers 0.0s done
+#5 exporting manifest sha256:8c3e71ac3221d4655ef980d910ee3b96de7d832b2cd2f9762bf2944e6102f494 done
+#5 exporting config sha256:2226a1b31a153ef9460fb47406a081dfd85377b75a52989d3e0debaadff0612f done
+#5 exporting attestation manifest sha256:7c2ae5add8bb4233e7d22ec0066abc6010578c3d1600db1cf8a44895615db574 done
+#5 exporting manifest list sha256:c2e5e1cb10d69cc7ab13a4273935b226dd6ae9a15e48ffd33ef0a3d8f1dbfddf done
+#5 naming to docker.io/library/poc-scratch:latest done
+#5 unpacking to docker.io/library/poc-scratch:latest done
+#5 DONE 0.1s
+docker build --network host -f browser/Dockerfile -t poc-browser .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.30kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:trixie-slim
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 204B done
+#3 DONE 0.0s
+
+#4 [1/5] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#4 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 14.00kB done
+#5 DONE 0.0s
+
+#6 [3/5] COPY browser/policies/daiv.json /etc/chromium/policies/managed/daiv.json
+#6 CACHED
+
+#7 [4/5] COPY browser/launch.py browser/save_tabs.py /opt/daiv/
+#7 CACHED
+
+#8 [2/5] RUN apt-get update   && apt-get install -y --no-install-recommends   chromium   libnss3-tools   python3   ca-certificates   fonts-dejavu-core   fonts-liberation   fonts-noto-color-emoji   && apt-get clean   && rm -rf /var/lib/apt/lists/* /var/cache/*   && groupadd --gid 1000 browser   && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/browser --shell /usr/sbin/nologin browser   && mkdir -p /profile /opt/daiv/extension /etc/chromium/policies/managed   && chown 1000:1000 /profile /opt/daiv/extension
+#8 CACHED
+
+#9 [5/5] WORKDIR /home/browser
+#9 CACHED
+
+#10 exporting to image
+#10 exporting layers done
+#10 exporting manifest sha256:6633311c1a8e251092d0b0cf2f74e3db13849ac05cc7e05eed1044a6acd6fce0 done
+#10 exporting config sha256:524113b7e3e02f5c246f563d7e2b88fab306fb6faacdac99efc089b62580cde2 done
+#10 exporting attestation manifest sha256:c872d488ca1d1959bd2b191fc090fcd8eea3dbae968a1b32d3222aa9a2a11e48 done
+#10 exporting manifest list sha256:a1d66167eef71e37ab70fef5da8dd96cd93ad7184cf8c87a6db2348f34e6ef7d done
+#10 naming to docker.io/library/poc-browser:latest done
+#10 unpacking to docker.io/library/poc-browser:latest done
+#10 DONE 0.0s
+make: Leaving directory '/tmp/premove.lROOzE/poc'
+SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Volume daiv-sandbox-dev_state-b Creating 
+ Network daiv-sandbox-internal Creating 
+ Volume daiv-sandbox-dev_docker-fault Creating 
+ Network daiv-sandbox-dev-egress Creating 
+ Volume daiv-sandbox-dev_state-a Creating 
+ Volume daiv-sandbox-dev_state-a Created 
+ Volume daiv-sandbox-dev_docker-fault Created 
+ Volume daiv-sandbox-dev_state-b Created 
+ Network daiv-sandbox-internal Created 
+ Container daiv-sandbox-dev-node-a-1 Creating 
+ Container daiv-sandbox-dev-router-2-1 Creating 
+ Container daiv-sandbox-dev-router-1-1 Creating 
+ Container daiv-sandbox-dev-redis-1 Creating 
+ Container daiv-sandbox-dev-node-b-1 Creating 
+ Network daiv-sandbox-dev-egress Created 
+ Container daiv-sandbox-dev-upstream-1 Creating 
+ Container daiv-sandbox-dev-node-b-1 Created 
+ Container daiv-sandbox-dev-router-2-1 Created 
+ Container daiv-sandbox-dev-router-1-1 Created 
+ Container daiv-sandbox-dev-redis-1 Created 
+ Container daiv-sandbox-dev-upstream-1 Created 
+ Container daiv-sandbox-dev-node-a-1 Created 
+ Container daiv-sandbox-dev-upstream-1 Starting 
+ Container daiv-sandbox-dev-redis-1 Starting 
+ Container daiv-sandbox-dev-router-1-1 Starting 
+ Container daiv-sandbox-dev-node-a-1 Starting 
+ Container daiv-sandbox-dev-node-b-1 Starting 
+ Container daiv-sandbox-dev-router-2-1 Starting 
+ Container daiv-sandbox-dev-upstream-1 Started 
+ Container daiv-sandbox-dev-redis-1 Started 
+ Container daiv-sandbox-dev-router-1-1 Started 
+ Container daiv-sandbox-dev-node-a-1 Started 
+ Container daiv-sandbox-dev-node-b-1 Started 
+ Container daiv-sandbox-dev-router-2-1 Started 
+ Container daiv-sandbox-dev-redis-1 Waiting 
+ Container daiv-sandbox-dev-upstream-1 Waiting 
+ Container daiv-sandbox-dev-router-1-1 Waiting 
+ Container daiv-sandbox-dev-router-2-1 Waiting 
+ Container daiv-sandbox-dev-node-a-1 Waiting 
+ Container daiv-sandbox-dev-node-b-1 Waiting 
+ Container daiv-sandbox-dev-redis-1 Healthy 
+ Container daiv-sandbox-dev-router-1-1 Healthy 
+ Container daiv-sandbox-dev-upstream-1 Healthy 
+ Container daiv-sandbox-dev-node-a-1 Healthy 
+ Container daiv-sandbox-dev-node-b-1 Healthy 
+ Container daiv-sandbox-dev-router-2-1 Healthy 
+Downloading cpython-3.14.7-linux-x86_64-gnu (download) (34.6MiB)
+ Downloaded cpython-3.14.7-linux-x86_64-gnu (download)
+Using CPython 3.14.7
+Creating virtual environment at: .venv
+Downloading ruff (10.2MiB)
+Downloading pygments (1.2MiB)
+Downloading pydantic-core (2.2MiB)
+Downloading pyproject-fmt (1.5MiB)
+Downloading prek (5.9MiB)
+ Downloaded pygments
+ Downloaded pyproject-fmt
+ Downloaded pydantic-core
+ Downloaded prek
+ Downloaded ruff
+Installed 20 packages in 76ms
+P4 poc round 1 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-new/p4-poc.json
+P4 poc round 2 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-new/p4-poc.json
+P4 poc round 3 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-new/p4-poc.json
+P4 poc round 4 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-new/p4-poc.json
+P4 poc round 5 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-new/p4-poc.json
+make: Entering directory '/tmp/premove.lROOzE/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network daiv-sandbox-premove_default Creating 
+ Volume daiv-sandbox-premove_dialer-a Creating 
+ Volume daiv-sandbox-premove_state-b Creating 
+ Network poc-egress Creating 
+ Network poc-internal Creating 
+ Volume daiv-sandbox-premove_dialer-b Creating 
+ Volume daiv-sandbox-premove_state-a Creating 
+ Volume daiv-sandbox-premove_docker-fault Creating 
+ Volume daiv-sandbox-premove_dialer-a Created 
+ Volume daiv-sandbox-premove_state-b Created 
+ Volume daiv-sandbox-premove_docker-fault Created 
+ Volume daiv-sandbox-premove_dialer-b Created 
+ Volume daiv-sandbox-premove_state-a Created 
+ Network poc-egress Created 
+ Container daiv-sandbox-premove-poc-upstream-1 Creating 
+ Container daiv-sandbox-premove-poc-upstream-1 Created 
+ Network daiv-sandbox-premove_default Created 
+ Container daiv-sandbox-premove-dialer-a-1 Creating 
+ Container daiv-sandbox-premove-dialer-b-1 Creating 
+ Network poc-internal Created 
+ Container daiv-sandbox-premove-router-2-1 Creating 
+ Container daiv-sandbox-premove-poc-redis-1 Creating 
+ Container daiv-sandbox-premove-router-1-1 Creating 
+ Container daiv-sandbox-premove-dialer-b-1 Created 
+ Container daiv-sandbox-premove-node-b-1 Creating 
+ Container daiv-sandbox-premove-dialer-a-1 Created 
+ Container daiv-sandbox-premove-node-a-1 Creating 
+ Container daiv-sandbox-premove-router-2-1 Created 
+ Container daiv-sandbox-premove-router-1-1 Created 
+ Container daiv-sandbox-premove-node-b-1 Created 
+ Container daiv-sandbox-premove-node-a-1 Created 
+ Container daiv-sandbox-premove-poc-redis-1 Created 
+ Container daiv-sandbox-premove-router-2-1 Starting 
+ Container daiv-sandbox-premove-dialer-a-1 Starting 
+ Container daiv-sandbox-premove-poc-upstream-1 Starting 
+ Container daiv-sandbox-premove-router-1-1 Starting 
+ Container daiv-sandbox-premove-poc-redis-1 Starting 
+ Container daiv-sandbox-premove-dialer-b-1 Starting 
+ Container daiv-sandbox-premove-router-2-1 Started 
+ Container daiv-sandbox-premove-dialer-a-1 Started 
+ Container daiv-sandbox-premove-node-a-1 Starting 
+ Container daiv-sandbox-premove-node-a-1 Started 
+ Container daiv-sandbox-premove-poc-upstream-1 Started 
+ Container daiv-sandbox-premove-router-1-1 Started 
+ Container daiv-sandbox-premove-poc-redis-1 Started 
+ Container daiv-sandbox-premove-dialer-b-1 Started 
+ Container daiv-sandbox-premove-node-b-1 Starting 
+ Container daiv-sandbox-premove-node-b-1 Started 
+ Container daiv-sandbox-premove-router-2-1 Waiting 
+ Container daiv-sandbox-premove-poc-upstream-1 Waiting 
+ Container daiv-sandbox-premove-dialer-b-1 Waiting 
+ Container daiv-sandbox-premove-poc-redis-1 Waiting 
+ Container daiv-sandbox-premove-node-a-1 Waiting 
+ Container daiv-sandbox-premove-router-1-1 Waiting 
+ Container daiv-sandbox-premove-dialer-a-1 Waiting 
+ Container daiv-sandbox-premove-node-b-1 Waiting 
+ Container daiv-sandbox-premove-poc-redis-1 Healthy 
+ Container daiv-sandbox-premove-poc-upstream-1 Healthy 
+ Container daiv-sandbox-premove-node-a-1 Healthy 
+ Container daiv-sandbox-premove-router-2-1 Healthy 
+ Container daiv-sandbox-premove-router-1-1 Healthy 
+ Container daiv-sandbox-premove-node-b-1 Healthy 
+ Container daiv-sandbox-premove-dialer-a-1 Healthy 
+ Container daiv-sandbox-premove-dialer-b-1 Healthy 
+make: Leaving directory '/tmp/premove.lROOzE/poc'
+P4 poc round 1 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-old/p4-poc.json
+P4 poc round 2 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-old/p4-poc.json
+P4 poc round 3 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-old/p4-poc.json
+P4 poc round 4 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-old/p4-poc.json
+P4 poc round 5 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runsc-old/p4-poc.json
+SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network daiv-sandbox-internal Creating 
+ Volume daiv-sandbox-dev_state-b Creating 
+ Volume daiv-sandbox-dev_docker-fault Creating 
+ Network daiv-sandbox-dev-egress Creating 
+ Volume daiv-sandbox-dev_state-a Creating 
+ Volume daiv-sandbox-dev_state-b Created 
+ Volume daiv-sandbox-dev_state-a Created 
+ Volume daiv-sandbox-dev_docker-fault Created 
+ Network daiv-sandbox-internal Created 
+ Container daiv-sandbox-dev-router-1-1 Creating 
+ Container daiv-sandbox-dev-redis-1 Creating 
+ Container daiv-sandbox-dev-router-2-1 Creating 
+ Container daiv-sandbox-dev-node-b-1 Creating 
+ Container daiv-sandbox-dev-node-a-1 Creating 
+ Container daiv-sandbox-dev-router-2-1 Created 
+ Container daiv-sandbox-dev-router-1-1 Created 
+ Container daiv-sandbox-dev-node-b-1 Created 
+ Network daiv-sandbox-dev-egress Created 
+ Container daiv-sandbox-dev-upstream-1 Creating 
+ Container daiv-sandbox-dev-redis-1 Created 
+ Container daiv-sandbox-dev-upstream-1 Created 
+ Container daiv-sandbox-dev-node-a-1 Created 
+ Container daiv-sandbox-dev-upstream-1 Starting 
+ Container daiv-sandbox-dev-node-a-1 Starting 
+ Container daiv-sandbox-dev-node-b-1 Starting 
+ Container daiv-sandbox-dev-redis-1 Starting 
+ Container daiv-sandbox-dev-router-2-1 Starting 
+ Container daiv-sandbox-dev-router-1-1 Starting 
+ Container daiv-sandbox-dev-upstream-1 Started 
+ Container daiv-sandbox-dev-node-a-1 Started 
+ Container daiv-sandbox-dev-node-b-1 Started 
+ Container daiv-sandbox-dev-redis-1 Started 
+ Container daiv-sandbox-dev-router-2-1 Started 
+ Container daiv-sandbox-dev-router-1-1 Started 
+ Container daiv-sandbox-dev-redis-1 Waiting 
+ Container daiv-sandbox-dev-upstream-1 Waiting 
+ Container daiv-sandbox-dev-router-1-1 Waiting 
+ Container daiv-sandbox-dev-router-2-1 Waiting 
+ Container daiv-sandbox-dev-node-a-1 Waiting 
+ Container daiv-sandbox-dev-node-b-1 Waiting 
+ Container daiv-sandbox-dev-node-b-1 Healthy 
+ Container daiv-sandbox-dev-node-a-1 Healthy 
+ Container daiv-sandbox-dev-redis-1 Healthy 
+ Container daiv-sandbox-dev-upstream-1 Healthy 
+ Container daiv-sandbox-dev-router-2-1 Healthy 
+ Container daiv-sandbox-dev-router-1-1 Healthy 
+P4 poc round 1 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-new/p4-poc.json
+P4 poc round 2 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-new/p4-poc.json
+P4 poc round 3 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-new/p4-poc.json
+P4 poc round 4 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-new/p4-poc.json
+P4 poc round 5 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-new/p4-poc.json
+make: Entering directory '/tmp/premove.lROOzE/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network poc-egress Creating 
+ Volume daiv-sandbox-premove_state-b Creating 
+ Network poc-internal Creating 
+ Volume daiv-sandbox-premove_dialer-b Creating 
+ Network daiv-sandbox-premove_default Creating 
+ Volume daiv-sandbox-premove_docker-fault Creating 
+ Volume daiv-sandbox-premove_state-a Creating 
+ Volume daiv-sandbox-premove_dialer-a Creating 
+ Volume daiv-sandbox-premove_state-b Created 
+ Volume daiv-sandbox-premove_docker-fault Created 
+ Volume daiv-sandbox-premove_dialer-b Created 
+ Volume daiv-sandbox-premove_state-a Created 
+ Volume daiv-sandbox-premove_dialer-a Created 
+ Network poc-egress Created 
+ Container daiv-sandbox-premove-poc-upstream-1 Creating 
+ Network daiv-sandbox-premove_default Created 
+ Container daiv-sandbox-premove-dialer-a-1 Creating 
+ Container daiv-sandbox-premove-dialer-b-1 Creating 
+ Container daiv-sandbox-premove-poc-upstream-1 Created 
+ Container daiv-sandbox-premove-dialer-b-1 Created 
+ Container daiv-sandbox-premove-dialer-a-1 Created 
+ Network poc-internal Created 
+ Container daiv-sandbox-premove-router-2-1 Creating 
+ Container daiv-sandbox-premove-poc-redis-1 Creating 
+ Container daiv-sandbox-premove-router-1-1 Creating 
+ Container daiv-sandbox-premove-node-b-1 Creating 
+ Container daiv-sandbox-premove-node-a-1 Creating 
+ Container daiv-sandbox-premove-router-2-1 Created 
+ Container daiv-sandbox-premove-router-1-1 Created 
+ Container daiv-sandbox-premove-node-a-1 Created 
+ Container daiv-sandbox-premove-node-b-1 Created 
+ Container daiv-sandbox-premove-poc-redis-1 Created 
+ Container daiv-sandbox-premove-dialer-b-1 Starting 
+ Container daiv-sandbox-premove-router-2-1 Starting 
+ Container daiv-sandbox-premove-dialer-a-1 Starting 
+ Container daiv-sandbox-premove-poc-upstream-1 Starting 
+ Container daiv-sandbox-premove-router-1-1 Starting 
+ Container daiv-sandbox-premove-poc-redis-1 Starting 
+ Container daiv-sandbox-premove-dialer-b-1 Started 
+ Container daiv-sandbox-premove-node-b-1 Starting 
+ Container daiv-sandbox-premove-router-2-1 Started 
+ Container daiv-sandbox-premove-poc-upstream-1 Started 
+ Container daiv-sandbox-premove-dialer-a-1 Started 
+ Container daiv-sandbox-premove-node-a-1 Starting 
+ Container daiv-sandbox-premove-poc-redis-1 Started 
+ Container daiv-sandbox-premove-router-1-1 Started 
+ Container daiv-sandbox-premove-node-b-1 Started 
+ Container daiv-sandbox-premove-node-a-1 Started 
+ Container daiv-sandbox-premove-node-b-1 Waiting 
+ Container daiv-sandbox-premove-dialer-b-1 Waiting 
+ Container daiv-sandbox-premove-router-2-1 Waiting 
+ Container daiv-sandbox-premove-dialer-a-1 Waiting 
+ Container daiv-sandbox-premove-node-a-1 Waiting 
+ Container daiv-sandbox-premove-router-1-1 Waiting 
+ Container daiv-sandbox-premove-poc-upstream-1 Waiting 
+ Container daiv-sandbox-premove-poc-redis-1 Waiting 
+ Container daiv-sandbox-premove-poc-redis-1 Healthy 
+ Container daiv-sandbox-premove-router-2-1 Healthy 
+ Container daiv-sandbox-premove-poc-upstream-1 Healthy 
+ Container daiv-sandbox-premove-node-b-1 Healthy 
+ Container daiv-sandbox-premove-router-1-1 Healthy 
+ Container daiv-sandbox-premove-node-a-1 Healthy 
+ Container daiv-sandbox-premove-dialer-b-1 Healthy 
+ Container daiv-sandbox-premove-dialer-a-1 Healthy 
+make: Leaving directory '/tmp/premove.lROOzE/poc'
+P4 poc round 1 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-old/p4-poc.json
+P4 poc round 2 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-old/p4-poc.json
+P4 poc round 3 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-old/p4-poc.json
+P4 poc round 4 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-old/p4-poc.json
+P4 poc round 5 -> /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261211T011951Z/p4-ab/runc-old/p4-poc.json
+p4-ab: runc is below 0.9 or has no throughput
+runtime	new_p50_mbps	old_p50_mbps	ratio
+runsc	61.349	66.306	0.925
+runc	87.652	98.498	0.890

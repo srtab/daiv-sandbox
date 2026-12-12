@@ -1,0 +1,117 @@
+{
+ "id": "p4",
+ "target": "poc",
+ "url": "http://localhost:9101",
+ "summary": {
+  "local_git_clone": {
+   "gated": true,
+   "n": 5,
+   "errors": 0,
+   "seconds_p50": 3.56181360100004,
+   "bytes_p50": 13018072,
+   "mbps_p50": 3.6548998511165647,
+   "mbps_min": 3.4868580167606953
+  },
+  "local_blob_200m": {
+   "gated": true,
+   "n": 5,
+   "errors": 0,
+   "seconds_p50": 2.39259,
+   "bytes_p50": 209715200,
+   "mbps_p50": 87.65195875599245,
+   "mbps_min": 80.57781285324683
+  }
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "finished_at": "2026-12-11T01:25:57+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.7341956390000064,
+      "bytes": 13020610
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.602642,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "finished_at": "2026-12-11T01:26:04+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.415454488000023,
+      "bytes": 13021474
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.36744,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "finished_at": "2026-12-11T01:26:12+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.631918500999973,
+      "bytes": 13014820
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.430438,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "finished_at": "2026-12-11T01:26:19+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.516549580000003,
+      "bytes": 13016608
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.39259,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 5,
+   "finished_at": "2026-12-11T01:26:27+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.56181360100004,
+      "bytes": 13018072
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.384207,
+      "bytes": 209715200
+     }
+    ]
+   }
+  }
+ ]
+}

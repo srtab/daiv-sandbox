@@ -1,0 +1,6 @@
+time=2026-12-09T18:47:04.524Z level=INFO msg=listening service=router version=poc-17bbab6 addr=:9000
+time=2026-12-09T18:47:05.612Z level=INFO msg="node announced" service=router node=node-a host=node-a:8000 version=poc-17bbab6
+time=2026-12-09T18:47:05.761Z level=INFO msg="node announced" service=router node=node-b host=node-b:8000 version=poc-17bbab6
+time=2026-12-09T18:47:11.166Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-09T18:51:18.561Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-09T18:55:28.165Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0

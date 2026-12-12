@@ -1,0 +1,33 @@
+2026-12-10T23:11:01Z round3: output in /home/bench/daiv-sandbox/docs/rewrite/evidence/round3/20261210T231101Z
+started_at=2026-12-10T23:11:01Z
+git_head=6f8d256ca9da76f8650fd22c0816993b150264a8 dirty=0
+kernel=5.14.0-687.66.1.el9_8.x86_64
+os=Rocky Linux 9.8 (Blue Onyx)
+cpu=Intel(R) Xeon(R) Platinum 8280 CPU @ 2.70GHz
+cpus=4
+mem_total=16110548 kB
+tsc_flags=constant_tsc 
+clocksource=tsc
+clocksources_available=kvm-clock tsc hpet acpi_pm 
+docker=29.10.2
+runsc_runtime=/usr/bin/runsc ["--overlay2=none","--file-access=shared"]
+runsc=runsc version release-20261130.0
+2026-12-10T23:11:03Z preflight: ok
+2026-12-10T23:11:03Z step build: start
+2026-12-10T23:13:15Z step build: exit 0
+2026-12-10T23:13:15Z step p4-ab: start
+2026-12-10T23:17:59Z step p4-ab: exit 1
+2026-12-10T23:17:59Z round3: done; dev stack containers left: 0
+step         exit     seconds
+build        0        132
+e2e-runsc    skipped  0
+e2e-runc     skipped  0
+browser      skipped  0
+quota-sweep  skipped  0
+s3           skipped  0
+contract     skipped  0
+bench        skipped  0
+p1           skipped  0
+p4-ab        1        284
+p4-sweep     skipped  0
+p9           skipped  0

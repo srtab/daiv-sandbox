@@ -1,0 +1,13 @@
+step	exit	seconds
+build	0	132
+e2e-runsc	skipped	0
+e2e-runc	skipped	0
+browser	skipped	0
+quota-sweep	skipped	0
+s3	skipped	0
+contract	skipped	0
+bench	skipped	0
+p1	skipped	0
+p4-ab	1	284
+p4-sweep	skipped	0
+p9	skipped	0

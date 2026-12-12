@@ -1,0 +1,370 @@
+results: /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait
+ Network poc-internal  Creating
+ Network poc-internal  Created
+ Network poc-egress  Creating
+ Network poc-egress  Created
+ Network poc_default  Creating
+ Network poc_default  Created
+ Volume "poc_dialer-a"  Creating
+ Volume "poc_dialer-a"  Created
+ Volume "poc_state-a"  Creating
+ Volume "poc_state-a"  Created
+ Volume "poc_docker-fault"  Creating
+ Volume "poc_docker-fault"  Created
+ Volume "poc_dialer-b"  Creating
+ Volume "poc_dialer-b"  Created
+ Volume "poc_state-b"  Creating
+ Volume "poc_state-b"  Created
+ Container poc-poc-upstream-1  Creating
+ Container poc-dialer-b-1  Creating
+ Container poc-dialer-a-1  Creating
+ Container poc-router-2-1  Creating
+ Container poc-router-1-1  Creating
+ Container poc-poc-redis-1  Creating
+ Container poc-poc-redis-1  Created
+ Container poc-dialer-a-1  Created
+ Container poc-node-a-1  Creating
+ Container poc-router-1-1  Created
+ Container poc-router-2-1  Created
+ Container poc-poc-upstream-1  Created
+ Container poc-dialer-b-1  Created
+ Container poc-node-b-1  Creating
+ Container poc-node-b-1  Created
+ Container poc-node-a-1  Created
+ Container poc-poc-upstream-1  Starting
+ Container poc-poc-redis-1  Starting
+ Container poc-dialer-b-1  Starting
+ Container poc-router-1-1  Starting
+ Container poc-dialer-a-1  Starting
+ Container poc-router-2-1  Starting
+ Container poc-poc-redis-1  Started
+ Container poc-poc-upstream-1  Started
+ Container poc-router-1-1  Started
+ Container poc-router-2-1  Started
+ Container poc-dialer-b-1  Started
+ Container poc-node-b-1  Starting
+ Container poc-dialer-a-1  Started
+ Container poc-node-a-1  Starting
+ Container poc-node-b-1  Started
+ Container poc-node-a-1  Started
+ Container poc-poc-upstream-1  Waiting
+ Container poc-router-2-1  Waiting
+ Container poc-node-b-1  Waiting
+ Container poc-router-1-1  Waiting
+ Container poc-node-a-1  Waiting
+ Container poc-poc-redis-1  Waiting
+ Container poc-dialer-b-1  Waiting
+ Container poc-dialer-a-1  Waiting
+ Container poc-poc-redis-1  Healthy
+ Container poc-poc-upstream-1  Healthy
+ Container poc-router-2-1  Healthy
+ Container poc-router-1-1  Healthy
+ Container poc-node-b-1  Healthy
+ Container poc-node-a-1  Healthy
+ Container poc-dialer-a-1  Healthy
+ Container poc-dialer-b-1  Healthy
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+== P1 p1_fs.py --images python:3.14-slim-trixie alpine:latest
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-today-python_3.14-slim-trixie/20261208T205501Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-today-python_3.14-slim-trixie/20261208T205501Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-poc-python_3.14-slim-trixie/20261208T205631Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-poc-python_3.14-slim-trixie/20261208T205631Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-today-alpine_latest/20261208T210050Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-today-alpine_latest/20261208T210050Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-poc-alpine_latest/20261208T210228Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r1-poc-alpine_latest/20261208T210228Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-poc-python_3.14-slim-trixie/20261208T210356Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-poc-python_3.14-slim-trixie/20261208T210356Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-today-python_3.14-slim-trixie/20261208T210732Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-today-python_3.14-slim-trixie/20261208T210732Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-poc-alpine_latest/20261208T210900Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-poc-alpine_latest/20261208T210900Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-today-alpine_latest/20261208T211318Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r2-today-alpine_latest/20261208T211318Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-today-python_3.14-slim-trixie/20261208T211704Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-today-python_3.14-slim-trixie/20261208T211704Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-poc-python_3.14-slim-trixie/20261208T211829Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-poc-python_3.14-slim-trixie/20261208T211829Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-today-alpine_latest/20261208T212246Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-today-alpine_latest/20261208T212246Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-poc-alpine_latest/20261208T212418Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1/run-r3-poc-alpine_latest/20261208T212418Z.json
+P1: 72 gated cells of 84, 0 re-run, 0 slower -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p1.json
+== P2 p2_command.py --target today --round 1 --true 25 --git 15
+P2 today round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p2-today.json
+== P2 p2_command.py --target poc --round 1 --true 25 --git 15
+P2 poc round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p2-poc.json
+== P2 p2_command.py --target poc --round 2 --true 25 --git 15
+P2 poc round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p2-poc.json
+== P2 p2_command.py --target today --round 2 --true 25 --git 15
+P2 today round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p2-today.json
+== P3 p3_session.py --target today --round 1 --iterations 10
+P3 today round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p3-today.json
+== P3 p3_session.py --target poc --round 1 --iterations 10
+P3 poc round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p3-poc.json
+== P3 p3_session.py --target poc --round 2 --iterations 10
+P3 poc round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p3-poc.json
+== P3 p3_session.py --target today --round 2 --iterations 10
+P3 today round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p3-today.json
+== P4 p4_egress.py --target today --round 1 --iterations 1 --internet-iterations 1
+P4 today round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-today.json
+== P4 p4_egress.py --target poc --round 1 --iterations 1 --internet-iterations 1
+P4 poc round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 2 --iterations 1 --internet-iterations 1
+P4 poc round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-poc.json
+== P4 p4_egress.py --target today --round 2 --iterations 1 --internet-iterations 1
+P4 today round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-today.json
+== P4 p4_egress.py --target today --round 3 --iterations 1 --internet-iterations 1
+P4 today round 3 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-today.json
+== P4 p4_egress.py --target poc --round 3 --iterations 1 --internet-iterations 1
+P4 poc round 3 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 4 --iterations 1 --internet-iterations 1
+P4 poc round 4 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-poc.json
+== P4 p4_egress.py --target today --round 4 --iterations 1 --internet-iterations 1
+P4 today round 4 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-today.json
+== P4 p4_egress.py --target today --round 5 --iterations 1 --internet-iterations 1
+P4 today round 5 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-today.json
+== P4 p4_egress.py --target poc --round 5 --iterations 1 --internet-iterations 1
+P4 poc round 5 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p4-poc.json
+== P5 p5_memory.py --target today --round 1
+P5 today round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p5-today.json
+== P5 p5_memory.py --target poc --round 1
+P5 poc round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p5-poc.json
+== P6 p6_concurrency.py --target today --round 1 --levels 10
+P6 today round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p6-today.json
+== P6 p6_concurrency.py --target poc --round 1 --levels 10
+P6 poc round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p6-poc.json
+== P6 p6_concurrency.py --target poc --round 2 --levels 25
+P6 poc round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p6-poc.json
+== P6 p6_concurrency.py --target today --round 2 --levels 25
+P6 today round 2 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p6-today.json
+== P6 p6_concurrency.py --target today --round 3 --levels 50
+P6 today round 3 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p6-today.json
+== P6 p6_concurrency.py --target poc --round 3 --levels 50
+P6 poc round 3 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p6-poc.json
+== P7 p7_router.py --target poc
+connected to http://localhost:9001 (service version poc-3371a76)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r1-router/20261208T214608Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r1-router/20261208T214608Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r1-direct/20261208T214611Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r1-direct/20261208T214611Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r2-direct/20261208T214614Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r2-direct/20261208T214614Z.json
+connected to http://localhost:9001 (service version poc-3371a76)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r2-router/20261208T214618Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r2-router/20261208T214618Z.json
+connected to http://localhost:9001 (service version poc-3371a76)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r3-router/20261208T214621Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r3-router/20261208T214621Z.json
+connected to http://localhost:9101 (service version poc-3371a76)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r3-direct/20261208T214624Z.md
+wrote /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7/r3-direct/20261208T214624Z.json
+P7 poc round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p7-poc.json
+== P8 p8_delivery.py --target poc --runtime runc
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Recreate
+ Container poc-node-a-1  Recreated
+ Container poc-node-a-1  Starting
+ Container poc-node-a-1  Started
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Recreate
+ Container poc-node-a-1  Recreated
+ Container poc-node-a-1  Starting
+ Container poc-node-a-1  Started
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Running
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Recreate
+ Container poc-node-a-1  Recreated
+ Container poc-node-a-1  Starting
+ Container poc-node-a-1  Started
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Running
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+P8 poc round 1 -> /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/p8-poc.json
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml --profile fault down -v --remove-orphans
+ Container poc-router-2-1  Stopping
+ Container poc-poc-redis-1  Stopping
+ Container poc-node-a-1  Stopping
+ Container poc-node-b-1  Stopping
+ Container poc-poc-upstream-1  Stopping
+ Container poc-router-1-1  Stopping
+ Container poc-poc-upstream-1  Stopped
+ Container poc-poc-upstream-1  Removing
+ Container poc-poc-upstream-1  Removed
+ Container poc-poc-redis-1  Stopped
+ Container poc-poc-redis-1  Removing
+ Container poc-poc-redis-1  Removed
+ Container poc-router-2-1  Stopped
+ Container poc-router-2-1  Removing
+ Container poc-router-2-1  Removed
+ Container poc-router-1-1  Stopped
+ Container poc-router-1-1  Removing
+ Container poc-router-1-1  Removed
+ Container poc-node-b-1  Stopped
+ Container poc-node-b-1  Removing
+ Container poc-node-b-1  Removed
+ Container poc-dialer-b-1  Stopping
+ Container poc-node-a-1  Stopped
+ Container poc-node-a-1  Removing
+ Container poc-node-a-1  Removed
+ Container poc-dialer-a-1  Stopping
+ Container poc-dialer-b-1  Stopped
+ Container poc-dialer-b-1  Removing
+ Container poc-dialer-b-1  Removed
+ Container poc-dialer-a-1  Stopped
+ Container poc-dialer-a-1  Removing
+ Container poc-dialer-a-1  Removed
+ Volume poc_state-b  Removing
+ Volume poc_state-a  Removing
+ Volume poc_docker-fault  Removing
+ Volume poc_dialer-b  Removing
+ Volume poc_dialer-a  Removing
+ Network poc_default  Removing
+ Network poc-egress  Removing
+ Network poc-internal  Removing
+ Volume poc_state-b  Removed
+ Volume poc_docker-fault  Removed
+ Volume poc_state-a  Removed
+ Volume poc_dialer-a  Removed
+ Volume poc_dialer-b  Removed
+ Network poc_default  Removed
+ Network poc-internal  Removed
+ Network poc-egress  Removed
+ids=$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$ids" ] || docker rm -f -v $ids
+vols=$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$vols" ] || docker volume rm $vols
+daiv-poc-agent-09cb15037cc4c365
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+summary: /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/bench/results/20261208T205113Z/summary.json ok=True

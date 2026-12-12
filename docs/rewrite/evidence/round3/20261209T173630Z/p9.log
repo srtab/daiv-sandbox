@@ -1,0 +1,204 @@
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network poc_default Creating 
+ Network poc-egress Creating 
+ Network poc-internal Creating 
+ Volume poc_dialer-a Creating 
+ Volume poc_dialer-b Creating 
+ Volume poc_docker-fault Creating 
+ Volume poc_state-a Creating 
+ Volume poc_state-b Creating 
+ Volume poc_state-b Created 
+ Volume poc_state-a Created 
+ Volume poc_dialer-b Created 
+ Volume poc_dialer-a Created 
+ Volume poc_docker-fault Created 
+ Network poc-egress Created 
+ Container poc-poc-upstream-1 Creating 
+ Container poc-poc-upstream-1 Created 
+ Network poc_default Created 
+ Container poc-dialer-a-1 Creating 
+ Container poc-dialer-b-1 Creating 
+ Container poc-dialer-b-1 Created 
+ Container poc-dialer-a-1 Created 
+ Network poc-internal Created 
+ Container poc-poc-redis-1 Creating 
+ Container poc-router-1-1 Creating 
+ Container poc-node-a-1 Creating 
+ Container poc-router-2-1 Creating 
+ Container poc-node-b-1 Creating 
+ Container poc-router-2-1 Created 
+ Container poc-node-b-1 Created 
+ Container poc-router-1-1 Created 
+ Container poc-node-a-1 Created 
+ Container poc-poc-redis-1 Created 
+ Container poc-router-2-1 Starting 
+ Container poc-poc-upstream-1 Starting 
+ Container poc-router-1-1 Starting 
+ Container poc-dialer-b-1 Starting 
+ Container poc-dialer-a-1 Starting 
+ Container poc-poc-redis-1 Starting 
+ Container poc-router-2-1 Started 
+ Container poc-poc-upstream-1 Started 
+ Container poc-router-1-1 Started 
+ Container poc-dialer-b-1 Started 
+ Container poc-node-b-1 Starting 
+ Container poc-node-b-1 Started 
+ Container poc-dialer-a-1 Started 
+ Container poc-node-a-1 Starting 
+ Container poc-poc-redis-1 Started 
+ Container poc-node-a-1 Started 
+ Container poc-dialer-a-1 Waiting 
+ Container poc-router-2-1 Waiting 
+ Container poc-dialer-b-1 Waiting 
+ Container poc-router-1-1 Waiting 
+ Container poc-node-b-1 Waiting 
+ Container poc-poc-redis-1 Waiting 
+ Container poc-node-a-1 Waiting 
+ Container poc-poc-upstream-1 Waiting 
+ Container poc-router-1-1 Healthy 
+ Container poc-poc-upstream-1 Healthy 
+ Container poc-poc-redis-1 Healthy 
+ Container poc-router-2-1 Healthy 
+ Container poc-node-b-1 Healthy 
+ Container poc-node-a-1 Healthy 
+ Container poc-dialer-b-1 Healthy 
+ Container poc-dialer-a-1 Healthy 
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+{
+ "started_at": "2026-12-09T23:04:06+00:00",
+ "container": "219ca44cb084c69500176cf3b8284ffc2768c9034ef0d95e89373000a6e5e22f",
+ "image": "sha256:a3f9b10489d57587dd24cc660e1dcd77cb5da1a371bf7c29d086f49a544e6445",
+ "version": "v0.6.0",
+ "env": {
+  "DAIV_SANDBOX_RUNTIME": "runsc",
+  "DAIV_SANDBOX_REAPER_ENABLED": "false",
+  "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+  "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+  "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+  "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+ }
+}
+{
+ "started_at": "2026-12-09T23:04:06+00:00",
+ "container": "219ca44cb084c69500176cf3b8284ffc2768c9034ef0d95e89373000a6e5e22f",
+ "image": "sha256:a3f9b10489d57587dd24cc660e1dcd77cb5da1a371bf7c29d086f49a544e6445",
+ "version": "v0.6.0",
+ "env": {
+  "DAIV_SANDBOX_RUNTIME": "runsc",
+  "DAIV_SANDBOX_REAPER_ENABLED": "false",
+  "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+  "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+  "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+  "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+ },
+ "untracked_sandboxes": [],
+ "stopped_at": "2026-12-09T23:09:03+00:00",
+ "tracked_sessions": 5,
+ "invalid_ledger_entries": [],
+ "delete_status": {},
+ "leftovers_removed": [],
+ "container_removed": true
+}
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network poc-internal Creating 
+ Network poc_default Creating 
+ Network poc-egress Creating 
+ Volume poc_docker-fault Creating 
+ Volume poc_dialer-b Creating 
+ Volume poc_state-b Creating 
+ Volume poc_state-a Creating 
+ Volume poc_dialer-a Creating 
+ Volume poc_state-b Created 
+ Volume poc_dialer-b Created 
+ Volume poc_dialer-a Created 
+ Volume poc_state-a Created 
+ Volume poc_docker-fault Created 
+ Network poc_default Created 
+ Network poc-internal Created 
+ Container poc-router-2-1 Creating 
+ Container poc-poc-redis-1 Creating 
+ Container poc-router-1-1 Creating 
+ Network poc-egress Created 
+ Container poc-dialer-b-1 Creating 
+ Container poc-dialer-a-1 Creating 
+ Container poc-poc-upstream-1 Creating 
+ Container poc-router-1-1 Created 
+ Container poc-router-2-1 Created 
+ Container poc-poc-redis-1 Created 
+ Container poc-dialer-a-1 Created 
+ Container poc-node-a-1 Creating 
+ Container poc-poc-upstream-1 Created 
+ Container poc-dialer-b-1 Created 
+ Container poc-node-b-1 Creating 
+ Container poc-node-a-1 Created 
+ Container poc-node-b-1 Created 
+ Container poc-router-2-1 Starting 
+ Container poc-router-1-1 Starting 
+ Container poc-poc-redis-1 Starting 
+ Container poc-dialer-b-1 Starting 
+ Container poc-poc-upstream-1 Starting 
+ Container poc-dialer-a-1 Starting 
+ Container poc-router-2-1 Started 
+ Container poc-router-1-1 Started 
+ Container poc-poc-redis-1 Started 
+ Container poc-dialer-b-1 Started 
+ Container poc-node-b-1 Starting 
+ Container poc-poc-upstream-1 Started 
+ Container poc-dialer-a-1 Started 
+ Container poc-node-a-1 Starting 
+ Container poc-node-a-1 Started 
+ Container poc-node-b-1 Started 
+ Container poc-dialer-a-1 Waiting 
+ Container poc-node-b-1 Waiting 
+ Container poc-router-2-1 Waiting 
+ Container poc-dialer-b-1 Waiting 
+ Container poc-poc-redis-1 Waiting 
+ Container poc-poc-upstream-1 Waiting 
+ Container poc-router-1-1 Waiting 
+ Container poc-node-a-1 Waiting 
+ Container poc-poc-upstream-1 Healthy 
+ Container poc-poc-redis-1 Healthy 
+ Container poc-router-1-1 Healthy 
+ Container poc-router-2-1 Healthy 
+ Container poc-node-a-1 Healthy 
+ Container poc-node-b-1 Healthy 
+ Container poc-dialer-b-1 Healthy 
+ Container poc-dialer-a-1 Healthy 
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+{
+ "started_at": "2026-12-09T23:09:13+00:00",
+ "container": "4542486769e199e9d557e5a3c9051aa403ae90fae36039063ee18121b69b1233",
+ "image": "sha256:a3f9b10489d57587dd24cc660e1dcd77cb5da1a371bf7c29d086f49a544e6445",
+ "version": "v0.6.0",
+ "env": {
+  "DAIV_SANDBOX_RUNTIME": "runc",
+  "DAIV_SANDBOX_REAPER_ENABLED": "false",
+  "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+  "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+  "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+  "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+ }
+}
+{
+ "started_at": "2026-12-09T23:09:13+00:00",
+ "container": "4542486769e199e9d557e5a3c9051aa403ae90fae36039063ee18121b69b1233",
+ "image": "sha256:a3f9b10489d57587dd24cc660e1dcd77cb5da1a371bf7c29d086f49a544e6445",
+ "version": "v0.6.0",
+ "env": {
+  "DAIV_SANDBOX_RUNTIME": "runc",
+  "DAIV_SANDBOX_REAPER_ENABLED": "false",
+  "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+  "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+  "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+  "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+ },
+ "untracked_sandboxes": [],
+ "stopped_at": "2026-12-09T23:11:44+00:00",
+ "tracked_sessions": 5,
+ "invalid_ledger_entries": [],
+ "delete_status": {},
+ "leftovers_removed": [],
+ "container_removed": true
+}

@@ -1,0 +1,6 @@
+{
+  "exclude": ["node_modules"],
+  "glob": "*.py",
+  "path": "/workspace/repo",
+  "pattern": "foo.*"
+}

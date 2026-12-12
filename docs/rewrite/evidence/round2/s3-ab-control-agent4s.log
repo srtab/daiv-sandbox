@@ -1,0 +1,24 @@
+build rc=0
+make: Leaving directory '<repo>/poc'
+== control-agent4s start 2026-12-07T15:56:08Z
+ 15:56:08 up 2 days,  4:29,  1 user,  load average: 2,78, 8,61, 11,97
+{"version":"poc-4865bd2-agent4s"}
+
+S3 A/B control round 1: 48 lost
+S3 A/B control round 2: 0 lost
+S3 A/B control round 3: 0 lost
+S3 A/B control round 4: 0 lost
+S3 A/B control round 5: 0 lost
+S3 A/B control round 6: 0 lost
+S3 A/B control round 7: 0 lost
+S3 A/B control round 8: 26 lost
+S3 A/B control round 9: 29 lost
+S3 A/B control round 10: 0 lost
+rc=0
+== control-agent4s end 2026-12-07T16:01:41Z
+ 16:01:41 up 2 days,  4:35,  1 user,  load average: 38,37, 23,32, 17,29
+images rc=0
+restored sha256:a1f19bb6a303b57cc93f2a0868a21687321b4a0bbfbadc6609601f89fa7af045
+make: Leaving directory '<repo>/poc'
+{"version":"poc-cb3e2a0"}
+

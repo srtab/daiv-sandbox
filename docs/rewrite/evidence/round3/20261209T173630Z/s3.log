@@ -1,0 +1,109 @@
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait
+ Network poc-egress Creating 
+ Volume poc_dialer-b Creating 
+ Volume poc_state-b Creating 
+ Volume poc_dialer-a Creating 
+ Volume poc_state-a Creating 
+ Network poc-internal Creating 
+ Network poc_default Creating 
+ Volume poc_docker-fault Creating 
+ Volume poc_dialer-b Created 
+ Volume poc_state-b Created 
+ Volume poc_docker-fault Created 
+ Volume poc_state-a Created 
+ Volume poc_dialer-a Created 
+ Network poc_default Created 
+ Network poc-egress Created 
+ Container poc-poc-upstream-1 Creating 
+ Container poc-dialer-a-1 Creating 
+ Container poc-dialer-b-1 Creating 
+ Network poc-internal Created 
+ Container poc-router-2-1 Creating 
+ Container poc-poc-redis-1 Creating 
+ Container poc-router-1-1 Creating 
+ Container poc-dialer-b-1 Created 
+ Container poc-node-b-1 Creating 
+ Container poc-poc-upstream-1 Created 
+ Container poc-dialer-a-1 Created 
+ Container poc-node-a-1 Creating 
+ Container poc-router-2-1 Created 
+ Container poc-router-1-1 Created 
+ Container poc-node-b-1 Created 
+ Container poc-poc-redis-1 Created 
+ Container poc-node-a-1 Created 
+ Container poc-router-2-1 Starting 
+ Container poc-dialer-a-1 Starting 
+ Container poc-poc-upstream-1 Starting 
+ Container poc-poc-redis-1 Starting 
+ Container poc-router-1-1 Starting 
+ Container poc-dialer-b-1 Starting 
+ Container poc-router-2-1 Started 
+ Container poc-dialer-a-1 Started 
+ Container poc-node-a-1 Starting 
+ Container poc-poc-upstream-1 Started 
+ Container poc-poc-redis-1 Started 
+ Container poc-router-1-1 Started 
+ Container poc-dialer-b-1 Started 
+ Container poc-node-b-1 Starting 
+ Container poc-node-b-1 Started 
+ Container poc-node-a-1 Started 
+ Container poc-node-a-1 Waiting 
+ Container poc-node-b-1 Waiting 
+ Container poc-poc-redis-1 Waiting 
+ Container poc-poc-upstream-1 Waiting 
+ Container poc-dialer-b-1 Waiting 
+ Container poc-dialer-a-1 Waiting 
+ Container poc-router-2-1 Waiting 
+ Container poc-router-1-1 Waiting 
+ Container poc-poc-redis-1 Healthy 
+ Container poc-poc-upstream-1 Healthy 
+ Container poc-router-2-1 Healthy 
+ Container poc-router-1-1 Healthy 
+ Container poc-node-b-1 Healthy 
+ Container poc-node-a-1 Healthy 
+ Container poc-dialer-a-1 Healthy 
+ Container poc-dialer-b-1 Healthy 
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+S3 A/B fixed round 1: 0 lost
+S3 A/B fixed round 2: 0 lost
+S3 A/B fixed round 3: 0 lost
+S3 A/B fixed round 4: 0 lost
+S3 A/B fixed round 5: 0 lost
+S3 A/B fixed round 6: 0 lost
+S3 A/B fixed round 7: 0 lost
+S3 A/B fixed round 8: 0 lost
+S3 A/B fixed round 9: 0 lost
+S3 A/B fixed round 10: 0 lost
+S3 A/B fixed round 11: 0 lost
+S3 A/B fixed round 12: 0 lost
+S3 A/B fixed round 13: 0 lost
+S3 A/B fixed round 14: 0 lost
+S3 A/B fixed round 15: 0 lost
+S3 A/B fixed round 16: 0 lost
+S3 A/B fixed round 17: 0 lost
+S3 A/B fixed round 18: 0 lost
+S3 A/B fixed round 19: 0 lost
+S3 A/B fixed round 20: 0 lost
+{"label": "fixed", "cpuset": "0-3", "rounds": 20, "requests_per_round": 2000, "lost_per_round": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "lost_total": 0, "rounds_with_loss": 0, "other_total": 0, "node_a": {"version": "poc-17bbab6", "env": {"POC_LINK_KEEPALIVE_SECONDS": "15", "POC_LINK_WRITE_TIMEOUT_SECONDS": "10", "POC_DEFAULT_CPUS": "2", "POC_RUNTIME": "runsc"}}, "started_utc": "2026-12-09T19:05:14+00:00", "finished_utc": "2026-12-09T19:16:23+00:00"}
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+POC_SECRETS_GID=1001 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1 Recreate 
+ Container poc-node-a-1 Recreated 
+ Container poc-node-a-1 Starting 
+ Container poc-node-a-1 Started 
+ Container poc-node-a-1 Waiting 
+ Container poc-node-a-1 Healthy 
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+S3 A/B fixed round 1: 0 lost
+S3 A/B fixed round 2: 0 lost
+S3 A/B fixed round 3: 0 lost
+S3 A/B fixed round 4: 0 lost
+S3 A/B fixed round 5: 0 lost
+S3 A/B fixed round 6: 0 lost
+S3 A/B fixed round 7: 0 lost
+S3 A/B fixed round 8: 0 lost
+S3 A/B fixed round 9: 0 lost
+S3 A/B fixed round 10: 0 lost
+{"label": "fixed", "cpuset": "0-3", "rounds": 10, "requests_per_round": 2000, "lost_per_round": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "lost_total": 0, "rounds_with_loss": 0, "other_total": 0, "node_a": {"version": "poc-17bbab6", "env": {"POC_LINK_KEEPALIVE_SECONDS": "4", "POC_LINK_WRITE_TIMEOUT_SECONDS": "4", "POC_DEFAULT_CPUS": "2", "POC_RUNTIME": "runsc"}}, "started_utc": "2026-12-09T19:16:26+00:00", "finished_utc": "2026-12-09T19:22:00+00:00"}
+tail: option used in invalid context -- 1

@@ -1,0 +1,24 @@
+# Today's service (poc-baseline-service, v0.6.0, DAIV_SANDBOX_RUNTIME=runsc) on 127.0.0.1:8889, with the POC stack up for the upstream:
+# E2E_TARGET=today POC_URL=http://localhost:8889 make -C poc e2e K=test_s4_websocket
+make: Entering directory '<repo>/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "test_s4_websocket"
+<repo>/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- <repo>/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: <repo>
+configfile: pyproject.toml
+plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 86 items / 82 deselected / 4 selected
+
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-allowed-injected] PASSED [ 25%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-denied-host] PASSED [ 50%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-denied-path] PASSED [ 75%]
+poc/tests/e2e/test_security.py::test_s4_websocket[ws-other-origin] PASSED [100%]
+
+====================== 4 passed, 82 deselected in 24.65s =======================
+make: Leaving directory '<repo>/poc'

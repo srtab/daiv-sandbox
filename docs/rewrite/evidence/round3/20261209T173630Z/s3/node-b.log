@@ -1,0 +1,3 @@
+time=2026-12-09T19:05:09.679Z level=INFO msg="reaper enabled" service=sandboxd enabled=true interval=10m0s session_grace=6h0m0s max_stopped=30 running_max_idle=4h0m0s
+time=2026-12-09T19:05:09.679Z level=INFO msg=announcing service=sandboxd routers="[router-1:9000 router-2:9000]" url=http://node-b:8000 interval=5s
+time=2026-12-09T19:05:09.680Z level=INFO msg=listening service=sandboxd node=node-b version=poc-17bbab6 addr=:8000

@@ -1,0 +1,9 @@
+size=1024 read: agent marshal 0.00 ms, node envelope unmarshal 0.01 ms, node result unmarshal 0.01 ms, node re-encode 0.00 ms | write: decodeBody (map+struct) 0.01 ms, struct only 0.01 ms
+size=512000 read: agent marshal 0.78 ms, node envelope unmarshal 3.40 ms, node result unmarshal 2.74 ms, node re-encode 0.61 ms | write: decodeBody (map+struct) 6.15 ms, struct only 3.45 ms
+19.68 31.89 23.58 2/3530 1289287
+size=1024 read: agent marshal 0.00 ms, node envelope unmarshal 0.01 ms, node result unmarshal 0.01 ms, node re-encode 0.00 ms | write: decodeBody (map+struct) 0.02 ms, struct only 0.01 ms
+size=512000 read: agent marshal 0.57 ms, node envelope unmarshal 3.37 ms, node result unmarshal 2.45 ms, node re-encode 0.62 ms | write: decodeBody (map+struct) 6.52 ms, struct only 3.87 ms
+13.38 29.22 22.95 2/3713 1291332
+size=1024 read: agent marshal 0.00 ms, node envelope unmarshal 0.01 ms, node result unmarshal 0.01 ms, node re-encode 0.00 ms | write: decodeBody (map+struct) 0.02 ms, struct only 0.01 ms
+size=512000 read: agent marshal 0.59 ms, node envelope unmarshal 3.62 ms, node result unmarshal 2.48 ms, node re-encode 0.60 ms | write: decodeBody (map+struct) 6.12 ms, struct only 4.06 ms
+9.53 27.04 22.40 3/3710 1292664

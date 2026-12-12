@@ -1,0 +1,87 @@
+{"round": 1, "session": 0, "started_utc": "09:16:39", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.06, "failures": [], "peak_3128": {"n": 91, "states": {"01": 86, "05": 4, "0A": 1}}}
+{"round": 1, "session": 1, "started_utc": "09:16:39", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.22, "failures": [], "peak_3128": {"n": 92, "states": {"01": 82, "05": 8, "06": 1, "0A": 1}}}
+{"round": 1, "container": "41b89c4c6ee2", "agent_log": []}
+{"round": 1, "container": "8155b5a4656b", "agent_log": []}
+{"round": 2, "session": 0, "started_utc": "09:16:56", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.74, "failures": [], "peak_3128": {"n": 91, "states": {"01": 84, "05": 6, "0A": 1}}}
+{"round": 2, "session": 1, "started_utc": "09:16:56", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.59, "failures": [], "peak_3128": {"n": 88, "states": {"01": 75, "0A": 1, "05": 11, "06": 1}}}
+{"round": 2, "container": "1460922f38ee", "agent_log": []}
+{"round": 2, "container": "f1c96a6f0064", "agent_log": []}
+{"round": 3, "session": 0, "started_utc": "09:17:14", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.47, "failures": [], "peak_3128": {"n": 95, "states": {"01": 90, "05": 4, "0A": 1}}}
+{"round": 3, "session": 1, "started_utc": "09:17:14", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.41, "failures": [], "peak_3128": {"n": 91, "states": {"01": 83, "05": 7, "0A": 1}}}
+{"round": 3, "container": "b190ebf0dc92", "agent_log": []}
+{"round": 3, "container": "937240e8c01c", "agent_log": []}
+{"round": 4, "session": 0, "started_utc": "09:17:30", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.87, "failures": [], "peak_3128": {"n": 94, "states": {"01": 84, "05": 9, "0A": 1}}}
+{"round": 4, "session": 1, "started_utc": "09:17:30", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.1, "failures": [], "peak_3128": {"n": 90, "states": {"01": 79, "05": 10, "0A": 1}}}
+{"round": 4, "container": "6e048ed7e250", "agent_log": []}
+{"round": 4, "container": "e8f27892d6cc", "agent_log": []}
+{"round": 5, "session": 0, "started_utc": "09:17:49", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.13, "failures": [], "peak_3128": {"n": 89, "states": {"01": 82, "05": 6, "0A": 1}}}
+{"round": 5, "session": 1, "started_utc": "09:17:49", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.1, "failures": [], "peak_3128": {"n": 91, "states": {"01": 76, "05": 14, "0A": 1}}}
+{"round": 5, "container": "74225f3ef8cd", "agent_log": []}
+{"round": 5, "container": "3c58f2e3ff95", "agent_log": []}
+{"round": 6, "session": 0, "started_utc": "09:18:06", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.34, "failures": [], "peak_3128": {"n": 90, "states": {"01": 83, "05": 6, "0A": 1}}}
+{"round": 6, "session": 1, "started_utc": "09:18:06", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.25, "failures": [], "peak_3128": {"n": 89, "states": {"01": 85, "05": 3, "0A": 1}}}
+{"round": 6, "container": "fe1cc64c8691", "agent_log": []}
+{"round": 6, "container": "98cff8045090", "agent_log": []}
+{"round": 7, "session": 0, "started_utc": "09:18:23", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.32, "failures": [], "peak_3128": {"n": 90, "states": {"01": 82, "05": 7, "0A": 1}}}
+{"round": 7, "session": 1, "started_utc": "09:18:23", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.26, "failures": [], "peak_3128": {"n": 90, "states": {"01": 81, "0A": 1, "05": 8}}}
+{"round": 7, "container": "780c227b8e04", "agent_log": []}
+{"round": 7, "container": "b2dcba608373", "agent_log": []}
+{"round": 8, "session": 0, "started_utc": "09:18:40", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 3.53, "failures": [], "peak_3128": {"n": 89, "states": {"01": 75, "05": 13, "0A": 1}}}
+{"round": 8, "session": 1, "started_utc": "09:18:40", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.73, "failures": [], "peak_3128": {"n": 91, "states": {"05": 20, "01": 70, "0A": 1}}}
+{"round": 8, "container": "b6c9aa4dd931", "agent_log": []}
+{"round": 8, "container": "95a183629612", "agent_log": []}
+{"round": 9, "session": 0, "started_utc": "09:18:56", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 3.69, "failures": [], "peak_3128": {"n": 94, "states": {"01": 87, "05": 6, "0A": 1}}}
+{"round": 9, "session": 1, "started_utc": "09:18:56", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.24, "failures": [], "peak_3128": {"n": 95, "states": {"01": 89, "05": 5, "0A": 1}}}
+{"round": 9, "container": "962fb7c1ca58", "agent_log": []}
+{"round": 9, "container": "d83e8e6fd65d", "agent_log": []}
+{"round": 10, "session": 0, "started_utc": "09:19:14", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.36, "failures": [], "peak_3128": {"n": 90, "states": {"01": 79, "05": 10, "0A": 1}}}
+{"round": 10, "session": 1, "started_utc": "09:19:14", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.39, "failures": [], "peak_3128": {"n": 93, "states": {"01": 88, "05": 4, "0A": 1}}}
+{"round": 10, "container": "d6f4fdfde210", "agent_log": []}
+{"round": 10, "container": "3048527e6b7a", "agent_log": []}
+{"round": 11, "session": 0, "started_utc": "09:19:31", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.45, "failures": [], "peak_3128": {"n": 88, "states": {"01": 82, "05": 5, "0A": 1}}}
+{"round": 11, "session": 1, "started_utc": "09:19:31", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.15, "failures": [], "peak_3128": {"n": 89, "states": {"05": 12, "01": 76, "0A": 1}}}
+{"round": 11, "container": "7d1ef4b7425e", "agent_log": []}
+{"round": 11, "container": "c72b8dad661d", "agent_log": []}
+{"round": 12, "session": 0, "started_utc": "09:19:48", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.48, "failures": [], "peak_3128": {"n": 92, "states": {"05": 13, "01": 78, "0A": 1}}}
+{"round": 12, "session": 1, "started_utc": "09:19:48", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.01, "failures": [], "peak_3128": {"n": 91, "states": {"01": 79, "05": 11, "0A": 1}}}
+{"round": 12, "container": "5492cf0920da", "agent_log": []}
+{"round": 12, "container": "a77044832f9f", "agent_log": []}
+{"round": 13, "session": 0, "started_utc": "09:20:02", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.13, "failures": [], "peak_3128": {"n": 96, "states": {"01": 86, "06": 8, "0A": 1, "05": 1}}}
+{"round": 13, "session": 1, "started_utc": "09:20:02", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.08, "failures": [], "peak_3128": {"n": 88, "states": {"01": 78, "05": 9, "0A": 1}}}
+{"round": 13, "container": "d4d0b8d9ed71", "agent_log": []}
+{"round": 13, "container": "a229ddf2847c", "agent_log": []}
+{"round": 14, "session": 0, "started_utc": "09:20:19", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.42, "failures": [], "peak_3128": {"n": 91, "states": {"05": 10, "01": 80, "0A": 1}}}
+{"round": 14, "session": 1, "started_utc": "09:20:19", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.28, "failures": [], "peak_3128": {"n": 91, "states": {"01": 76, "05": 14, "0A": 1}}}
+{"round": 14, "container": "e39e42956260", "agent_log": []}
+{"round": 14, "container": "c9dd3d54dc95", "agent_log": []}
+{"round": 15, "session": 0, "started_utc": "09:20:35", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.34, "failures": [], "peak_3128": {"n": 90, "states": {"01": 80, "05": 9, "0A": 1}}}
+{"round": 15, "session": 1, "started_utc": "09:20:35", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 6.34, "failures": [], "peak_3128": {"n": 98, "states": {"01": 87, "0A": 1, "05": 9, "06": 1}}}
+{"round": 15, "container": "ac6563cb599f", "agent_log": []}
+{"round": 15, "container": "df89bddac6ab", "agent_log": []}
+{"round": 16, "session": 0, "started_utc": "09:20:51", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.02, "failures": [], "peak_3128": {"n": 91, "states": {"01": 69, "05": 20, "06": 1, "0A": 1}}}
+{"round": 16, "session": 1, "started_utc": "09:20:51", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.04, "failures": [], "peak_3128": {"n": 88, "states": {"01": 70, "05": 16, "06": 1, "0A": 1}}}
+{"round": 16, "container": "bb4a304208c0", "agent_log": []}
+{"round": 16, "container": "19aed96a1f8c", "agent_log": []}
+Exception in thread Thread-33 (load):
+Traceback (most recent call last):
+  File "<home>/.local/share/uv/python/cpython-3.14.7-linux-x86_64-gnu/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "<home>/.local/share/uv/python/cpython-3.14.7-linux-x86_64-gnu/lib/python3.14/threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<scratch>/r36/s3repro.py", line 72, in load
+    out[i] = python(client, sids[i], LOAD, "1000", "100", timeout=900)
+             ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/poc/tests/e2e/test_security.py", line 68, in python
+    return run(client, session_id, f"python3 - {argv} <<'PY'\n{script}\nPY", timeout=timeout)
+  File "<repo>/poc/tests/e2e/test_security.py", line 61, in run
+    assert resp.status_code == 200, resp.text
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {"detail":"Session 'node-a.41e3905c97441602b8eb4b2014d64e861d0ca3123de21aa8d93d6d27164d2258' could not be reached"}
+
+Traceback (most recent call last):
+  File "<scratch>/r36/s3repro.py", line 78, in <module>
+    rc, text = out[i]
+               ~~~^^^
+KeyError: 0

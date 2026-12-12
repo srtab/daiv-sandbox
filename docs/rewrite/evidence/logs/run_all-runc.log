@@ -1,0 +1,479 @@
+results: <repo>/poc/bench/results/20261207T064408Z
+make: Entering directory '<repo>/poc'
+DOCKER_GID=999 POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait
+ Network poc-egress  Creating
+ Network poc-egress  Created
+ Network poc_default  Creating
+ Network poc_default  Created
+ Network poc-internal  Creating
+ Network poc-internal  Created
+ Volume "poc_dialer-b"  Creating
+ Volume "poc_dialer-b"  Created
+ Volume "poc_state-b"  Creating
+ Volume "poc_state-b"  Created
+ Volume "poc_dialer-a"  Creating
+ Volume "poc_dialer-a"  Created
+ Volume "poc_state-a"  Creating
+ Volume "poc_state-a"  Created
+ Volume "poc_docker-fault"  Creating
+ Volume "poc_docker-fault"  Created
+ Container poc-dialer-b-1  Creating
+ Container poc-router-1-1  Creating
+ Container poc-router-2-1  Creating
+ Container poc-poc-redis-1  Creating
+ Container poc-poc-upstream-1  Creating
+ Container poc-dialer-a-1  Creating
+ Container poc-router-2-1  Created
+ Container poc-router-1-1  Created
+ Container poc-poc-redis-1  Created
+ Container poc-dialer-b-1  Created
+ Container poc-poc-upstream-1  Created
+ Container poc-node-b-1  Creating
+ Container poc-dialer-a-1  Created
+ Container poc-node-a-1  Creating
+ Container poc-node-b-1  Created
+ Container poc-node-a-1  Created
+ Container poc-dialer-b-1  Starting
+ Container poc-poc-redis-1  Starting
+ Container poc-dialer-a-1  Starting
+ Container poc-router-2-1  Starting
+ Container poc-router-1-1  Starting
+ Container poc-poc-upstream-1  Starting
+ Container poc-poc-redis-1  Started
+ Container poc-poc-upstream-1  Started
+ Container poc-router-1-1  Started
+ Container poc-dialer-b-1  Started
+ Container poc-node-b-1  Starting
+ Container poc-router-2-1  Started
+ Container poc-dialer-a-1  Started
+ Container poc-node-a-1  Starting
+ Container poc-node-b-1  Started
+ Container poc-node-a-1  Started
+ Container poc-router-1-1  Waiting
+ Container poc-router-2-1  Waiting
+ Container poc-poc-upstream-1  Waiting
+ Container poc-node-a-1  Waiting
+ Container poc-dialer-b-1  Waiting
+ Container poc-node-b-1  Waiting
+ Container poc-dialer-a-1  Waiting
+ Container poc-poc-redis-1  Waiting
+ Container poc-dialer-a-1  Healthy
+ Container poc-poc-redis-1  Healthy
+ Container poc-poc-upstream-1  Healthy
+ Container poc-dialer-b-1  Healthy
+ Container poc-router-1-1  Healthy
+ Container poc-router-2-1  Healthy
+ Container poc-node-b-1  Healthy
+ Container poc-node-a-1  Healthy
+make: Leaving directory '<repo>/poc'
+== P1 p1_fs.py --images python:3.14-slim-trixie alpine:latest
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-today-python_3.14-slim-trixie/20261207T064809Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-today-python_3.14-slim-trixie/20261207T064809Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-poc-python_3.14-slim-trixie/20261207T064932Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-poc-python_3.14-slim-trixie/20261207T064932Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-today-alpine_latest/20261207T065403Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-today-alpine_latest/20261207T065403Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-poc-alpine_latest/20261207T065522Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r1-poc-alpine_latest/20261207T065522Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-poc-python_3.14-slim-trixie/20261207T065646Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-poc-python_3.14-slim-trixie/20261207T065646Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-today-python_3.14-slim-trixie/20261207T070028Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-today-python_3.14-slim-trixie/20261207T070028Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-poc-alpine_latest/20261207T070155Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-poc-alpine_latest/20261207T070155Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-today-alpine_latest/20261207T070626Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r2-today-alpine_latest/20261207T070626Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-today-python_3.14-slim-trixie/20261207T071002Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-today-python_3.14-slim-trixie/20261207T071002Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-poc-python_3.14-slim-trixie/20261207T071121Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-poc-python_3.14-slim-trixie/20261207T071121Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-today-alpine_latest/20261207T071548Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-today-alpine_latest/20261207T071548Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running seed suite ...
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-poc-alpine_latest/20261207T071712Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/run-r3-poc-alpine_latest/20261207T071712Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-today-python_3.14-slim-trixie/20261207T071910Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-today-python_3.14-slim-trixie/20261207T071910Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-poc-python_3.14-slim-trixie/20261207T071925Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-poc-python_3.14-slim-trixie/20261207T071925Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-poc-python_3.14-slim-trixie/20261207T071940Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-poc-python_3.14-slim-trixie/20261207T071940Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-today-python_3.14-slim-trixie/20261207T072107Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-today-python_3.14-slim-trixie/20261207T072107Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-today-python_3.14-slim-trixie/20261207T072232Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-today-python_3.14-slim-trixie/20261207T072232Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-poc-python_3.14-slim-trixie/20261207T072247Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-poc-python_3.14-slim-trixie/20261207T072247Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-today-alpine_latest/20261207T072503Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-today-alpine_latest/20261207T072503Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-poc-alpine_latest/20261207T072517Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r1-poc-alpine_latest/20261207T072517Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-poc-alpine_latest/20261207T072532Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-poc-alpine_latest/20261207T072532Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-today-alpine_latest/20261207T072748Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r2-today-alpine_latest/20261207T072748Z.json
+connected to http://localhost:8888 (service version v0.6.0)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-today-alpine_latest/20261207T073003Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-today-alpine_latest/20261207T073003Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+corpus medium: 236 files
+corpus large: 7062 files
+running fs suite on corpus small ...
+running fs suite on corpus medium ...
+running fs suite on corpus large ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-poc-alpine_latest/20261207T073017Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p1/rerun-fs-r3-poc-alpine_latest/20261207T073017Z.json
+P1: 72 gated cells of 84, 6 re-run, 6 slower -> <repo>/poc/bench/results/20261207T064408Z/p1.json
+== P2 p2_command.py --target today --round 1 --true 25 --git 15
+P2 today round 1 -> <repo>/poc/bench/results/20261207T064408Z/p2-today.json
+== P2 p2_command.py --target poc --round 1 --true 25 --git 15
+P2 poc round 1 -> <repo>/poc/bench/results/20261207T064408Z/p2-poc.json
+== P2 p2_command.py --target poc --round 2 --true 25 --git 15
+P2 poc round 2 -> <repo>/poc/bench/results/20261207T064408Z/p2-poc.json
+== P2 p2_command.py --target today --round 2 --true 25 --git 15
+P2 today round 2 -> <repo>/poc/bench/results/20261207T064408Z/p2-today.json
+== P3 p3_session.py --target today --round 1 --iterations 10
+P3 today round 1 -> <repo>/poc/bench/results/20261207T064408Z/p3-today.json
+== P3 p3_session.py --target poc --round 1 --iterations 10
+P3 poc round 1 -> <repo>/poc/bench/results/20261207T064408Z/p3-poc.json
+== P3 p3_session.py --target poc --round 2 --iterations 10
+P3 poc round 2 -> <repo>/poc/bench/results/20261207T064408Z/p3-poc.json
+== P3 p3_session.py --target today --round 2 --iterations 10
+P3 today round 2 -> <repo>/poc/bench/results/20261207T064408Z/p3-today.json
+== P4 p4_egress.py --target today --round 1 --iterations 1 --internet-iterations 1
+P4 today round 1 -> <repo>/poc/bench/results/20261207T064408Z/p4-today.json
+== P4 p4_egress.py --target poc --round 1 --iterations 1 --internet-iterations 1
+P4 poc round 1 -> <repo>/poc/bench/results/20261207T064408Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 2 --iterations 1 --internet-iterations 1
+P4 poc round 2 -> <repo>/poc/bench/results/20261207T064408Z/p4-poc.json
+== P4 p4_egress.py --target today --round 2 --iterations 1 --internet-iterations 1
+P4 today round 2 -> <repo>/poc/bench/results/20261207T064408Z/p4-today.json
+== P4 p4_egress.py --target today --round 3 --iterations 1 --internet-iterations 1
+P4 today round 3 -> <repo>/poc/bench/results/20261207T064408Z/p4-today.json
+== P4 p4_egress.py --target poc --round 3 --iterations 1 --internet-iterations 1
+P4 poc round 3 -> <repo>/poc/bench/results/20261207T064408Z/p4-poc.json
+== P4 p4_egress.py --target poc --round 4 --iterations 1 --internet-iterations 1
+P4 poc round 4 -> <repo>/poc/bench/results/20261207T064408Z/p4-poc.json
+== P4 p4_egress.py --target today --round 4 --iterations 1 --internet-iterations 1
+P4 today round 4 -> <repo>/poc/bench/results/20261207T064408Z/p4-today.json
+== P4 p4_egress.py --target today --round 5 --iterations 1 --internet-iterations 1
+P4 today round 5 -> <repo>/poc/bench/results/20261207T064408Z/p4-today.json
+== P4 p4_egress.py --target poc --round 5 --iterations 1 --internet-iterations 1
+P4 poc round 5 -> <repo>/poc/bench/results/20261207T064408Z/p4-poc.json
+== P5 p5_memory.py --target today --round 1
+P5 today round 1 -> <repo>/poc/bench/results/20261207T064408Z/p5-today.json
+== P5 p5_memory.py --target poc --round 1
+P5 poc round 1 -> <repo>/poc/bench/results/20261207T064408Z/p5-poc.json
+== P6 p6_concurrency.py --target today --round 1 --levels 10
+P6 today round 1 -> <repo>/poc/bench/results/20261207T064408Z/p6-today.json
+== P6 p6_concurrency.py --target poc --round 1 --levels 10
+P6 poc round 1 -> <repo>/poc/bench/results/20261207T064408Z/p6-poc.json
+== P6 p6_concurrency.py --target poc --round 2 --levels 25
+P6 poc round 2 -> <repo>/poc/bench/results/20261207T064408Z/p6-poc.json
+== P6 p6_concurrency.py --target today --round 2 --levels 25
+P6 today round 2 -> <repo>/poc/bench/results/20261207T064408Z/p6-today.json
+== P6 p6_concurrency.py --target today --round 3 --levels 50
+P6 today round 3 -> <repo>/poc/bench/results/20261207T064408Z/p6-today.json
+== P6 p6_concurrency.py --target poc --round 3 --levels 50
+P6 poc round 3 -> <repo>/poc/bench/results/20261207T064408Z/p6-poc.json
+== P7 p7_router.py --target poc
+connected to http://localhost:9001 (service version poc-fe43a38)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r1-router/20261207T075120Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r1-router/20261207T075120Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r1-direct/20261207T075124Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r1-direct/20261207T075124Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r2-direct/20261207T075127Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r2-direct/20261207T075127Z.json
+connected to http://localhost:9001 (service version poc-fe43a38)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r2-router/20261207T075131Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r2-router/20261207T075131Z.json
+connected to http://localhost:9001 (service version poc-fe43a38)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r3-router/20261207T075134Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r3-router/20261207T075134Z.json
+connected to http://localhost:9101 (service version poc-fe43a38)
+corpus small: 128 files
+running fs suite on corpus small ...
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r3-direct/20261207T075138Z.md
+wrote <repo>/poc/bench/results/20261207T064408Z/p7/r3-direct/20261207T075138Z.json
+P7 poc round 1 -> <repo>/poc/bench/results/20261207T064408Z/p7-poc.json
+== P8 p8_delivery.py --target poc --runtime runc
+make: Entering directory '<repo>/poc'
+DOCKER_GID=999 POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Recreate
+ Container poc-node-a-1  Recreated
+ Container poc-node-a-1  Starting
+ Container poc-node-a-1  Started
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '<repo>/poc'
+make: Entering directory '<repo>/poc'
+DOCKER_GID=999 POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Recreate
+ Container poc-node-a-1  Recreated
+ Container poc-node-a-1  Starting
+ Container poc-node-a-1  Started
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '<repo>/poc'
+make: Entering directory '<repo>/poc'
+DOCKER_GID=999 POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Running
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '<repo>/poc'
+make: Entering directory '<repo>/poc'
+DOCKER_GID=999 POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Recreate
+ Container poc-node-a-1  Recreated
+ Container poc-node-a-1  Starting
+ Container poc-node-a-1  Started
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '<repo>/poc'
+make: Entering directory '<repo>/poc'
+DOCKER_GID=999 POC_SECRETS_GID=1000 docker compose -f compose.yml up -d --wait --no-deps node-a
+ Container poc-node-a-1  Running
+ Container poc-node-a-1  Waiting
+ Container poc-node-a-1  Healthy
+make: Leaving directory '<repo>/poc'
+P8 poc round 1 -> <repo>/poc/bench/results/20261207T064408Z/p8-poc.json
+make: Entering directory '<repo>/poc'
+DOCKER_GID=999 POC_SECRETS_GID=1000 docker compose -f compose.yml --profile fault down -v --remove-orphans
+ Container poc-router-2-1  Stopping
+ Container poc-node-a-1  Stopping
+ Container poc-poc-redis-1  Stopping
+ Container poc-poc-upstream-1  Stopping
+ Container poc-router-1-1  Stopping
+ Container poc-node-b-1  Stopping
+ Container poc-poc-redis-1  Stopped
+ Container poc-poc-redis-1  Removing
+ Container poc-poc-redis-1  Removed
+ Container poc-poc-upstream-1  Stopped
+ Container poc-poc-upstream-1  Removing
+ Container poc-poc-upstream-1  Removed
+ Container poc-router-1-1  Stopped
+ Container poc-router-1-1  Removing
+ Container poc-router-1-1  Removed
+ Container poc-router-2-1  Stopped
+ Container poc-router-2-1  Removing
+ Container poc-router-2-1  Removed
+ Container poc-node-a-1  Stopped
+ Container poc-node-a-1  Removing
+ Container poc-node-a-1  Removed
+ Container poc-dialer-a-1  Stopping
+ Container poc-node-b-1  Stopped
+ Container poc-node-b-1  Removing
+ Container poc-node-b-1  Removed
+ Container poc-dialer-b-1  Stopping
+ Container poc-dialer-a-1  Stopped
+ Container poc-dialer-a-1  Removing
+ Container poc-dialer-a-1  Removed
+ Container poc-dialer-b-1  Stopped
+ Container poc-dialer-b-1  Removing
+ Container poc-dialer-b-1  Removed
+ Volume poc_state-a  Removing
+ Volume poc_dialer-b  Removing
+ Volume poc_state-b  Removing
+ Volume poc_dialer-a  Removing
+ Volume poc_docker-fault  Removing
+ Network poc-internal  Removing
+ Network poc_default  Removing
+ Network poc-egress  Removing
+ Volume poc_state-a  Removed
+ Volume poc_state-b  Removed
+ Volume poc_docker-fault  Removed
+ Volume poc_dialer-b  Removed
+ Volume poc_dialer-a  Removed
+ Network poc_default  Removed
+ Network poc-internal  Removed
+ Network poc-egress  Removed
+ids=$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$ids" ] || docker rm -f -v $ids
+vols=$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$vols" ] || docker volume rm $vols
+daiv-poc-agent-4249bb12e6c4af7b
+make: Leaving directory '<repo>/poc'
+summary: <repo>/poc/bench/results/20261207T064408Z/summary.json ok=True
+EXIT=0

@@ -1,0 +1,4 @@
+node-a.log lines=64 api_key=0 node_key=0 s2_canary=0 bearer_r=0 lines_without_time_level=0
+node-b.log lines=3 api_key=0 node_key=0 s2_canary=0 bearer_r=0 lines_without_time_level=0
+router-1.log lines=3 api_key=0 node_key=0 s2_canary=0 bearer_r=0 lines_without_time_level=0
+router-2.log lines=3 api_key=0 node_key=0 s2_canary=0 bearer_r=0 lines_without_time_level=0

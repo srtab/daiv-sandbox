@@ -1,0 +1,15 @@
+time=2026-12-09T18:35:47.769Z level=INFO msg=listening service=router version=poc-17bbab6 addr=:9000
+time=2026-12-09T18:35:48.654Z level=INFO msg="node announced" service=router node=node-a host=node-a:8000 version=poc-17bbab6
+time=2026-12-09T18:35:48.808Z level=INFO msg="node announced" service=router node=node-b host=node-b:8000 version=poc-17bbab6
+time=2026-12-09T18:35:53.712Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-09T18:41:41.655Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-09T18:41:42.921Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-09T18:41:42.935Z level=WARN msg="proxy to node failed" service=router method=POST path=/session/node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219/fs/ls error="dial tcp: lookup node-b on 127.0.0.11:53: no such host"
+time=2026-12-09T18:41:42.935Z level=WARN msg=request service=router method=POST path=/session/node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219/fs/ls status=503 duration_ms=1 session=node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219
+time=2026-12-09T18:41:42.937Z level=WARN msg="proxy to node failed" service=router method=GET path=/session/node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219/ error="dial tcp: lookup node-b on 127.0.0.11:53: no such host"
+time=2026-12-09T18:41:42.937Z level=WARN msg=request service=router method=GET path=/session/node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219/ status=503 duration_ms=0 session=node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219
+time=2026-12-09T18:41:42.940Z level=INFO msg=request service=router method=POST path=/session/node-a.aba7c7797beea579b4149ef629ed5530f3ce459832f078a4916c92c357d077b5/fs/ls status=200 duration_ms=2 session=node-a.aba7c7797beea579b4149ef629ed5530f3ce459832f078a4916c92c357d077b5
+time=2026-12-09T18:41:43.439Z level=INFO msg=request service=router method=POST path=/session/ status=200 duration_ms=243
+time=2026-12-09T18:41:44.189Z level=INFO msg=request service=router method=POST path=/session/node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219/fs/ls status=200 duration_ms=2 session=node-b.58e6dddf28bb8dbfe442eba28fd2f7276ed7f9b6f8bf864afb65cb46bfd6a219
+time=2026-12-09T18:41:44.510Z level=INFO msg=request service=router method=DELETE path=/session/node-a.0c6135a4c3e38ff5671ad3be044f1cd991113ae756d018865f29faf3520e12ec/ status=204 duration_ms=51 session=node-a.0c6135a4c3e38ff5671ad3be044f1cd991113ae756d018865f29faf3520e12ec query=force
+time=2026-12-09T18:41:51.724Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0

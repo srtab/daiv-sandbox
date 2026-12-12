@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "not_found",
+    "message": "no such file: /workspace/repo/x"
+  },
+  "ok": false
+}

@@ -1,0 +1,15 @@
+time=2026-12-08T18:55:25.766Z level=INFO msg=listening service=router version=poc-ebf8d42 addr=:9000
+time=2026-12-08T18:55:26.135Z level=INFO msg="node announced" service=router node=node-b host=node-b:8000 version=poc-ebf8d42
+time=2026-12-08T18:55:26.236Z level=INFO msg="node announced" service=router node=node-a host=node-a:8000 version=poc-ebf8d42
+time=2026-12-08T18:55:32.048Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-08T18:59:39.907Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-08T18:59:40.827Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0
+time=2026-12-08T18:59:40.833Z level=WARN msg="proxy to node failed" service=router method=POST path=/session/node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0/fs/ls error="dial tcp: lookup node-b on 127.0.0.11:53: server misbehaving"
+time=2026-12-08T18:59:40.834Z level=WARN msg=request service=router method=POST path=/session/node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0/fs/ls status=503 duration_ms=1 session=node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0
+time=2026-12-08T18:59:40.835Z level=WARN msg="proxy to node failed" service=router method=GET path=/session/node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0/ error="dial tcp: lookup node-b on 127.0.0.11:53: server misbehaving"
+time=2026-12-08T18:59:40.835Z level=WARN msg=request service=router method=GET path=/session/node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0/ status=503 duration_ms=0 session=node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0
+time=2026-12-08T18:59:40.837Z level=INFO msg=request service=router method=POST path=/session/node-a.f050590966fc8109b3a659343b2be4038866762ecac56b1761523113dfd7e335/fs/ls status=200 duration_ms=1 session=node-a.f050590966fc8109b3a659343b2be4038866762ecac56b1761523113dfd7e335
+time=2026-12-08T18:59:41.197Z level=INFO msg=request service=router method=POST path=/session/ status=200 duration_ms=177
+time=2026-12-08T18:59:41.823Z level=INFO msg=request service=router method=POST path=/session/node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0/fs/ls status=200 duration_ms=1 session=node-b.cb827fc05cdfb34a25492cffb2dedfa14405a32cc334330e938bb912d9ab27a0
+time=2026-12-08T18:59:42.112Z level=INFO msg=request service=router method=DELETE path=/session/node-a.c7d9fe0a6fe47c7a81d007ce51a4d2e2d92153967ff3b8f4df421cf145489273/ status=204 duration_ms=44 session=node-a.c7d9fe0a6fe47c7a81d007ce51a4d2e2d92153967ff3b8f4df421cf145489273 query=force
+time=2026-12-08T18:59:48.002Z level=INFO msg=request service=router method=GET path=/-/nodes/ status=200 duration_ms=0

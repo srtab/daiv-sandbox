@@ -1,0 +1,32 @@
+2026-12-10T00:09:48Z round3: output in /home/poc/daiv-sandbox/poc/evidence/round3/20261210T000948Z
+started_at=2026-12-10T00:09:48Z
+git_head=6cbdefbc9526c043e3cfa677dc09de86ec3cf460 dirty=0
+kernel=5.14.0-687.66.1.el9_8.x86_64
+os=Rocky Linux 9.8 (Blue Onyx)
+cpu=Intel(R) Xeon(R) Platinum 8280 CPU @ 2.70GHz
+cpus=4
+mem_total=16110552 kB
+tsc_flags=constant_tsc 
+clocksource=tsc
+clocksources_available=kvm-clock tsc hpet acpi_pm 
+docker=29.10.1
+runsc_runtime=/usr/bin/runsc ["--overlay2=none","--file-access=shared"]
+runsc=runsc version release-20261130.0
+2026-12-10T00:09:50Z preflight: ok
+2026-12-10T00:09:50Z step build: start
+2026-12-10T00:12:47Z step build: exit 0
+2026-12-10T00:12:47Z step p1: start
+2026-12-10T01:20:13Z step p1: exit 0
+2026-12-10T01:20:13Z round3: done; POC containers left: 0
+step         exit     seconds
+build        0        177
+e2e-runsc    skipped  0
+e2e-runc     skipped  0
+browser      skipped  0
+quota-sweep  skipped  0
+s3           skipped  0
+contract     skipped  0
+bench        skipped  0
+p1           0        4046
+p4-sweep     skipped  0
+p9           skipped  0

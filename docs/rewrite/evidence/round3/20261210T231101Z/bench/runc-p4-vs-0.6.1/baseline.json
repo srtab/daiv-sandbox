@@ -1,0 +1,21 @@
+{
+ "started_at": "2026-12-10T23:20:41+00:00",
+ "container": "b53105aab3a00a1faf3f631b81b75b4eb2a74c4e5635146a3724afc83e3a2c39",
+ "image": "sha256:ffa3ab8d221cfd437cc6a0eac192e3795ef3c8e1eb098189baa956a9f9bd3aeb",
+ "version": "v0.6.1",
+ "env": {
+  "DAIV_SANDBOX_RUNTIME": "runc",
+  "DAIV_SANDBOX_REAPER_ENABLED": "false",
+  "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/daiv-sandbox-egress/egress-ca.crt",
+  "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/daiv-sandbox-egress/egress-ca.key",
+  "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "daiv-sandbox-dev-egress",
+  "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "daiv-sandbox-test-sidecar-baseline:latest"
+ },
+ "untracked_sandboxes": [],
+ "stopped_at": "2026-12-10T23:24:11+00:00",
+ "tracked_sessions": 15,
+ "invalid_ledger_entries": [],
+ "delete_status": {},
+ "leftovers_removed": [],
+ "container_removed": true
+}

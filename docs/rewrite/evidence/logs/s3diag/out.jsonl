@@ -1,0 +1,16 @@
+{"round": 1, "session": 0, "started_utc": "08:42:40", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.0, "failures": []}
+{"round": 1, "session": 1, "started_utc": "08:42:40", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.22, "failures": []}
+{"round": 2, "session": 0, "started_utc": "08:42:55", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.32, "failures": []}
+{"round": 2, "session": 1, "started_utc": "08:42:55", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.29, "failures": []}
+{"round": 3, "session": 0, "started_utc": "08:43:11", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.55, "failures": []}
+{"round": 3, "session": 1, "started_utc": "08:43:11", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.38, "failures": []}
+{"round": 4, "session": 0, "started_utc": "08:43:27", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.28, "failures": []}
+{"round": 4, "session": 1, "started_utc": "08:43:27", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.39, "failures": []}
+{"round": 5, "session": 0, "started_utc": "08:43:43", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.7, "failures": []}
+{"round": 5, "session": 1, "started_utc": "08:43:43", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.68, "failures": []}
+{"round": 6, "session": 0, "started_utc": "08:43:58", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 3.59, "failures": []}
+{"round": 6, "session": 1, "started_utc": "08:43:58", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.26, "failures": []}
+{"round": 7, "session": 0, "started_utc": "08:44:14", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.77, "failures": []}
+{"round": 7, "session": 1, "started_utc": "08:44:14", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 5.35, "failures": []}
+{"round": 8, "session": 0, "started_utc": "08:44:30", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.74, "failures": []}
+{"round": 8, "session": 1, "started_utc": "08:44:30", "rc": 0, "status": {"200": 1000}, "own": 1000, "other": 0, "wall_s": 4.74, "failures": []}

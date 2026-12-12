@@ -1,0 +1,5 @@
+{
+  "commands": ["ls", "echo hi"],
+  "fail_fast": true,
+  "timeout": 30
+}

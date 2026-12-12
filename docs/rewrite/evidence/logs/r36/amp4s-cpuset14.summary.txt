@@ -1,0 +1,44 @@
+   {'round': 1, 'cpuset': '1-4', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t1-4'}
+   {'round': 1, 'burst_start_utc': '09:45:38'}
+round 1 s 0 {'200': 1000} own 1000 other 0 wall 12.0 peak 90 fail 0
+round 1 s 1 {'200': 1000} own 1000 other 0 wall 12.05 peak 91 fail 0
+  round 1 container 9b418ffac6df debug lines 1
+      2026-12-07T09:45:34.852006211Z daiv-agent: 2026/12/07 09:45:34 egress-debug: clock step: monotonic 1.062899046s, wall 1.062919789s over a 100ms sleep
+   {'round': 2, 'cpuset': '1-4', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t1-4'}
+   {'round': 2, 'burst_start_utc': '09:46:02'}
+round 2 s 0 {'200': 1000} own 1000 other 0 wall 11.72 peak 92 fail 0
+round 2 s 1 {'200': 1000} own 1000 other 0 wall 11.63 peak 91 fail 0
+  round 2 container 574fedc10d7e debug lines 2
+      2026-12-07T09:45:59.918795420Z daiv-agent: 2026/12/07 09:45:59 egress-debug: clock step: monotonic 1.883601553s, wall 1.883601469s over a 100ms sleep
+      2026-12-07T09:46:00.530477481Z daiv-agent: 2026/12/07 09:46:00 egress-debug: clock step: monotonic -222.55326ms, wall -222.55131ms over a 100ms sleep
+   {'round': 3, 'cpuset': '1-4', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t1-4'}
+   {'round': 3, 'burst_start_utc': '09:46:25'}
+round 3 s 0 {'200': 1000} own 1000 other 0 wall 11.81 peak 91 fail 0
+round 3 s 1 {'200': 1000} own 1000 other 0 wall 11.87 peak 88 fail 0
+  round 3 container cefcb6a534b2 debug lines 1
+      2026-12-07T09:46:21.988716012Z daiv-agent: 2026/12/07 09:46:21 egress-debug: clock step: monotonic 1.066908537s, wall 1.066901413s over a 100ms sleep
+  round 3 container f6dbdf04c118 debug lines 2
+      2026-12-07T09:46:20.798278324Z daiv-agent: 2026/12/07 09:46:20 egress-debug: clock step: monotonic -60.290803ms, wall -60.288165ms over a 100ms sleep
+      2026-12-07T09:46:22.508088877Z daiv-agent: 2026/12/07 09:46:22 egress-debug: clock step: monotonic 1.065904311s, wall 1.065904477s over a 100ms sleep
+   {'round': 4, 'cpuset': '1-4', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t1-4'}
+   {'round': 4, 'burst_start_utc': '09:46:48'}
+round 4 s 0 {'200': 1000} own 1000 other 0 wall 11.7 peak 90 fail 0
+round 4 s 1 {'200': 1000} own 1000 other 0 wall 11.67 peak 94 fail 0
+  round 4 container 3bfe681a2039 debug lines 1
+      2026-12-07T09:46:46.003854377Z daiv-agent: 2026/12/07 09:46:46 egress-debug: clock step: monotonic 1.095726246s, wall 1.095726021s over a 100ms sleep
+   {'round': 5, 'cpuset': '1-4', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t1-4'}
+   {'round': 5, 'burst_start_utc': '09:47:12'}
+round 5 s 0 {'200': 1000} own 1000 other 0 wall 12.09 peak 90 fail 0
+round 5 s 1 {'200': 1000} own 1000 other 0 wall 12.03 peak 90 fail 0
+  round 5 container c0603000fbcb debug lines 2
+      2026-12-07T09:47:08.703764281Z daiv-agent: 2026/12/07 09:47:08 egress-debug: clock step: monotonic -2.258273ms, wall -2.255137ms over a 100ms sleep
+      2026-12-07T09:47:10.431501526Z daiv-agent: 2026/12/07 09:47:10 egress-debug: clock step: monotonic 1.015703841s, wall 1.015704192s over a 100ms sleep
+  round 5 container 411a98d7755b debug lines 4
+      2026-12-07T09:47:03.102339085Z daiv-agent: 2026/12/07 09:47:02 egress-debug: clock step: monotonic -730.047494ms, wall -730.033656ms over a 100ms sleep
+      2026-12-07T09:47:06.272593616Z daiv-agent: 2026/12/07 09:47:06 egress-debug: clock step: monotonic 1.000471745s, wall 1.000469185s over a 100ms sleep
+      2026-12-07T09:47:10.797744539Z daiv-agent: 2026/12/07 09:47:10 egress-debug: clock step: monotonic -421.036493ms, wall -421.032372ms over a 100ms sleep
+      2026-12-07T09:47:11.421005783Z daiv-agent: 2026/12/07 09:47:11 egress-debug: clock step: monotonic 1.145335738s, wall 1.145332012s over a 100ms sleep
+   {'round': 6, 'cpuset': '1-4', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t1-4'}
+   {'round': 6, 'burst_start_utc': '09:47:35'}
+round 6 s 0 {'200': 1000} own 1000 other 0 wall 11.84 peak 88 fail 0
+round 6 s 1 {'200': 1000} own 1000 other 0 wall 11.95 peak 92 fail 0

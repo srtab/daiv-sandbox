@@ -1,0 +1,43 @@
+# One host, one sandboxd, no router. Create ./secrets/ next to this file first:
+#   secrets/api_key         the API key clients send (X-API-Key)
+#   secrets/egress_ca.crt   the egress CA certificate (PEM)
+#   secrets/egress_ca.key   the egress CA private key (PEM)
+# sandboxd runs as uid 1001 and compose ignores secret uid/mode, so hand it the keys without opening them up:
+#   sudo chown 1001:1001 secrets/api_key secrets/egress_ca.key && sudo chmod 0400 secrets/api_key secrets/egress_ca.key
+# Set DOCKER_GID to the host's docker group (the image assumes 991): export DOCKER_GID=$(getent group docker | cut -d: -f3)
+# Start with: docker compose -f deploy/compose.yml up -d
+# Every setting is listed in env.example.
+services:
+  sandbox:
+    image: ghcr.io/srtab/daiv-sandbox:1.0
+    ports:
+      - "8000:8000"
+    environment:
+      DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/egress_ca.crt
+      DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/egress_ca.key
+    secrets:
+      - daiv_sandbox_api_key
+      - source: daiv_sandbox_egress_ca_cert
+        target: egress_ca.crt
+      - source: daiv_sandbox_egress_ca_key
+        target: egress_ca.key
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - daiv-sandbox-state:/var/lib/daiv-sandbox
+    group_add:
+      - "${DOCKER_GID:-991}"
+    stop_grace_period: 45s
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+
+volumes:
+  daiv-sandbox-state:
+
+secrets:
+  daiv_sandbox_api_key:
+    file: ./secrets/api_key
+  daiv_sandbox_egress_ca_cert:
+    file: ./secrets/egress_ca.crt
+  daiv_sandbox_egress_ca_key:
+    file: ./secrets/egress_ca.key

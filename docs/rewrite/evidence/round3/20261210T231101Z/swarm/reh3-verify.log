@@ -1,0 +1,46 @@
+== §4 Check: capabilities 2026-12-10T23:27:33.468Z
+{"browser":true}
+
+== §4 Check: smoke (python3 Python 3.9.25)
+ok health 3ms
+ok nodes 2ms skipped: no router, this is a lone sandboxd
+ok legacy_id 1ms
+ok create 8084ms
+ok seed 6ms
+ok run 32ms
+ok read 3ms
+ok egress 526ms
+ok browser_start 2541ms
+ok cdp 198ms
+ok browser_stop 1383ms
+ok close 99ms
+smoke exit=0
+== §4 Check: start log
+no such task or service: rehearsal_sandboxd
+time=2026-12-10T23:27:12.940Z level=WARN msg="settings ignored" service=sandboxd retired=[DAIV_SANDBOX_REDIS_URL] unknown=[]
+time=2026-12-10T23:27:12.968Z level=INFO msg=runtime service=sandboxd runtime=runsc
+time=2026-12-10T23:27:13.164Z level=INFO msg=listening service=sandboxd node=daiv-sandbox-round3 version=dev-6f8d256 addr=0.0.0.0:8000
+time=2026-12-10T23:26:16.349Z level=WARN msg="settings ignored" service=sandboxd retired="[DAIV_SANDBOX_EGRESS_PROXY_IMAGE DAIV_SANDBOX_REDIS_URL]" unknown=[]
+time=2026-12-10T23:26:16.382Z level=INFO msg=runtime service=sandboxd runtime=runsc
+time=2026-12-10T23:26:16.764Z level=INFO msg=listening service=sandboxd node=daiv-sandbox-round3 version=dev-6f8d256 addr=0.0.0.0:8000
+key in logs: 0
+== §5 Check: smoke again, then a client session 2026-12-10T23:27:46.515Z
+ok health 3ms
+ok nodes 2ms skipped: no router, this is a lone sandboxd
+ok legacy_id 1ms
+ok create 8091ms
+ok seed 6ms
+ok run 30ms
+ok read 3ms
+ok egress 449ms
+ok browser_start 2490ms
+ok cdp 183ms
+ok browser_stop 1559ms
+ok close 97ms
+smoke exit=0
+200 {"session_id":"daiv-sandbox-round3.8d15dc1b642751e0414c6eddc229f2a42f6b2afe5f4c75fb0da693e49ab46a85"}
+200 {"results":[{"command":"echo hello-1.0","output":"hello-1.0\n","exit_code":0,"timed_out":false}]}
+
+200 {"results":[{"command":"python3 -c \"import urllib.request as u; r=u.urlopen('https://pypi.org/', timeout=20); print('status', r.status)\"","output":"status 200\n","exit_code":0,"timed_out":false}]}
+
+8d15dc1b6427

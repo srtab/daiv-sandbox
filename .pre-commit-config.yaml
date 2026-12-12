@@ -6,21 +6,39 @@ repos:
       - id: no-commit-to-branch
         args: ["--branch", "main"]
 
+  # make runs Go in the golang image, so these hooks need Docker, not a Go toolchain.
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: Format the Go code (gofmt, through make)
+        entry: make fmt
+        language: system
+        files: '\.go$'
+        pass_filenames: false
+      - id: go-vet
+        name: Vet the Go code (go vet, through make)
+        entry: make vet
+        language: system
+        files: '(\.go|^go\.mod|^go\.sum)$'
+        pass_filenames: false
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.14.11
     hooks:
       - id: ruff
         name: Run the ruff linter
         args: [--fix, --exit-non-zero-on-fix]
+        files: "^(tests|bench|deploy|scripts|browser|testinfra)/"
       - id: ruff-format
         name: Run the ruff formatter
+        files: "^(tests|bench|deploy|scripts|browser|testinfra)/"
 
   - repo: https://github.com/pre-commit/mirrors-prettier
     rev: "v4.0.0-alpha.8"
     hooks:
       - id: prettier
         name: Pretty format files
-        exclude: "^daiv/static/"
+        exclude: "^docs/rewrite/"
         files: "\\.(\
           css|scss\
           |js|jsx\

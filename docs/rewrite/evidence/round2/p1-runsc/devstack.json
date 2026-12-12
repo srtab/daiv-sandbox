@@ -1,0 +1,30 @@
+{
+  "names": [
+    "daiv-db",
+    "daiv-redis",
+    "daiv-mailpit",
+    "daiv-gitlab",
+    "daiv-gitlab-runner",
+    "daiv-sandbox"
+  ],
+  "ps_before": [
+    "daiv-db\tUp 8 hours (healthy)\t06ee2f706953",
+    "daiv-redis\tUp 8 hours (healthy)\t5732cc228739",
+    "daiv-mailpit\tUp 8 hours (healthy)\t0668542b97b2",
+    "daiv-gitlab\tUp 8 hours (healthy)\taf25077f921d",
+    "daiv-gitlab-runner\tUp 8 hours\t118207f0d917",
+    "daiv-sandbox\tUp 8 hours (healthy)\t72772b5d0d33"
+  ],
+  "running": [],
+  "left_running": true,
+  "ok": true,
+  "ps_after": [
+    "daiv-db\tUp 10 hours (healthy)\t06ee2f706953",
+    "daiv-redis\tUp 10 hours (healthy)\t5732cc228739",
+    "daiv-mailpit\tUp 10 hours (healthy)\t0668542b97b2",
+    "daiv-gitlab\tUp 10 hours (healthy)\taf25077f921d",
+    "daiv-gitlab-runner\tUp 10 hours\t118207f0d917",
+    "daiv-sandbox\tUp 10 hours (healthy)\t72772b5d0d33"
+  ],
+  "finished_at": "2026-12-07T17:25:55+00:00"
+}

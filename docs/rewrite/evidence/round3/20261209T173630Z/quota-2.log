@@ -1,0 +1,23 @@
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "default-quota and (s5_fork_bomb or s7_egress_flood)"
+/home/poc/daiv-sandbox/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- /home/poc/daiv-sandbox/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/poc/daiv-sandbox
+configfile: pyproject.toml
+plugins: env-1.8.8, anyio-4.16.0, xdist-3.8.0, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 97 items / 95 deselected / 2 selected
+
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[default-quota] S5 cpus=None: bomb run exit 0; neighbour fs/ls p95 3.37 -> 4.82 ms (1.43x); bomb sandbox 180.41% cpu, 954 host pids
+PASSED
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[default-quota] flood {'ok': 4191, 'refused': 139, 'error': 0}; node-a rss/goroutines before {'node': 'node-a', 'sessions': 2, 'goroutines': 27, 'rss_bytes': 26591232, 'draining': False, 'clocksource': 'tsc'}, peak {'node': 'node-a', 'sessions': 2, 'goroutines': 139, 'rss_bytes': 37257216, 'draining': False, 'clocksource': 'tsc'}, after {'node': 'node-a', 'sessions': 2, 'goroutines': 25, 'rss_bytes': 30621696, 'draining': False, 'clocksource': 'tsc'}
+flood neighbour fs/ls p95 3.56 -> 6.74 ms (1.89x); cpu frosty_clarke 167.46% / poc-node-a-1 28.47%
+PASSED
+
+================= 2 passed, 95 deselected in 90.20s (0:01:30) ==================
+make: Leaving directory '/home/poc/daiv-sandbox/poc'

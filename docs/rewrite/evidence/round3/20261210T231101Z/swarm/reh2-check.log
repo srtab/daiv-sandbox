@@ -1,0 +1,25 @@
+{"version":"v0.6.1"}
+{"version":"v0.6.1"}
+{"version":"v0.6.1"}
+{"version":"v0.6.1"}
+200 {"results":[{"command":"echo still-here-0.6.1","output":"still-here-0.6.1\n","exit_code":0,"timed_out":false}]}
+200 {"results":[{"command":"python3 -c \"import urllib.request as u; r=u.urlopen('https://pypi.org/', timeout=20); print('status', r.status)\"","output":"status 200\n","exit_code":0,"timed_out":false}]}
+200 {"results":[{"command":"python3 -c \"import urllib.request as u; u.urlopen('https://example.com/', timeout=20)\" 2>&1 | tail -1","output":"urllib.error.URLError: <urlopen error Tunnel connection failed: 403 Forbidden>\n","exit_code":1,"timed_out":false}]}
+ID             NAME                MODE         REPLICAS   IMAGE                      PORTS
+j2ybrmdwy8th   rehearsal_redis     replicated   1/1        redis:8.6-alpine           
+xtuflrx49gvz   rehearsal_sandbox   replicated   2/2        daiv-sandbox:0.6.1-local   *:8000->8000/tcp
+== 0.6.1 redis traceback head
+rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i@daiv-sandbox-round3    | [10-12-2026:23:25:53 +0000] ERROR - daiv_sandbox - Reaper: sweep failed
+rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk@daiv-sandbox-round3    |     refer to documentation.
+rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i@daiv-sandbox-round3    | Traceback (most recent call last):
+rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk@daiv-sandbox-round3    | /home/app/daiv_sandbox/main.py:188: FastAPIDeprecationWarning: The `root_path` parameter is deprecated. Configure the server's root path instead, for example with `fastapi run --root-path /
+rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk@daiv-sandbox-round3    |   app = FastAPI(
+rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i@daiv-sandbox-round3    |   File "/home/app/.venv/lib/python3.14/site-packages/redis/asyncio/connection.py", line 1106, in connect_check_health
+      1 rehearsal_sandbox.2.ey2s8ak5r3excr0nk4cjvpj3j@daiv-sandbox-round3    | time=2026-12-10T23:26:22.451Z level=ERROR msg="sandboxd stopped" service=sandboxd error="another sandboxd (container 3bc445d347f4) is already running for node \"daiv-sandbox-round3\" on thi
+      1 rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i@daiv-sandbox-round3    | socket.gaierror: [Errno -2] Name or service not known
+      1 rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i@daiv-sandbox-round3    | redis.exceptions.ConnectionError: Error -2 connecting to redis:6379. Name or service not known.
+      1 rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i@daiv-sandbox-round3    |     raise error
+      1 rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i@daiv-sandbox-round3    |     raise conn_error from e
+      1 rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk@daiv-sandbox-round3    | socket.gaierror: [Errno -2] Name or service not known
+      1 rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk@daiv-sandbox-round3    | redis.exceptions.ConnectionError: Error -2 connecting to redis:6379. Name or service not known.
+      1 rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk@daiv-sandbox-round3    |     raise error

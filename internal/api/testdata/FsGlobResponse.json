@@ -1,0 +1,12 @@
+{
+  "error": {
+    "code": "not_found",
+    "message": "no such file: /workspace/repo/x"
+  },
+  "matches": [
+    {
+      "is_dir": false,
+      "path": "/workspace/repo/a.py"
+    }
+  ]
+}

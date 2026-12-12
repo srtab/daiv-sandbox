@@ -1,0 +1,248 @@
+{
+ "runtime": "runc",
+ "quick": false,
+ "started_at": "2026-12-11T01:27:26+00:00",
+ "finished_at": "2026-12-11T01:31:08+00:00",
+ "steps": [
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "today",
+    "--round",
+    "1",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 25
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "poc",
+    "--round",
+    "1",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 19
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "poc",
+    "--round",
+    "2",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 18
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "today",
+    "--round",
+    "2",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 21
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "today",
+    "--round",
+    "3",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 22
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "poc",
+    "--round",
+    "3",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 19
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "poc",
+    "--round",
+    "4",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 19
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "today",
+    "--round",
+    "4",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 21
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "today",
+    "--round",
+    "5",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 21
+  },
+  {
+   "id": "P4",
+   "script": "p4_egress.py",
+   "argv": [
+    "--target",
+    "poc",
+    "--round",
+    "5",
+    "--iterations",
+    "1",
+    "--internet-iterations",
+    "1"
+   ],
+   "rc": 0,
+   "seconds": 19
+  }
+ ],
+ "failed_steps": [],
+ "p1": null,
+ "p4": {
+  "verdict": "pass",
+  "gated": [
+   {
+    "row": "local_git_clone",
+    "gated": true,
+    "today_mbps_p50": 3.6917099759352814,
+    "poc_mbps_p50": 3.650203014132892,
+    "ratio": 0.98875671109785,
+    "verdict": "pass"
+   },
+   {
+    "row": "local_blob_200m",
+    "gated": true,
+    "today_mbps_p50": 93.16427264722842,
+    "poc_mbps_p50": 89.38401953434173,
+    "ratio": 0.9594237897697027,
+    "verdict": "pass"
+   }
+  ]
+ },
+ "devstack": {
+  "ok": true,
+  "running": [],
+  "ps_before": [
+   "daiv-db\t(absent)",
+   "daiv-redis\t(absent)",
+   "daiv-mailpit\t(absent)",
+   "daiv-gitlab\t(absent)",
+   "daiv-gitlab-runner\t(absent)",
+   "daiv-sandbox\t(absent)"
+  ],
+  "ps_after": [
+   "daiv-db\t(absent)",
+   "daiv-redis\t(absent)",
+   "daiv-mailpit\t(absent)",
+   "daiv-gitlab\t(absent)",
+   "daiv-gitlab-runner\t(absent)",
+   "daiv-sandbox\t(absent)"
+  ]
+ },
+ "baseline_cleanup": {
+  "started_at": "2026-12-11T01:27:39+00:00",
+  "container": "92a85ad4409f50dde9206bec450fd3e7b06dcccbaeb7964ba3e3daee90255769",
+  "image": "sha256:ffa3ab8d221cfd437cc6a0eac192e3795ef3c8e1eb098189baa956a9f9bd3aeb",
+  "version": "v0.6.1",
+  "env": {
+   "DAIV_SANDBOX_RUNTIME": "runc",
+   "DAIV_SANDBOX_REAPER_ENABLED": "false",
+   "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/daiv-sandbox-egress/egress-ca.crt",
+   "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/daiv-sandbox-egress/egress-ca.key",
+   "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "daiv-sandbox-dev-egress",
+   "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "daiv-sandbox-test-sidecar-baseline:latest"
+  },
+  "untracked_sandboxes": [],
+  "stopped_at": "2026-12-11T01:31:06+00:00",
+  "tracked_sessions": 15,
+  "invalid_ledger_entries": [],
+  "delete_status": {},
+  "leftovers_removed": [],
+  "container_removed": true
+ },
+ "resources": {
+  "containers": {
+   "new": [],
+   "gone": []
+  },
+  "volumes": {
+   "new": [],
+   "gone": []
+  },
+  "networks": {
+   "new": [],
+   "gone": []
+  }
+ },
+ "errors": [],
+ "ok": true
+}

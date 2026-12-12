@@ -1,0 +1,115 @@
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "browser"
+/home/poc/daiv-sandbox/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- /home/poc/daiv-sandbox/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/poc/daiv-sandbox
+configfile: pyproject.toml
+plugins: env-1.8.8, anyio-4.16.0, xdist-3.8.0, asyncio-1.5.0, cov-7.1.0, mock-3.17.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 97 items / 78 deselected / 19 selected
+
+poc/tests/e2e/test_browser.py::test_b1_start PASSED
+poc/tests/e2e/test_browser.py::test_b2_extension PASSED
+poc/tests/e2e/test_browser.py::test_b3_profile_restore_two_tabs PASSED
+poc/tests/e2e/test_browser.py::test_b3_profile_restore_three_tabs PASSED
+poc/tests/e2e/test_browser.py::test_b3_profile_reset PASSED
+poc/tests/e2e/test_browser.py::test_b4_localhost[no-egress] PASSED
+poc/tests/e2e/test_browser.py::test_b4_localhost[egress] PASSED
+poc/tests/e2e/test_browser.py::test_b5_egress_credential PASSED
+poc/tests/e2e/test_browser.py::test_b6_other_origin PASSED
+poc/tests/e2e/test_browser.py::test_b7_no_egress PASSED
+poc/tests/e2e/test_browser.py::test_b8_no_network PASSED
+poc/tests/e2e/test_browser.py::test_b9_cdp PASSED
+poc/tests/e2e/test_browser.py::test_b10_stop FAILED
+poc/tests/e2e/test_browser.py::test_b11_node_restart PASSED
+poc/tests/e2e/test_browser.py::test_b12_memory PASSED
+poc/tests/e2e/test_browser.py::test_b13_websockets PASSED
+poc/tests/e2e/test_browser.py::test_b14_cross_site_tabs B14 runsc: 3 tabs, 23 renderers; threads inside, peak 462; host pids.peak 143 of 1024, forks refused 0
+PASSED
+poc/tests/e2e/test_browser.py::test_b15_memory_bound B15 runsc: host peak 256 MiB of 256 MiB; oom_kill None
+PASSED
+poc/tests/e2e/test_reaper.py::test_r8_orphan_browser_removed FAILED
+
+=================================== FAILURES ===================================
+________________________________ test_b10_stop _________________________________
+
+api = <httpx.Client object at 0x7fd9899f27b0>
+new_session = <function new_session.<locals>.create at 0x7fd989645850>
+
+    @despite_browser_crashes
+    def test_b10_stop(api, new_session):
+        sid = new_session()
+        serve(api, sid)
+        started(api, sid)
+        container = browser_container(sid)
+        with cdp(sid) as c:
+            target = c.new_page()
+            despite_network_crashes(container, functools.partial(load, c, target, LOCAL))
+            c.evaluate(target, "document.cookie = 'daiv=kept; max-age=3600; path=/'")
+    
+        assert stopped(api, sid) == {"saved_urls": [LOCAL], "oom_killed": False}
+        assert inspect(container, "{{.State.Status}}") == "exited"
+        again = started(api, sid, archive=None)
+        assert (again["profile"], again["restored_urls"]) == ("restored", [LOCAL])
+        with cdp(sid) as c:
+            target = c.attach(next(page["targetId"] for page in c.pages() if page["url"] == LOCAL))
+            despite_network_crashes(container, functools.partial(load, c, target, LOCAL))
+            assert "daiv=kept" in c.evaluate(target, "document.cookie")
+    
+        assert stopped(api, sid, force=True) == {"saved_urls": [], "oom_killed": False}
+>       assert removed(container)
+E       AssertionError: assert False
+E        +  where False = removed('c6bbf884cc15')
+
+poc/tests/e2e/test_browser.py:609: AssertionError
+________________________ test_r8_orphan_browser_removed ________________________
+
+api = <httpx.Client object at 0x7fd9899f27b0>
+node_a = <httpx.Client object at 0x7fd98976a390>
+new_session = <function new_session.<locals>.create at 0x7fd989646c40>
+docker = <function _docker at 0x7fd989a52c40>
+sandbox_container = <function sandbox_container.<locals>.<lambda> at 0x7fd989645a60>
+
+    @despite_browser_crashes
+    def test_r8_orphan_browser_removed(api, node_a, new_session, docker, sandbox_container):
+        sid = new_session(client=node_a)
+        resp = start_browser(api, sid, archive=EXTENSION, digest=DIGEST)
+        assert resp.status_code == 200, resp.text
+        browser = browser_container(sid)
+    
+        docker("rm", "-f", sandbox_container(sid))
+>       until(lambda: removed(browser), REMOVAL_DEADLINE, "the reaper to remove the orphan browser")
+
+poc/tests/e2e/test_reaper.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+condition = <function test_r8_orphan_browser_removed.<locals>.<lambda> at 0x7fd989645430>
+timeout = 15, what = 'the reaper to remove the orphan browser', interval = 0.2
+
+    def until(condition: Callable[[], bool], timeout: float, what: str, interval: float = 0.2) -> None:
+        deadline = time.monotonic() + timeout
+        while not condition():
+>           assert time.monotonic() < deadline, f"timed out after {timeout} s waiting for {what}"
+E           AssertionError: timed out after 15 s waiting for the reaper to remove the orphan browser
+E           assert 6824.839061585 < 6824.679118853
+E            +  where 6824.839061585 = <built-in function monotonic>()
+E            +    where <built-in function monotonic> = time.monotonic
+
+poc/tests/e2e/test_reliability.py:65: AssertionError
+=============================== warnings summary ===============================
+poc/tests/e2e/test_browser.py::test_b13_websockets
+  /home/poc/daiv-sandbox/poc/tests/e2e/test_browser.py:684: UserWarning: Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake
+    warnings.warn("Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake", stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED poc/tests/e2e/test_browser.py::test_b10_stop - AssertionError: assert ...
+FAILED poc/tests/e2e/test_reaper.py::test_r8_orphan_browser_removed - Asserti...
+====== 2 failed, 17 passed, 78 deselected, 1 warning in 249.06s (0:04:09) ======
+make: *** [Makefile:123: e2e] Error 1
+make: Leaving directory '/home/poc/daiv-sandbox/poc'

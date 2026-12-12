@@ -1,0 +1,38 @@
+8d15dc1b6427 romantic_hamilton sandbox Up 15 seconds 2026-12-10 23:27:59 +0000 UTC
+4ffe7aae4416 daiv-sandbox-dialer-daiv-sandbox-round3 dialer Up About a minute (healthy) 2026-12-10 23:26:16 +0000 UTC
+time=2026-12-10T23:27:13.142Z level=INFO msg="egress dialer ready" service=sandboxd image=sha256:f7bf34b5d5e7339b61eea8ac4e356a0f590348a2edfb93215d8d5d0f85d0850f network=bridge
+time=2026-12-10T23:26:16.679Z level=INFO msg="egress dialer started" service=sandboxd container=4ffe7aae4416 image=sha256:f7bf34b5d5e7339b61eea8ac4e356a0f590348a2edfb93215d8d5d0f85d0850f network=bridge
+time=2026-12-10T23:26:16.744Z level=INFO msg="egress dialer ready" service=sandboxd image=sha256:f7bf34b5d5e7339b61eea8ac4e356a0f590348a2edfb93215d8d5d0f85d0850f network=bridge
+== §6 before
+789f30c442d5 wizardly_mendeleev cmd_executor Up 2 minutes
+ac42fabb92be priceless_shaw egress_proxy Up 2 minutes
+b8b6f183ca9b daiv-egress-02dd3072a24f egress_network
+== §6 commands
+789f30c442d5
+ac42fabb92be
+b8b6f183ca9b
+== Redis out of the file 2026-12-10T23:28:15.378Z
+Since --detach=false was not specified, tasks will be created in the background.
+In a future release, --detach=false will become the default.
+Removing service rehearsal_redis
+Updating service rehearsal_sandbox (id: xtuflrx49gvznau2xjlsxj2if)
+image daiv-sandbox:dev could not be accessed on a registry to record
+its digest. Each node will access daiv-sandbox:dev independently,
+possibly leading to different nodes running different
+versions of the image.
+
+ID             NAME                MODE         REPLICAS   IMAGE              PORTS
+xtuflrx49gvz   rehearsal_sandbox   replicated   1/1        daiv-sandbox:dev   *:8000->8000/tcp
+rehearsal_sandbox.1 daiv-sandbox:dev Running about a minute ago
+rehearsal_sandbox.1 daiv-sandbox:0.6.1-local Shutdown about a minute ago
+rehearsal_sandbox.1 daiv-sandbox:dev Shutdown 2 minutes ago
+== dangling volumes
+== §6 Check
+containers: []
+networks: []
+any type network: [] volumes: []
+== 1.0 serves after the cleanup
+{"version":"dev-6f8d256"}
+
+200 {"results":[{"command":"echo after-cleanup","output":"after-cleanup\n","exit_code":0,"timed_out":false}]}
+

@@ -1,0 +1,37 @@
+# Rehearsal step 1: 0.6.1 as a typical Swarm stack (two replicas, start-first, rollback on failure, Redis locks).
+services:
+  sandbox:
+    image: daiv-sandbox:0.6.1-local
+    environment:
+      DAIV_SANDBOX_REDIS_URL: redis://redis:6379/0
+      DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/egress_ca.crt
+      DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/egress_ca.key
+      # Stand-ins for 0.6.1's default ghcr.io images, which are not published.
+      DAIV_SANDBOX_EGRESS_PROXY_IMAGE: daiv-sandbox-egress:0.6.1-local
+      DAIV_SANDBOX_BROWSER_IMAGE: daiv-sandbox-browser:0.6.1-local
+    ports:
+      - "8000:8000"
+    secrets:
+      - daiv_sandbox_api_key
+      - source: daiv_sandbox_egress_ca_cert
+        target: egress_ca.crt
+      - source: daiv_sandbox_egress_ca_key
+        target: egress_ca.key
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    deploy:
+      replicas: 2
+      update_config:
+        order: start-first
+        failure_action: rollback
+
+  redis:
+    image: redis:8.6-alpine
+
+secrets:
+  daiv_sandbox_api_key:
+    external: true
+  daiv_sandbox_egress_ca_cert:
+    external: true
+  daiv_sandbox_egress_ca_key:
+    external: true

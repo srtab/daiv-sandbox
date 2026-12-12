@@ -1,0 +1,29 @@
+{
+ "started_at": "2026-12-10T23:20:38+00:00",
+ "runtime": "runc",
+ "quick": false,
+ "kernel": "5.14.0-687.66.1.el9_8.x86_64",
+ "os": "Rocky Linux 9.8 (Blue Onyx)",
+ "cpu": "Intel(R) Xeon(R) Platinum 8280 CPU @ 2.70GHz",
+ "cpus": 4,
+ "mem_total_kib": 16110548,
+ "docker": "29.10.2",
+ "runsc_args": [
+  "--overlay2=none",
+  "--file-access=shared"
+ ],
+ "runsc": "runsc version release-20261130.0",
+ "python": "3.14.7",
+ "git_head": "6f8d256ca9da76f8650fd22c0816993b150264a8",
+ "git_dirty": false,
+ "images": {
+  "daiv-sandbox:dev": "sha256:f7bf34b5d5e7339b61eea8ac4e356a0f590348a2edfb93215d8d5d0f85d0850f",
+  "daiv-sandbox-router:dev": "sha256:40afcb878086925ad2a333adfc4b67571c6ca1e4709821332595736ef0c71471",
+  "daiv-sandbox-test-upstream": "sha256:78bf882772348ea003bb79b2f15feabb5e0884ebf68ecd3924fbc450567b7c4a",
+  "daiv-sandbox-test-bench-sandbox": "sha256:e6e9f56375e826982b82b48ffe8f60dc2cb94ec2bb5807752d7513ecc62785a1",
+  "ghcr.io/srtab/daiv-sandbox:0.6.1": "sha256:ffa3ab8d221cfd437cc6a0eac192e3795ef3c8e1eb098189baa956a9f9bd3aeb",
+  "daiv-sandbox-test-sidecar-baseline:latest": "sha256:2ac8d70f5bae5e4014755a6efd07ecfaba726d7efdf0af034b2df4d546709097",
+  "python:3.14-slim-trixie": null,
+  "alpine:latest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
+ }
+}
