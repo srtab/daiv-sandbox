@@ -1,0 +1,116 @@
+make: Entering directory '<repo>/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "test_b"
+<repo>/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- <repo>/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: <repo>
+configfile: pyproject.toml
+plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 85 items / 71 deselected / 14 selected
+
+poc/tests/e2e/test_browser.py::test_b1_start PASSED                      [  7%]
+poc/tests/e2e/test_browser.py::test_b2_extension PASSED                  [ 14%]
+poc/tests/e2e/test_browser.py::test_b3_profile FAILED                    [ 21%]
+poc/tests/e2e/test_browser.py::test_b4_localhost[no-egress] PASSED       [ 28%]
+poc/tests/e2e/test_browser.py::test_b4_localhost[egress] PASSED          [ 35%]
+poc/tests/e2e/test_browser.py::test_b5_egress_credential PASSED          [ 42%]
+poc/tests/e2e/test_browser.py::test_b6_other_origin PASSED               [ 50%]
+poc/tests/e2e/test_browser.py::test_b7_no_egress PASSED                  [ 57%]
+poc/tests/e2e/test_browser.py::test_b8_no_network PASSED                 [ 64%]
+poc/tests/e2e/test_browser.py::test_b9_cdp PASSED                        [ 71%]
+poc/tests/e2e/test_browser.py::test_b10_stop PASSED                      [ 78%]
+poc/tests/e2e/test_browser.py::test_b11_node_restart PASSED              [ 85%]
+poc/tests/e2e/test_browser.py::test_b12_memory PASSED                    [ 92%]
+poc/tests/e2e/test_browser.py::test_b13_websockets PASSED                [100%]
+
+=================================== FAILURES ===================================
+_______________________________ test_b3_profile ________________________________
+
+api = <httpx.Client object at 0x719973c55be0>
+new_session = <function new_session.<locals>.create at 0x719973e0b8a0>
+
+    @despite_browser_crashes
+    def test_b3_profile(api, new_session):
+        sid = new_session()
+        serve(api, sid)
+        started(api, sid)
+        container = browser_container(sid)
+        urls = [LOCAL, f"{LOCAL}?second"]
+        with cdp(sid) as c:
+            for url in urls:
+                target = c.new_page()
+                despite_network_crashes(container, functools.partial(load, c, target, url))
+    
+        assert sorted(stopped(api, sid)["saved_urls"]) == urls
+>       restored = started(api, sid, archive=None)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+poc/tests/e2e/test_browser.py:326: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+client = <httpx.Client object at 0x719973c55be0>
+sid = 'node-a.78728a0f77cb215ad5ea798d02ece5b6ad4be7d06b433718667a424f086027c7'
+kwargs = {'archive': None}
+
+    def started(client: httpx.Client, sid: str, **kwargs) -> dict:
+        resp = start_browser(client, sid, **{"archive": EXTENSION, "digest": DIGEST, **kwargs})
+>       assert resp.status_code == 200, resp.text
+E       AssertionError: {"detail":"browser not ready in time"}
+E         
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+poc/tests/e2e/test_browser.py:79: AssertionError
+=============================== warnings summary ===============================
+poc/tests/e2e/test_browser.py::test_b6_other_origin
+  <repo>/.venv/lib/python3.14/site-packages/_pytest/python.py:187: UserWarning: attempt 1 failed after Chromium's browser process crashed in ['81e0d0c1d31f']; repeated
+    result = testfunction(**testargs)
+
+poc/tests/e2e/test_browser.py::test_b11_node_restart
+  <repo>/.venv/lib/python3.14/site-packages/_pytest/python.py:187: UserWarning: attempt 1 failed after Chromium's browser process crashed in ['67f125797a39']; repeated
+    result = testfunction(**testargs)
+
+poc/tests/e2e/test_browser.py::test_b11_node_restart
+  <repo>/poc/tests/e2e/test_browser.py:495: UserWarning: attempt 1 overlapped a crash of Chromium's network service; repeated
+    echo = despite_network_crashes(container, functools.partial(page_json, c, target, ECHO))
+
+poc/tests/e2e/test_browser.py::test_b13_websockets
+  <repo>/poc/tests/e2e/test_browser.py:548: UserWarning: Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake
+    warnings.warn("Chromium sent no Sec-Fetch-Site on the same-origin WebSocket handshake", stacklevel=1)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED poc/tests/e2e/test_browser.py::test_b3_profile - AssertionError: {"det...
+===== 1 failed, 13 passed, 71 deselected, 4 warnings in 194.58s (0:03:14) ======
+make: *** [Makefile:79: e2e] Error 1
+make: Leaving directory '<repo>/poc'
+
+
+# Ruling 14: test_b3_profile split into test_b3_profile_restore_two_tabs (xfail, strict) and test_b3_profile_reset.
+# Rerun on runsc with `make -C poc e2e K=test_b3`; these results replace the test_b3_profile result above.
+
+make: Entering directory '<repo>/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "test_b3"
+<repo>/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- <repo>/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: <repo>
+configfile: pyproject.toml
+plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 86 items / 84 deselected / 2 selected
+
+poc/tests/e2e/test_browser.py::test_b3_profile_restore_two_tabs XFAIL    [ 50%]
+poc/tests/e2e/test_browser.py::test_b3_profile_reset PASSED              [100%]
+
+================= 1 passed, 84 deselected, 1 xfailed in 37.06s =================
+make: Leaving directory '<repo>/poc'

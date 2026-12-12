@@ -1,0 +1,28 @@
+services:
+  sentry-capture:
+    image: python:3.14-slim-trixie
+    command: ["python", "-I", "/srv/capture.py"]
+    user: "${CAPTURE_UID}:${CAPTURE_GID}"
+    volumes:
+      - /tmp/claude-1000/s/618090951584/scratchpad/sentry/capture.py:/srv/capture.py:ro
+      - /tmp/claude-1000/s/618090951584/scratchpad/sentry/out:/out
+    networks: [poc-internal]
+    labels:
+      daiv.poc.kind: sentry-capture
+  node-a:
+    environment:
+      POC_REAPER_INTERVAL_SECONDS: "2"
+      POC_SENTRY_DSN: http://pockey@sentry-capture:9999/1
+      POC_SENTRY_TRACES_SAMPLE_RATE: "1.0"
+  node-b:
+    environment:
+      POC_SENTRY_DSN: http://pockey@sentry-capture:9999/1
+      POC_SENTRY_TRACES_SAMPLE_RATE: "1.0"
+  router-1:
+    environment:
+      POC_SENTRY_DSN: http://pockey@sentry-capture:9999/1
+      POC_SENTRY_TRACES_SAMPLE_RATE: "1.0"
+  router-2:
+    environment:
+      POC_SENTRY_DSN: http://pockey@sentry-capture:9999/1
+      POC_SENTRY_TRACES_SAMPLE_RATE: "1.0"

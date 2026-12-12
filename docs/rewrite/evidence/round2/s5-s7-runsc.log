@@ -1,0 +1,33 @@
+start 2026-12-07T14:36:07Z
+ 14:36:07 up 2 days,  3:09,  1 user,  load average: 8,14, 5,25, 5,09
+make: Entering directory '<repo>/poc'
+cd .. && E2E=1 uv run --all-extras pytest poc/tests/e2e --no-cov -v -k "test_s5_fork_bomb or test_s7_egress_flood_isolation"
+<repo>/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- <repo>/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: <repo>
+configfile: pyproject.toml
+plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 67 items / 63 deselected / 4 selected
+
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[default-quota] S5 cpus=None: bomb run exit 0; neighbour fs/ls p95 5.96 -> 8.45 ms (1.42x); bomb sandbox 205.63% cpu, 862 host pids
+PASSED
+poc/tests/e2e/test_security.py::test_s5_fork_bomb[cpu-quota] S5 cpus=1.5: bomb run exit 0; neighbour fs/ls p95 5.63 -> 8.37 ms (1.49x); bomb sandbox 152.74% cpu, 833 host pids
+PASSED
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[default-quota] flood {'ok': 1195, 'refused': 809, 'error': 39}; node-a rss/goroutines before {'node': 'node-a', 'sessions': 2, 'goroutines': 24, 'rss_bytes': 27529216, 'clocksource': 'hpet', 'clock_warning': 'runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late'}, peak {'node': 'node-a', 'sessions': 2, 'goroutines': 50, 'rss_bytes': 31637504, 'clocksource': 'hpet', 'clock_warning': 'runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late'}, after {'node': 'node-a', 'sessions': 2, 'goroutines': 23, 'rss_bytes': 32456704, 'clocksource': 'hpet', 'clock_warning': 'runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late'}
+flood neighbour fs/ls p95 6.64 -> 10.70 ms (1.61x); cpu gracious_keldysh 205.93% / poc-node-a-1 45.94%
+PASSED
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[cpu-quota] flood {'ok': 3715, 'refused': 22, 'error': 0}; node-a rss/goroutines before {'node': 'node-a', 'sessions': 2, 'goroutines': 23, 'rss_bytes': 32456704, 'clocksource': 'hpet', 'clock_warning': 'runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late'}, peak {'node': 'node-a', 'sessions': 2, 'goroutines': 134, 'rss_bytes': 37355520, 'clocksource': 'hpet', 'clock_warning': 'runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late'}, after {'node': 'node-a', 'sessions': 2, 'goroutines': 23, 'rss_bytes': 28827648, 'clocksource': 'hpet', 'clock_warning': 'runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late'}
+flood neighbour fs/ls p95 6.28 -> 8.42 ms (1.34x); cpu affectionate_greider 152.23% / poc-node-a-1 7.86%
+PASSED
+
+================= 4 passed, 63 deselected in 172.48s (0:02:52) =================
+make: Leaving directory '<repo>/poc'
+rc=0
+end 2026-12-07T14:39:01Z
+ 14:39:01 up 2 days,  3:12,  1 user,  load average: 11,47, 8,72, 6,50

@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "not_found",
+    "message": "no such file: /workspace/repo/x"
+  },
+  "matches": [
+    {
+      "line": 7,
+      "path": "/workspace/repo/a.py",
+      "text": "foo bar"
+    }
+  ],
+  "truncated": true
+}

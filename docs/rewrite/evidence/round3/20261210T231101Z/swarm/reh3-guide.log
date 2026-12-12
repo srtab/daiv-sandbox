@@ -1,0 +1,36 @@
+== §1 Check: image
+daiv-sandbox:0.6.1-local
+== §1 Check: gVisor
+exit=0
+== §1 Check: pull 1.0
+Error response from daemon: failed to resolve reference "ghcr.io/srtab/daiv-sandbox:1.0": ghcr.io/srtab/daiv-sandbox:1.0: not found
+exit=1
+== §2 Check: drain
+789f30c442d5
+== §3 one host (Swarm) 2026-12-10T23:27:07.519Z
+DOCKER_GID=994
+Since --detach=false was not specified, tasks will be created in the background.
+In a future release, --detach=false will become the default.
+Updating service rehearsal_redis (id: j2ybrmdwy8thmytzh7v5k57p2)
+Updating service rehearsal_sandbox (id: xtuflrx49gvznau2xjlsxj2if)
+image daiv-sandbox:dev could not be accessed on a registry to record
+its digest. Each node will access daiv-sandbox:dev independently,
+possibly leading to different nodes running different
+versions of the image.
+
+rehearsal_sandbox at 1/1 after 0s
+== §3 Check 2026-12-10T23:27:23.803Z
+ID             NAME                MODE         REPLICAS   IMAGE              PORTS
+j2ybrmdwy8th   rehearsal_redis     replicated   1/1        redis:8.6-alpine   
+xtuflrx49gvz   rehearsal_sandbox   replicated   1/1        daiv-sandbox:dev   *:8000->8000/tcp
+rehearsal_sandbox.1 daiv-sandbox:dev desired=Running current=Running 5 seconds ago err=
+rehearsal_sandbox.1 daiv-sandbox:0.6.1-local desired=Shutdown current=Shutdown 11 seconds ago err=
+rehearsal_sandbox.1 daiv-sandbox:dev desired=Shutdown current=Shutdown 57 seconds ago err=
+rehearsal_sandbox.1 daiv-sandbox:0.6.1-local desired=Shutdown current=Shutdown 58 seconds ago err=
+update_status={"State":"completed","StartedAt":"2026-12-10T23:27:08.772424544Z","CompletedAt":"2026-12-10T23:27:23.032150527Z","Message":"update completed"} user=1001:994
+container ebf1ab064752e2c589e77ec58986cfe3ccefdb2dae023aa01061cc4c5527f11d user=1001:994 mounts=volume:rehearsal_daiv-sandbox-state/var/lib/docker/volumes/rehearsal_daiv-sandbox-state/_data->/var/lib/daiv-sandbox bind:/var/run/docker.sock->/var/run/docker.sock 
+uid=1001(app) gid=994(docker) groups=994(docker)
+total 12
+-r--------. 1 1001 1001   64 Dec 10 23:27 daiv_sandbox_api_key
+-r--------. 1 1001 1001 1854 Dec 10 23:27 egress_ca.crt
+-r--------. 1 1001 1001 3272 Dec 10 23:27 egress_ca.key

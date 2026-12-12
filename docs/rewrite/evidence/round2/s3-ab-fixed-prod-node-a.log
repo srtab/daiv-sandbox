@@ -1,0 +1,2 @@
+2026-12-07T15:48:21.532412779Z sandboxd: 2026/12/07 15:48:21 node: runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late
+2026-12-07T15:48:21.562898547Z sandboxd: 2026/12/07 15:48:21 node node-a (poc-cb3e2a0) listening on :8000

@@ -1,0 +1,11 @@
+{
+  "content": "line\n",
+  "encoding": "utf-8",
+  "end_line": 4,
+  "error": {
+    "code": "not_found",
+    "message": "no such file: /workspace/repo/x"
+  },
+  "total_lines": 5,
+  "truncated": true
+}

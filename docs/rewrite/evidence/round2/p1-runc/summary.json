@@ -1,0 +1,87 @@
+{
+  "runtime": "runc",
+  "quick": false,
+  "started_at": "2026-12-07T17:25:56+00:00",
+  "finished_at": "2026-12-07T18:08:35+00:00",
+  "steps": [
+    {
+      "id": "P1",
+      "script": "p1_fs.py",
+      "argv": ["--images", "python:3.14-slim-trixie", "alpine:latest"],
+      "rc": 0,
+      "seconds": 2551
+    }
+  ],
+  "failed_steps": [],
+  "p1": {
+    "cells": 72,
+    "rerun": 3,
+    "slower": [],
+    "verdict": "not_slower"
+  },
+  "p4": null,
+  "devstack": {
+    "ok": true,
+    "running": [],
+    "ps_before": [
+      "daiv-db\tUp 10 hours (healthy)\t06ee2f706953",
+      "daiv-redis\tUp 10 hours (healthy)\t5732cc228739",
+      "daiv-mailpit\tUp 10 hours (healthy)\t0668542b97b2",
+      "daiv-gitlab\tUp 10 hours (healthy)\taf25077f921d",
+      "daiv-gitlab-runner\tUp 10 hours\t118207f0d917",
+      "daiv-sandbox\tUp 10 hours (healthy)\t72772b5d0d33"
+    ],
+    "ps_after": [
+      "daiv-db\tUp 10 hours (healthy)\t06ee2f706953",
+      "daiv-redis\tUp 10 hours (healthy)\t5732cc228739",
+      "daiv-mailpit\tUp 10 hours (healthy)\t0668542b97b2",
+      "daiv-gitlab\tUp 10 hours (healthy)\taf25077f921d",
+      "daiv-gitlab-runner\tUp 10 hours\t118207f0d917",
+      "daiv-sandbox\tUp 10 hours (healthy)\t72772b5d0d33"
+    ]
+  },
+  "baseline_cleanup": {
+    "started_at": "2026-12-07T17:25:59+00:00",
+    "container": "3b8800b206276a725bfbff1ce664cde83dc88fefeeaaffcd31d5438005e1d153",
+    "image": "sha256:1c004d07a74db7938acac73d4cb34bc72947af10d90f87c3740ef39d33950442",
+    "version": "v0.6.0",
+    "env": {
+      "DAIV_SANDBOX_RUNTIME": "runc",
+      "DAIV_SANDBOX_REAPER_ENABLED": "false",
+      "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+      "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+      "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+      "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+    },
+    "untracked_sandboxes": [],
+    "stopped_at": "2026-12-07T18:08:33+00:00",
+    "tracked_sessions": 0,
+    "invalid_ledger_entries": [],
+    "delete_status": {},
+    "leftovers_removed": [],
+    "container_removed": true
+  },
+  "resources": {
+    "containers": {
+      "new": [
+        "37615da16f353cec4e943a97d074f0abec35a2a537aef40bc5fbbc6891684576",
+        "988674974a9962cbb32cc1599a21e9fbc4c3c80af54f39fb71d9c7d29f08faec",
+        "a0207979e306505066030223978120b6be19b9d06b6a8c12e201fe7b11ccbcc5",
+        "b13221edade01d4b840dc32aec929a42637dfe1b39dd5d18825525c67a7e0cb0"
+      ],
+      "gone": []
+    },
+    "volumes": {
+      "new": ["daiv-21_redis-data"],
+      "gone": []
+    },
+    "networks": {
+      "new": [
+        "8469ab3f59662dfbc792e56655e705f0204fb147d5ebce727088d9fbcec25887"
+      ],
+      "gone": []
+    }
+  },
+  "errors": [],
+  "ok": false
+}

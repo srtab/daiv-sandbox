@@ -1,0 +1,43 @@
+make: Entering directory '<repo>/poc'
+cd <daiv> && POC_URL=http://localhost:9001 PYTHONDONTWRITEBYTECODE=1 \
+	uv run --no-sync pytest -c pyproject.toml --rootdir . <repo>/poc/tests/contract -p no:cacheprovider --no-cov -v -k ""
+============================= test session starts ==============================
+platform linux -- Python 3.14.0, pytest-9.2.0, pluggy-1.7.0 -- <daiv>/.venv/bin/python
+django: version: 6.1.3, settings: daiv.settings.test (from env)
+rootdir: <daiv>
+configfile: pyproject.toml
+plugins: env-1.8.5, httpx-0.36.2, mock-3.17.0, django-4.14.0, platformdirs-4.14.5, anyio-4.16.0, langsmith-0.14.17, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 28 items
+
+test_daiv_client_contract.py::test_get_capabilities PASSED               [  3%]
+test_daiv_client_contract.py::test_start_session_without_egress PASSED   [  7%]
+test_daiv_client_contract.py::test_start_session_with_egress PASSED      [ 10%]
+test_daiv_client_contract.py::test_update_egress PASSED                  [ 14%]
+test_daiv_client_contract.py::test_seed_session PASSED                   [ 17%]
+test_daiv_client_contract.py::test_browser_start_stop PASSED             [ 21%]
+test_daiv_client_contract.py::test_browser_tunnel_reaches_devtools PASSED [ 25%]
+test_daiv_client_contract.py::test_stop_browser_unknown_session_is_empty[no-node] PASSED [ 28%]
+test_daiv_client_contract.py::test_stop_browser_unknown_session_is_empty[node-a] PASSED [ 32%]
+test_daiv_client_contract.py::test_start_browser_unknown_session_is_404[no-node] PASSED [ 35%]
+test_daiv_client_contract.py::test_start_browser_unknown_session_is_404[node-a] PASSED [ 39%]
+test_daiv_client_contract.py::test_fs_ls PASSED                          [ 42%]
+test_daiv_client_contract.py::test_fs_read PASSED                        [ 46%]
+test_daiv_client_contract.py::test_fs_grep PASSED                        [ 50%]
+test_daiv_client_contract.py::test_fs_glob PASSED                        [ 53%]
+test_daiv_client_contract.py::test_fs_write PASSED                       [ 57%]
+test_daiv_client_contract.py::test_fs_edit PASSED                        [ 60%]
+test_daiv_client_contract.py::test_run_commands PASSED                   [ 64%]
+test_daiv_client_contract.py::test_session_exists PASSED                 [ 67%]
+test_daiv_client_contract.py::test_close_session PASSED                  [ 71%]
+test_daiv_client_contract.py::test_bad_api_key_is_403[wrong] PASSED      [ 75%]
+test_daiv_client_contract.py::test_bad_api_key_is_403[missing] PASSED    [ 78%]
+test_daiv_client_contract.py::test_unknown_session_is_404[node-a.0000000000000000000000000000000000000000000000000000000000000000] PASSED [ 82%]
+test_daiv_client_contract.py::test_unknown_session_is_404[node-z.0000000000000000000000000000000000000000000000000000000000000000] PASSED [ 85%]
+test_daiv_client_contract.py::test_unknown_session_is_404[not-a-session] PASSED [ 89%]
+test_daiv_client_contract.py::test_deny_default_egress_without_rules_is_422 PASSED [ 92%]
+test_daiv_client_contract.py::test_held_lock_is_409_and_transient PASSED [ 96%]
+test_daiv_client_contract.py::test_docker_fault_is_503_and_transient PASSED [100%]
+
+======================== 28 passed in 76.93s (0:01:16) =========================
+make: Leaving directory '<repo>/poc'

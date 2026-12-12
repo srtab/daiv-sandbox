@@ -1,0 +1,106 @@
+{
+  "names": [
+    "daiv-db",
+    "daiv-redis",
+    "daiv-mailpit",
+    "daiv-gitlab",
+    "daiv-gitlab-runner",
+    "daiv-sandbox"
+  ],
+  "ps_before": [
+    "daiv-db\tUp About a minute (healthy)\t06ee2f706953",
+    "daiv-redis\tUp About a minute (healthy)\t5732cc228739",
+    "daiv-mailpit\tUp About a minute (healthy)\t0668542b97b2",
+    "daiv-gitlab\tUp About a minute (healthy)\taf25077f921d",
+    "daiv-gitlab-runner\tUp About a minute\t118207f0d917",
+    "daiv-sandbox\tUp About a minute (healthy)\t72772b5d0d33"
+  ],
+  "stopped_at": "2026-12-07T06:44:08+00:00",
+  "running": [
+    "daiv-db",
+    "daiv-redis",
+    "daiv-mailpit",
+    "daiv-gitlab",
+    "daiv-gitlab-runner",
+    "daiv-sandbox"
+  ],
+  "left_alone": {},
+  "stop": {
+    "daiv-sandbox": 0,
+    "daiv-gitlab-runner": 0,
+    "daiv-gitlab": 0,
+    "daiv-mailpit": 0,
+    "daiv-redis": 0,
+    "daiv-db": 0
+  },
+  "start": {
+    "daiv-db": 0,
+    "daiv-redis": 0,
+    "daiv-mailpit": 0,
+    "daiv-gitlab": 0,
+    "daiv-gitlab-runner": 0,
+    "daiv-sandbox": 0
+  },
+  "ready": {
+    "daiv-db": true,
+    "daiv-redis": true,
+    "daiv-mailpit": true,
+    "daiv-gitlab": true,
+    "daiv-gitlab-runner": true,
+    "daiv-sandbox": true
+  },
+  "final_states": {
+    "daiv-db": {
+      "exists": true,
+      "status": "running",
+      "running": true,
+      "paused": false,
+      "health": "healthy"
+    },
+    "daiv-redis": {
+      "exists": true,
+      "status": "running",
+      "running": true,
+      "paused": false,
+      "health": "healthy"
+    },
+    "daiv-mailpit": {
+      "exists": true,
+      "status": "running",
+      "running": true,
+      "paused": false,
+      "health": "healthy"
+    },
+    "daiv-gitlab": {
+      "exists": true,
+      "status": "running",
+      "running": true,
+      "paused": false,
+      "health": "healthy"
+    },
+    "daiv-gitlab-runner": {
+      "exists": true,
+      "status": "running",
+      "running": true,
+      "paused": false,
+      "health": null
+    },
+    "daiv-sandbox": {
+      "exists": true,
+      "status": "running",
+      "running": true,
+      "paused": false,
+      "health": "healthy"
+    }
+  },
+  "ps_after": [
+    "daiv-db\tUp 2 minutes (healthy)\t06ee2f706953",
+    "daiv-redis\tUp 2 minutes (healthy)\t5732cc228739",
+    "daiv-mailpit\tUp 2 minutes (healthy)\t0668542b97b2",
+    "daiv-gitlab\tUp 2 minutes (healthy)\taf25077f921d",
+    "daiv-gitlab-runner\tUp 2 minutes\t118207f0d917",
+    "daiv-sandbox\tUp 2 minutes (healthy)\t72772b5d0d33"
+  ],
+  "restored_at": "2026-12-07T07:54:09+00:00",
+  "ok": true
+}

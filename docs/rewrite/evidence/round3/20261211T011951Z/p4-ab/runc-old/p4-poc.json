@@ -1,0 +1,117 @@
+{
+ "id": "p4",
+ "target": "poc",
+ "url": "http://localhost:9101",
+ "summary": {
+  "local_git_clone": {
+   "gated": true,
+   "n": 5,
+   "errors": 0,
+   "seconds_p50": 3.476872560000004,
+   "bytes_p50": 13021366,
+   "mbps_p50": 3.7437923810471747,
+   "mbps_min": 3.633549691419152
+  },
+  "local_blob_200m": {
+   "gated": true,
+   "n": 5,
+   "errors": 0,
+   "seconds_p50": 2.129123,
+   "bytes_p50": 209715200,
+   "mbps_p50": 98.49839581837217,
+   "mbps_min": 91.96812879691866
+  }
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "finished_at": "2026-12-11T01:26:41+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.476872560000004,
+      "bytes": 13016689
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.129123,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "finished_at": "2026-12-11T01:26:49+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.5841290489998983,
+      "bytes": 13023111
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.047,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "finished_at": "2026-12-11T01:26:56+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.5018101030000253,
+      "bytes": 13021366
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.207299,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "finished_at": "2026-12-11T01:27:03+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.4511065310000504,
+      "bytes": 13021984
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.077035,
+      "bytes": 209715200
+     }
+    ]
+   }
+  },
+  {
+   "round": 5,
+   "finished_at": "2026-12-11T01:27:10+00:00",
+   "data": {
+    "local_git_clone": [
+     {
+      "seconds": 3.411929830999952,
+      "bytes": 13018681
+     }
+    ],
+    "local_blob_200m": [
+     {
+      "seconds": 2.280303,
+      "bytes": 209715200
+     }
+    ]
+   }
+  }
+ ]
+}

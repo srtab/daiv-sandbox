@@ -1,0 +1,80 @@
+{
+  "runtime": "runsc",
+  "quick": false,
+  "started_at": "2026-12-10T00:12:47+00:00",
+  "finished_at": "2026-12-10T01:20:13+00:00",
+  "steps": [
+    {
+      "id": "P1",
+      "script": "p1_fs.py",
+      "argv": ["--images", "python:3.14-slim-trixie", "alpine:latest"],
+      "rc": 0,
+      "seconds": 4035
+    }
+  ],
+  "failed_steps": [],
+  "p1": {
+    "cells": 72,
+    "rerun": 1,
+    "slower": [],
+    "verdict": "not_slower"
+  },
+  "p4": null,
+  "devstack": {
+    "ok": true,
+    "running": [],
+    "ps_before": [
+      "daiv-db\t(absent)",
+      "daiv-redis\t(absent)",
+      "daiv-mailpit\t(absent)",
+      "daiv-gitlab\t(absent)",
+      "daiv-gitlab-runner\t(absent)",
+      "daiv-sandbox\t(absent)"
+    ],
+    "ps_after": [
+      "daiv-db\t(absent)",
+      "daiv-redis\t(absent)",
+      "daiv-mailpit\t(absent)",
+      "daiv-gitlab\t(absent)",
+      "daiv-gitlab-runner\t(absent)",
+      "daiv-sandbox\t(absent)"
+    ]
+  },
+  "baseline_cleanup": {
+    "started_at": "2026-12-10T00:12:51+00:00",
+    "container": "1774f4d81724332546770e78e70fe6c2e09268bf4c8e9a730739d03844cfc2ae",
+    "image": "sha256:ef65d816db0e42e0d8e72208029a89c42d44c953195682734826fb8652002dd3",
+    "version": "v0.6.0",
+    "env": {
+      "DAIV_SANDBOX_RUNTIME": "runsc",
+      "DAIV_SANDBOX_REAPER_ENABLED": "false",
+      "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+      "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+      "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+      "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+    },
+    "untracked_sandboxes": [],
+    "stopped_at": "2026-12-10T01:20:11+00:00",
+    "tracked_sessions": 0,
+    "invalid_ledger_entries": [],
+    "delete_status": {},
+    "leftovers_removed": [],
+    "container_removed": true
+  },
+  "resources": {
+    "containers": {
+      "new": [],
+      "gone": []
+    },
+    "volumes": {
+      "new": [],
+      "gone": []
+    },
+    "networks": {
+      "new": [],
+      "gone": []
+    }
+  },
+  "errors": [],
+  "ok": true
+}

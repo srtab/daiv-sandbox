@@ -1,0 +1,21 @@
+{
+  "started_at": "2026-12-07T05:08:13+00:00",
+  "container": "ff316c4cbf4b939b86f57a2288f31438777749e0e424e67a6b8edbde114a7780",
+  "image": "sha256:aaf9c65c4751ef39b3555f6aa8d1da6be99616b17fc09249778eed92a5b521cc",
+  "version": "v0.6.0",
+  "env": {
+    "DAIV_SANDBOX_RUNTIME": "runsc",
+    "DAIV_SANDBOX_REAPER_ENABLED": "false",
+    "DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/run/secrets/poc-egress/egress-ca.crt",
+    "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/run/secrets/poc-egress/egress-ca.key",
+    "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "poc-egress",
+    "DAIV_SANDBOX_EGRESS_PROXY_IMAGE": "poc-sidecar-baseline:latest"
+  },
+  "untracked_sandboxes": [],
+  "stopped_at": "2026-12-07T06:42:29+00:00",
+  "tracked_sessions": 201,
+  "invalid_ledger_entries": [],
+  "delete_status": {},
+  "leftovers_removed": [],
+  "container_removed": true
+}

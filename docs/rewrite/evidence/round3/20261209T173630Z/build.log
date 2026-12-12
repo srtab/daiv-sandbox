@@ -1,0 +1,522 @@
+docker build -f egress_proxy/Dockerfile -t ghcr.io/srtab/daiv-sandbox-egress:dev .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.53kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/mitmproxy/mitmproxy:12.1.2
+#2 DONE 0.6s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 181B done
+#3 DONE 0.0s
+
+#4 [1/5] FROM docker.io/mitmproxy/mitmproxy:12.1.2@sha256:0d7b2a14b4a71a908cd6f31b8f50e29bbc5c8720fe6caa706acf782da558e5c7
+#4 resolve docker.io/mitmproxy/mitmproxy:12.1.2@sha256:0d7b2a14b4a71a908cd6f31b8f50e29bbc5c8720fe6caa706acf782da558e5c7 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 517B done
+#5 DONE 0.0s
+
+#6 [2/5] COPY daiv_sandbox/egress/policy.py /addon/policy.py
+#6 CACHED
+
+#7 [3/5] COPY daiv_sandbox/egress/constants.py /addon/constants.py
+#7 CACHED
+
+#8 [4/5] COPY daiv_sandbox/egress/addon.py /addon/addon.py
+#8 CACHED
+
+#9 [5/5] RUN mkdir -p /run/egress && chown 1000:1000 /run/egress
+#9 CACHED
+
+#10 exporting to image
+#10 exporting layers done
+#10 exporting manifest sha256:44211a320f9470088c3ec005053eee70460456ffc132b64cbca813fd4991327a done
+#10 exporting config sha256:e8846c731826ed14c649fd1ed6b4ef1a73a1ac82518c2118f05dfa2763105434 done
+#10 exporting attestation manifest sha256:332127cf932c6069c085f9224eea0d743a1944631356335c658f1791d695792b done
+#10 exporting manifest list sha256:cc39a98fdde903f149372aee07b56303a5f013a56880d5cea6cf9b74b744c4ad done
+#10 naming to ghcr.io/srtab/daiv-sandbox-egress:dev done
+#10 unpacking to ghcr.io/srtab/daiv-sandbox-egress:dev done
+#10 DONE 0.1s
+make: Entering directory '/home/poc/daiv-sandbox/poc'
+./scripts/gen-ca.sh
+secrets in /home/poc/daiv-sandbox/poc/.secrets
+install -D -m 0644 ../benchmarks/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz testinfra/context/django.tar.gz
+install -D -m 0644 .secrets/upstream-ca.crt testinfra/context/upstream-ca.crt
+set -e; for t in sandboxd router dialer; do \
+	docker build --network host --build-arg VERSION=poc-17bbab6 --build-arg DOCKER_GID=994 --target $t -t poc-$t .; done
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.28kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.6s
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.6s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 205B done
+#4 DONE 0.0s
+
+#5 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 854.50kB 0.0s done
+#7 DONE 0.0s
+
+#8 [sandboxd 2/3] COPY --from=build /out/sandboxd /usr/local/bin/sandboxd
+#8 CACHED
+
+#9 [build 3/7] COPY go.mod go.sum ./
+#9 CACHED
+
+#10 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-17bbab6     -X github.com/srtab/daiv-sandbox/poc/internal/node.defaultBrowserImage=poc-browser" -o /out/ ./cmd/...
+#10 CACHED
+
+#11 [build 2/7] WORKDIR /src
+#11 CACHED
+
+#12 [build 6/7] COPY internal ./internal
+#12 CACHED
+
+#13 [sandboxd 1/3] RUN g=$(getent group "994" | cut -d: -f1) || true;     if [ -z "$g" ]; then groupadd -g "994" docker; g=docker; fi;     usermod -aG "$g" poc
+#13 CACHED
+
+#14 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#14 CACHED
+
+#15 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#15 CACHED
+
+#16 [build 5/7] COPY cmd ./cmd
+#16 CACHED
+
+#17 [sandboxd 3/3] COPY --from=build /out/daiv-agent /usr/local/lib/poc/daiv-agent
+#17 CACHED
+
+#18 exporting to image
+#18 exporting layers done
+#18 exporting manifest sha256:48473db93266d36054890b61db2df762e5967b67cb814dbac1c8164e9c56a9bd done
+#18 exporting config sha256:92c786a4aa0c41dbb990bc5e18e151c7b4135b10f70a43294d1df1ffdc748250 done
+#18 exporting attestation manifest sha256:0c6d7f06b644052d8969d52be69145b9b9766811915b3d181c132a856bf71843 done
+#18 exporting manifest list sha256:7226b9a8fe10548a03997261b11cb25242fcdee3a93e8db4d20cd7e17b672cb2 done
+#18 naming to docker.io/library/poc-sandboxd:latest done
+#18 unpacking to docker.io/library/poc-sandboxd:latest done
+#18 DONE 0.0s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.28kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:trixie-slim
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#3 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/debian:trixie-slim
+#2 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 205B done
+#4 DONE 0.0s
+
+#5 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 14.96kB done
+#7 DONE 0.0s
+
+#8 [build 6/7] COPY internal ./internal
+#8 CACHED
+
+#9 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#9 CACHED
+
+#10 [build 3/7] COPY go.mod go.sum ./
+#10 CACHED
+
+#11 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#11 CACHED
+
+#12 [build 2/7] WORKDIR /src
+#12 CACHED
+
+#13 [build 5/7] COPY cmd ./cmd
+#13 CACHED
+
+#14 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-17bbab6     -X github.com/srtab/daiv-sandbox/poc/internal/node.defaultBrowserImage=poc-browser" -o /out/ ./cmd/...
+#14 CACHED
+
+#15 [router 1/1] COPY --from=build /out/router /usr/local/bin/router
+#15 CACHED
+
+#16 exporting to image
+#16 exporting layers done
+#16 exporting manifest sha256:f0511ba6fc453b531967b8f4d1c990b64024c51be8de2c106a733f6318969992 done
+#16 exporting config sha256:0436a12d7c76954bc7ef1080629b74224d4402794826abeaba1300313c5e6787 done
+#16 exporting attestation manifest sha256:25554a18f6f26ae115ec8e942062805c4a1a6aacd83b9edb7d272be53d6b34f9 done
+#16 exporting manifest list sha256:9132e18bf5cf9785a093b3fdaeef81b994375cbb6a781d65fcbadaddb2ed79e4 done
+#16 naming to docker.io/library/poc-router:latest done
+#16 unpacking to docker.io/library/poc-router:latest done
+#16 DONE 0.0s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.28kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/debian:trixie-slim
+#3 DONE 0.2s
+
+#2 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#2 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 205B done
+#4 DONE 0.0s
+
+#5 [base 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 14.96kB done
+#7 DONE 0.0s
+
+#8 [base 2/2] RUN groupadd -g 10001 poc && useradd -u 10001 -g poc -M -d /nonexistent -s /usr/sbin/nologin poc     && install -d -o poc -g poc -m 0750 /run/poc-dialer /var/lib/poc     && apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+#8 CACHED
+
+#9 [build 6/7] COPY internal ./internal
+#9 CACHED
+
+#10 [build 7/7] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath     -ldflags="-s -w -X github.com/srtab/daiv-sandbox/poc/internal/obs.Version=poc-17bbab6     -X github.com/srtab/daiv-sandbox/poc/internal/node.defaultBrowserImage=poc-browser" -o /out/ ./cmd/...
+#10 CACHED
+
+#11 [build 2/7] WORKDIR /src
+#11 CACHED
+
+#12 [build 3/7] COPY go.mod go.sum ./
+#12 CACHED
+
+#13 [build 5/7] COPY cmd ./cmd
+#13 CACHED
+
+#14 [build 4/7] RUN --mount=type=cache,target=/go/pkg/mod go mod download
+#14 CACHED
+
+#15 [dialer 1/1] COPY --from=build /out/egress-dialer /usr/local/bin/egress-dialer
+#15 CACHED
+
+#16 exporting to image
+#16 exporting layers done
+#16 exporting manifest sha256:33f8181016def7211b01e1034631a9f47d63ee73d71711651befddbf2be14074 done
+#16 exporting config sha256:f75a528e6644093cdb737a48dc609b7b683d53bcb685b581b323319da87ef2a2 done
+#16 exporting attestation manifest sha256:24ce5382f53d08f2e0e9d060dd417bc786f87168dbf4d1e8b8d48eb82d17721c done
+#16 exporting manifest list sha256:4f94247c71fdb8cf19315d03e0670abd323f1473b9e9ed7fd78dec13387f3441 done
+#16 naming to docker.io/library/poc-dialer:latest done
+#16 unpacking to docker.io/library/poc-dialer:latest done
+#16 DONE 0.0s
+set -e; for t in upstream bench-sandbox; do \
+	docker build --network host -f testinfra/Dockerfile --target $t -t poc-$t .; done
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.56kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:trixie-slim
+#2 DONE 0.2s
+
+#3 [internal] load metadata for docker.io/library/golang:1.25-trixie
+#3 DONE 0.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 205B done
+#4 DONE 0.0s
+
+#5 [git 1/2] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#5 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/5] FROM docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73
+#6 resolve docker.io/library/golang:1.25-trixie@sha256:2c4c60ef415fbfa5e90300722293bef36c5e63fae17570ce18f580af933dbd73 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 10.93MB 0.1s done
+#7 DONE 0.1s
+
+#8 [upstream 1/2] COPY --from=django-repo /srv/git /srv/git
+#8 CACHED
+
+#9 [build 3/5] COPY go.mod go.sum ./
+#9 CACHED
+
+#10 [build 4/5] COPY testinfra/echo-upstream ./testinfra/echo-upstream
+#10 CACHED
+
+#11 [django-repo 1/2] COPY testinfra/context/django.tar.gz /tmp/django.tar.gz
+#11 CACHED
+
+#12 [build 2/5] WORKDIR /src
+#12 CACHED
+
+#13 [build 5/5] RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/echo-upstream ./testinfra/echo-upstream
+#13 CACHED
+
+#14 [git 2/2] RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+#14 CACHED
+
+#15 [django-repo 2/2] RUN mkdir /tmp/django     && tar -xzf /tmp/django.tar.gz -C /tmp/django --strip-components=1     && git -C /tmp/django init -q -b main     && git -C /tmp/django add -A     && git -C /tmp/django -c user.name=poc -c user.email=poc@upstream.poc.test commit -q -m "django a2f8a4a6f9ac"     && git clone -q --bare /tmp/django /srv/git/django.git
+#15 CACHED
+
+#16 [upstream 2/2] COPY --from=build /out/echo-upstream /usr/local/bin/echo-upstream
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:30bb67839b604074d39c301ee16a20d6242ad066c02d6f4033e1795b7d2b7085 done
+#17 exporting config sha256:3e23bee8dcdf45d4deb3c96538a989f496c3a73480fa7cd2795437861857928d done
+#17 exporting attestation manifest sha256:b8d1d8376fc6b11ac478d5d32a7ab12758b6a741af5175163c28e59d4dcf112d done
+#17 exporting manifest list sha256:a7661782696e901eedddb567ec609d43f22b981e781813140721ee4d2135f2d9 done
+#17 naming to docker.io/library/poc-upstream:latest done
+#17 unpacking to docker.io/library/poc-upstream:latest done
+#17 DONE 0.0s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.56kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.14-slim-trixie
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 205B done
+#3 DONE 0.0s
+
+#4 [bench-sandbox 1/2] FROM docker.io/library/python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
+#4 resolve docker.io/library/python:3.14-slim-trixie@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58 0.0s done
+#4 DONE 0.0s
+
+#5 [bench-sandbox 2/2] RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git procps     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 exporting to image
+#6 exporting layers done
+#6 exporting manifest sha256:103ce6209b320a1b8b892c5712943ee7d891d55f7c1003d8bc5dc07daae057d7 done
+#6 exporting config sha256:07b8f24cc3599a55934a7a100b94e019e7d2a71898201a681c62da25e82fb5f9 done
+#6 exporting attestation manifest sha256:3b47dbb076f20fb740f9f776a7d1e7a845b171d50703b6e57d1d15038210d3de done
+#6 exporting manifest list sha256:94fb7b681dc5f7c1f75bdb34f9fe611902f353d9a5644ed6279d43d49692fe44 done
+#6 naming to docker.io/library/poc-bench-sandbox:latest done
+#6 unpacking to docker.io/library/poc-bench-sandbox:latest done
+#6 DONE 0.0s
+docker build --network host -f testinfra/Dockerfile --target scratch-image -t poc-scratch .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.56kB done
+#1 DONE 0.0s
+
+#2 [internal] load .dockerignore
+#2 transferring context: 205B done
+#2 DONE 0.0s
+
+#3 [internal] preparing inline document
+#3 DONE 0.0s
+
+#4 [scratch-image 1/1] COPY <<EOF /poc-scratch
+#4 CACHED
+
+#5 exporting to image
+#5 exporting layers done
+#5 exporting manifest sha256:c8d1a806d7e279260ffa67c6bd348ab3c40921c6cd1ff858500f541667de9c7c done
+#5 exporting config sha256:4125bde29f8694e00abfa334c055aaa8a547e9e9fb5ecbd1789b8dd6dd4cd8a1 done
+#5 exporting attestation manifest sha256:035abbd780a8db43ebdd577aec4ec71380e9e04d7b94f5c939a23d9d478a7ea0 done
+#5 exporting manifest list sha256:b7daa22fbaafd7bf383afc708a6c4791add7f6e76304045546cb8f23e1fc98f1 done
+#5 naming to docker.io/library/poc-scratch:latest done
+#5 unpacking to docker.io/library/poc-scratch:latest done
+#5 DONE 0.0s
+docker build --network host -f browser/Dockerfile -t poc-browser .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.30kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:trixie-slim
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 205B done
+#3 DONE 0.0s
+
+#4 [1/5] FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+#4 resolve docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 14.00kB done
+#5 DONE 0.0s
+
+#6 [2/5] RUN apt-get update   && apt-get install -y --no-install-recommends   chromium   libnss3-tools   python3   ca-certificates   fonts-dejavu-core   fonts-liberation   fonts-noto-color-emoji   && apt-get clean   && rm -rf /var/lib/apt/lists/* /var/cache/*   && groupadd --gid 1000 browser   && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/browser --shell /usr/sbin/nologin browser   && mkdir -p /profile /opt/daiv/extension /etc/chromium/policies/managed   && chown 1000:1000 /profile /opt/daiv/extension
+#6 CACHED
+
+#7 [3/5] COPY browser/policies/daiv.json /etc/chromium/policies/managed/daiv.json
+#7 CACHED
+
+#8 [4/5] COPY browser/launch.py browser/save_tabs.py /opt/daiv/
+#8 CACHED
+
+#9 [5/5] WORKDIR /home/browser
+#9 CACHED
+
+#10 exporting to image
+#10 exporting layers done
+#10 exporting manifest sha256:b392da2ad33e0f4202ac9294082782fca718cdac503f09d538a844c98fd9f8e4 done
+#10 exporting config sha256:610896de9c232ca78fe8c007bfd664f610c989d8b70f16f9b1c3fe391d92e599 done
+#10 exporting attestation manifest sha256:5f3ef8d9cc4ae79ae0d71603ad64bd896c2fba65761fc2ebb7bc1b516ed77fd7 done
+#10 exporting manifest list sha256:16412ce9b5ecf44bb95e939bf9b62877d048a780737e5ff83034f74d91deaaf8 done
+#10 naming to docker.io/library/poc-browser:latest done
+#10 unpacking to docker.io/library/poc-browser:latest done
+#10 DONE 0.0s
+docker build --network host -f testinfra/Dockerfile --target sidecar-baseline -t poc-sidecar-baseline .
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.56kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/srtab/daiv-sandbox-egress:dev
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 205B done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 transferring context: 1.47kB done
+#4 DONE 0.0s
+
+#5 [sidecar-baseline 1/2] FROM ghcr.io/srtab/daiv-sandbox-egress:dev@sha256:cc39a98fdde903f149372aee07b56303a5f013a56880d5cea6cf9b74b744c4ad
+#5 resolve ghcr.io/srtab/daiv-sandbox-egress:dev@sha256:cc39a98fdde903f149372aee07b56303a5f013a56880d5cea6cf9b74b744c4ad 0.0s done
+#5 DONE 0.0s
+
+#6 [sidecar-baseline 2/2] RUN --mount=type=bind,source=testinfra/context/upstream-ca.crt,target=/tmp/upstream-ca.crt     cat "$(python3 -c 'import certifi; print(certifi.where())')" /tmp/upstream-ca.crt >/addon/upstream-trust.pem     && chmod 0644 /addon/upstream-trust.pem
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:4a9977abd9351e6cad4a44b0817f3ee7e88970fe9dbffceb0bd805434d0f7c8b done
+#7 exporting config sha256:db6359ba6cbef805ad143d7964582fcbe30a1d1ec12ba0faed2180c19f017c90 done
+#7 exporting attestation manifest sha256:9fad863aed8137f417fa0079740eb8851f15f5adc32e54adab403ba7f569f5f9 done
+#7 exporting manifest list sha256:6a3fd5fc2363bc42bdfac0da4f0a665ca697283c36df3a36ea05ec974517341b done
+#7 naming to docker.io/library/poc-sidecar-baseline:latest done
+#7 unpacking to docker.io/library/poc-sidecar-baseline:latest done
+#7 DONE 0.0s
+set -e; out=$(docker run --rm --entrypoint id poc-sandboxd); echo "$out"; \
+	echo "$out" | grep -q "[^0-9]994(" \
+	|| { echo "poc-sandboxd: user poc is not in a group with GID 994" >&2; exit 1; }
+uid=10001(poc) gid=10001(poc) groups=10001(poc),994(docker)
+set -e; for i in sandboxd router dialer; do \
+	hc=$(docker inspect -f '{{json .Config.Healthcheck}}' poc-$i); echo "poc-$i healthcheck: $hc"; \
+	case "$hc" in ""|null) echo "poc-$i has no HEALTHCHECK" >&2; exit 1;; esac; \
+	docker run --rm --entrypoint test poc-$i -s /etc/ssl/certs/ca-certificates.crt; done
+poc-sandboxd healthcheck: {"Test":["CMD","sandboxd","healthcheck"],"Interval":10000000000,"Timeout":5000000000,"StartPeriod":20000000000}
+poc-router healthcheck: {"Test":["CMD","router","healthcheck"],"Interval":10000000000,"Timeout":5000000000,"StartPeriod":20000000000}
+poc-dialer healthcheck: {"Test":["CMD","egress-dialer","healthcheck"],"Interval":10000000000,"Timeout":5000000000,"StartPeriod":20000000000}
+make: Leaving directory '/home/poc/daiv-sandbox/poc'
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.73kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/astral-sh/uv:latest
+#2 DONE 0.5s
+
+#3 [internal] load metadata for docker.io/library/python:3.14.7-slim-bookworm
+#3 DONE 0.5s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 181B done
+#4 DONE 0.0s
+
+#5 [app-compiler 1/5] FROM docker.io/library/python:3.14.7-slim-bookworm@sha256:82bc3c539b8813ada9d68c63b40158fa002f7f33de9bf3312a3dfdc0620dff56
+#5 resolve docker.io/library/python:3.14.7-slim-bookworm@sha256:82bc3c539b8813ada9d68c63b40158fa002f7f33de9bf3312a3dfdc0620dff56 0.0s done
+#5 DONE 0.0s
+
+#6 FROM ghcr.io/astral-sh/uv:latest@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af
+#6 resolve ghcr.io/astral-sh/uv:latest@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 493.57kB 0.0s done
+#7 DONE 0.0s
+
+#8 [python-builder 5/6] WORKDIR /home/app
+#8 CACHED
+
+#9 [app-compiler 4/5] RUN uv venv .venv --relocatable
+#9 CACHED
+
+#10 [python-builder 2/6] RUN apt-get update   && apt-get install -y --no-install-recommends   curl   && apt-get purge -y --auto-remove   -o APT::AutoRemove::RecommendsImportant=0   -o APT::Autoremove::SuggestsImportant=0   && apt-get clean   && rm -rf /var/lib/apt/lists/* /var/cache/*   && addgroup --gid 994 docker   && addgroup --system --gid 1001 app   && adduser --system --ingroup app --uid 1001 --home /home/app app   && adduser app docker
+#10 CACHED
+
+#11 [app-compiler 2/5] RUN apt-get update   && apt-get install -y --no-install-recommends   build-essential
+#11 CACHED
+
+#12 [python-builder 4/6] COPY --chown=app:app ./daiv_sandbox /home/app/daiv_sandbox
+#12 CACHED
+
+#13 [app-compiler 5/5] RUN --mount=type=cache,target=/root/.cache/uv     --mount=type=bind,source=uv.lock,target=uv.lock     --mount=type=bind,source=pyproject.toml,target=pyproject.toml     uv sync --frozen --no-editable --no-group dev --no-install-project
+#13 CACHED
+
+#14 [python-builder 3/6] COPY --chown=app:app --from=app-compiler /.venv /home/app/.venv
+#14 CACHED
+
+#15 [app-compiler 3/5] COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+#15 CACHED
+
+#16 [python-builder 6/6] RUN python -m compileall daiv_sandbox
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:78e6c0d4ed4d88fe068f4ee2494cb8ca93e9a12ecee69f8f492c6dbc5de40444 done
+#17 exporting config sha256:5b0f354f67407756a91bfdb195985d9e2c5f84660b07f5d5e1538088b57821d9 done
+#17 exporting attestation manifest sha256:e0794d6618008380d9f023d1bd8dec282d2a540f7e3d6512e8e90c43ab46c6a8 done
+#17 exporting manifest list sha256:a3f9b10489d57587dd24cc660e1dcd77cb5da1a371bf7c29d086f49a544e6445 done
+#17 naming to docker.io/library/poc-baseline-service:latest done
+#17 unpacking to docker.io/library/poc-baseline-service:latest done
+#17 DONE 0.0s
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - UndefinedVar: Usage of undefined variable '$PYTHONPATH' (line 58)

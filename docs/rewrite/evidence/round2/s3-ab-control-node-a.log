@@ -1,0 +1,53 @@
+2026-12-07T15:23:58.115026367Z sandboxd: 2026/12/07 15:23:58 node node-a (poc-4865bd2-ab4s) listening on :8000
+2026-12-07T15:25:04.563814283Z sandboxd: 2026/12/07 15:25:04 egress: session "node-a.f65490a6667ebbbad120a54e4ccc347400ecac879dac36a35416d0a07dab4b51": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:04.637562930Z sandboxd: 2026/12/07 15:25:04 egress: session "node-a.f65490a6667ebbbad120a54e4ccc347400ecac879dac36a35416d0a07dab4b51": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:04.743898494Z sandboxd: 2026/12/07 15:25:04 egress: session "node-a.f65490a6667ebbbad120a54e4ccc347400ecac879dac36a35416d0a07dab4b51": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:04.781539825Z sandboxd: 2026/12/07 15:25:04 egress: session "node-a.f65490a6667ebbbad120a54e4ccc347400ecac879dac36a35416d0a07dab4b51": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:09.017024690Z sandboxd: 2026/12/07 15:25:09 egress: session "node-a.c593e0d856c59da024ec7fdb5a1681781817bc3bb720dcfeca1a6fdaf52f39ab": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:09.162389420Z sandboxd: 2026/12/07 15:25:09 egress: session "node-a.c593e0d856c59da024ec7fdb5a1681781817bc3bb720dcfeca1a6fdaf52f39ab": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:09.192960692Z sandboxd: 2026/12/07 15:25:09 egress: session "node-a.c593e0d856c59da024ec7fdb5a1681781817bc3bb720dcfeca1a6fdaf52f39ab": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:09.352627435Z sandboxd: 2026/12/07 15:25:09 egress: session "node-a.c593e0d856c59da024ec7fdb5a1681781817bc3bb720dcfeca1a6fdaf52f39ab": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:09.476257263Z sandboxd: 2026/12/07 15:25:09 egress: session "node-a.c593e0d856c59da024ec7fdb5a1681781817bc3bb720dcfeca1a6fdaf52f39ab": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.735247424Z sandboxd: 2026/12/07 15:25:37 docker: agent attach 9ed54b4524fc: daiv-agent: 2026/12/07 15:25:37 write /dev/stdout: splice: connection reset by peer
+2026-12-07T15:25:37.746107262Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746142463Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746152450Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746159644Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746181574Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746189676Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746197917Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746225086Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746230324Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746235981Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:37.746240661Z sandboxd: 2026/12/07 15:25:37 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:39.038362731Z sandboxd: 2026/12/07 15:25:39 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:25:39.142351109Z sandboxd: 2026/12/07 15:25:39 egress: session "node-a.9ed54b4524fc3aa3a064cedd7886fc3eaeaa6197eabac4b8ef9655855da04f7b": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:26:28.366604175Z sandboxd: 2026/12/07 15:26:28 egress: session "node-a.53f93d0da69dd4aa14963d074c18ae6c35403955acdeaa18438e01e466978a80": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:26:28.366637350Z sandboxd: 2026/12/07 15:26:28 egress: session "node-a.53f93d0da69dd4aa14963d074c18ae6c35403955acdeaa18438e01e466978a80": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:26:28.366646290Z sandboxd: 2026/12/07 15:26:28 egress: session "node-a.53f93d0da69dd4aa14963d074c18ae6c35403955acdeaa18438e01e466978a80": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:26:28.366656627Z sandboxd: 2026/12/07 15:26:28 egress: session "node-a.53f93d0da69dd4aa14963d074c18ae6c35403955acdeaa18438e01e466978a80": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:26:37.440451294Z sandboxd: 2026/12/07 15:26:37 node: POST /session/node-a.53f93d0da69dd4aa14963d074c18ae6c35403955acdeaa18438e01e466978a80/: driver: sandbox unavailable: EOF
+2026-12-07T15:28:17.674883551Z sandboxd: 2026/12/07 15:28:17 docker: agent attach 503f0c306b9d: daiv-agent: 2026/12/07 15:28:17 write /dev/stdout: splice: connection reset by peer
+2026-12-07T15:28:17.698767849Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.698825539Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.698839437Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.698918080Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.698939102Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.698970112Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.698993789Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.699061326Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.699072221Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.699084095Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.699090939Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:17.699099390Z sandboxd: 2026/12/07 15:28:17 egress: session "node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:28:18.269908797Z sandboxd: 2026/12/07 15:28:18 node: POST /session/node-a.503f0c306b9d5e090a520c638941499e6ddead02d245b3eb77c407634dc9704e/: driver: sandbox unavailable: EOF
+2026-12-07T15:29:18.987319673Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987364093Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987372544Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987380715Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987389864Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987404042Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987412982Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987422551Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987431071Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:29:18.987440011Z sandboxd: 2026/12/07 15:29:18 egress: session "node-a.f40c02492027b0e8515f1f7bf475477eaef8aba731257668f241d71637ba8d29": TLS handshake for "upstream.poc.test": EOF

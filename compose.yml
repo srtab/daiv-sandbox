@@ -1,0 +1,170 @@
+# Two routers and two nodes on the host Docker daemon. make ca images up; make down.
+name: daiv-sandbox-dev
+
+x-node-env: &node-env
+  DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
+  DAIV_SANDBOX_RUNTIME: ${DAIV_SANDBOX_RUNTIME:-auto}
+  DAIV_SANDBOX_AGENT_DELIVERY: ${DAIV_SANDBOX_AGENT_DELIVERY:-volume}
+  DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE: ${DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE:-}
+  DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS: ${DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS:-15}
+  DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS: ${DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS:-10}
+  DAIV_SANDBOX_DEFAULT_CPUS: ${DAIV_SANDBOX_DEFAULT_CPUS:-2}
+  DAIV_SANDBOX_BROWSER_IMAGE:
+  DAIV_SANDBOX_BROWSER_PIDS_LIMIT: ${DAIV_SANDBOX_BROWSER_PIDS_LIMIT:-}
+  DAIV_SANDBOX_REAPER_ENABLED: ${DAIV_SANDBOX_REAPER_ENABLED:-true}
+  DAIV_SANDBOX_REAPER_INTERVAL_SECONDS: ${DAIV_SANDBOX_REAPER_INTERVAL_SECONDS:-600}
+  DAIV_SANDBOX_SESSION_GRACE_SECONDS: ${DAIV_SANDBOX_SESSION_GRACE_SECONDS:-21600}
+  DAIV_SANDBOX_MAX_STOPPED_SESSIONS: ${DAIV_SANDBOX_MAX_STOPPED_SESSIONS:-30}
+  DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS: ${DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS:-14400}
+  DAIV_SANDBOX_STATE_DIR: /var/lib/daiv-sandbox
+  DAIV_SANDBOX_EGRESS_CA_CERT_FILE: /run/secrets/daiv-sandbox/egress-ca.crt
+  DAIV_SANDBOX_EGRESS_CA_KEY_FILE: /run/secrets/daiv-sandbox/egress-ca.key
+  DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE: /run/secrets/daiv-sandbox/upstream-ca.crt
+  DAIV_SANDBOX_EGRESS_PROXY_NETWORK: daiv-sandbox-dev-egress
+  DAIV_SANDBOX_ROUTERS: router-1:8000,router-2:8000
+
+x-node: &node
+  image: daiv-sandbox:dev
+  secrets:
+    - { source: node-api-key, target: /run/secrets/daiv-sandbox/node-api-key }
+    - { source: egress-ca.crt, target: /run/secrets/daiv-sandbox/egress-ca.crt }
+    - { source: egress-ca.key, target: /run/secrets/daiv-sandbox/egress-ca.key }
+    - {
+        source: upstream-ca.crt,
+        target: /run/secrets/daiv-sandbox/upstream-ca.crt,
+      }
+  command:
+    - sh
+    - -c
+    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/daiv-sandbox/node-api-key) exec sandboxd
+  group_add: ["${DOCKER_GID:-999}", "${SECRETS_GID:-1000}"]
+  networks: [daiv-sandbox-internal]
+  healthcheck:
+    test: ["CMD", "sandboxd", "healthcheck"]
+    interval: 2s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+
+x-router: &router
+  image: daiv-sandbox-router:dev
+  command:
+    - sh
+    - -c
+    - DAIV_SANDBOX_API_KEY=$$(cat /run/secrets/daiv-sandbox/api-key) DAIV_SANDBOX_NODE_API_KEY=$$(cat /run/secrets/daiv-sandbox/node-api-key) exec router
+  environment:
+    DAIV_SANDBOX_LOG_LEVEL: ${DAIV_SANDBOX_LOG_LEVEL:-info}
+  group_add: ["${SECRETS_GID:-1000}"]
+  secrets:
+    - { source: api-key, target: /run/secrets/daiv-sandbox/api-key }
+    - { source: node-api-key, target: /run/secrets/daiv-sandbox/node-api-key }
+  networks: [daiv-sandbox-internal]
+  healthcheck:
+    test: ["CMD", "router", "healthcheck"]
+    interval: 2s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+
+services:
+  router-1:
+    <<: *router
+    ports: ["127.0.0.1:9001:8000"]
+
+  router-2:
+    <<: *router
+    ports: ["127.0.0.1:9002:8000"]
+
+  node-a:
+    <<: *node
+    environment:
+      <<: *node-env
+      DAIV_SANDBOX_NODE: node-a
+      DAIV_SANDBOX_ADVERTISE_URL: http://node-a:8000
+      DOCKER_HOST: ${E2E_NODE_A_DOCKER_HOST:-unix:///var/run/docker.sock}
+    ports: ["127.0.0.1:9101:8000"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - state-a:/var/lib/daiv-sandbox
+      - docker-fault:/run/daiv-sandbox-docker
+
+  node-b:
+    <<: *node
+    environment:
+      <<: *node-env
+      DAIV_SANDBOX_NODE: node-b
+      DAIV_SANDBOX_ADVERTISE_URL: http://node-b:8000
+    ports: ["127.0.0.1:9102:8000"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - state-b:/var/lib/daiv-sandbox
+
+  # R5 points node-a at this forwarder (E2E_NODE_A_DOCKER_HOST) and stops it to take Docker away.
+  docker-fault:
+    image: python:3.14-slim-trixie
+    profiles: [fault]
+    init: true
+    network_mode: none
+    command:
+      [
+        "python3",
+        "/docker_forward.py",
+        "/run/daiv-sandbox-docker/docker.sock",
+        "/var/run/docker.sock",
+        "${DOCKER_GID:-999}",
+      ]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docker-fault:/run/daiv-sandbox-docker
+      - ./testinfra/docker_forward.py:/docker_forward.py:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import socket; socket.socket(socket.AF_UNIX).connect('/run/daiv-sandbox-docker/docker.sock')",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+
+  redis:
+    image: alpine:latest
+    command: ["nc", "-lk", "-p", "6379", "-e", "cat"]
+    init: true
+    networks: [daiv-sandbox-internal]
+
+  upstream:
+    image: daiv-sandbox-test-upstream
+    init: true
+    secrets:
+      - { source: upstream.crt, target: /run/secrets/daiv-sandbox/upstream.crt }
+      - { source: upstream.key, target: /run/secrets/daiv-sandbox/upstream.key }
+    networks:
+      daiv-sandbox-egress:
+        aliases: [upstream.sandbox.test]
+
+networks:
+  daiv-sandbox-internal:
+    name: daiv-sandbox-internal
+  daiv-sandbox-egress:
+    name: daiv-sandbox-dev-egress
+
+secrets:
+  api-key: { file: ./.secrets/api-key }
+  node-api-key: { file: ./.secrets/node-api-key }
+  egress-ca.crt: { file: ./.secrets/egress-ca.crt }
+  egress-ca.key: { file: ./.secrets/egress-ca.key }
+  upstream-ca.crt: { file: ./.secrets/upstream-ca.crt }
+  upstream.crt: { file: ./.secrets/upstream.crt }
+  upstream.key: { file: ./.secrets/upstream.key }
+
+volumes:
+  state-a:
+  state-b:
+  docker-fault:

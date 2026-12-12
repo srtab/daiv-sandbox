@@ -1,0 +1,12 @@
+2026-12-07T15:42:10.573610628Z sandboxd: 2026/12/07 15:42:10 node: runsc reads the TSC, but the host clocksource is "hpet"; sandbox timers may fire early or late
+2026-12-07T15:42:10.606206211Z sandboxd: 2026/12/07 15:42:10 node node-a (poc-cb3e2a0) listening on :8000
+2026-12-07T15:43:42.604474632Z sandboxd: 2026/12/07 15:43:42 egress: session "node-a.3d8d1083edcf9630eee92db41cefe87e8bc37ea2e983d429c912057bbcf31f68": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:43:42.604516048Z sandboxd: 2026/12/07 15:43:42 egress: session "node-a.3d8d1083edcf9630eee92db41cefe87e8bc37ea2e983d429c912057bbcf31f68": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:24.932922458Z sandboxd: 2026/12/07 15:47:24 egress: session "node-a.17df95c801179edcba76ad91e3c40423e33143c26f98f08b5fb5ee9e43cd878e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:24.932970230Z sandboxd: 2026/12/07 15:47:24 egress: session "node-a.17df95c801179edcba76ad91e3c40423e33143c26f98f08b5fb5ee9e43cd878e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:24.933284802Z sandboxd: 2026/12/07 15:47:24 egress: session "node-a.17df95c801179edcba76ad91e3c40423e33143c26f98f08b5fb5ee9e43cd878e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:24.933817143Z sandboxd: 2026/12/07 15:47:24 egress: session "node-a.17df95c801179edcba76ad91e3c40423e33143c26f98f08b5fb5ee9e43cd878e": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:59.984739952Z sandboxd: 2026/12/07 15:47:59 egress: session "node-a.3fdcfca00e7f993ca7bf5fc6c92c1798d219dbb140b2c8ca9948daee2e1d67ba": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:59.984789680Z sandboxd: 2026/12/07 15:47:59 egress: session "node-a.3fdcfca00e7f993ca7bf5fc6c92c1798d219dbb140b2c8ca9948daee2e1d67ba": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:59.984814195Z sandboxd: 2026/12/07 15:47:59 egress: session "node-a.3fdcfca00e7f993ca7bf5fc6c92c1798d219dbb140b2c8ca9948daee2e1d67ba": TLS handshake for "upstream.poc.test": EOF
+2026-12-07T15:47:59.984827605Z sandboxd: 2026/12/07 15:47:59 egress: session "node-a.3fdcfca00e7f993ca7bf5fc6c92c1798d219dbb140b2c8ca9948daee2e1d67ba": TLS handshake for "upstream.poc.test": EOF

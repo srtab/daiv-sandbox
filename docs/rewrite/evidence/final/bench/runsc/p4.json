@@ -1,0 +1,50 @@
+{
+  "gate": 0.8,
+  "verdict": "fail",
+  "rows": [
+    {
+      "row": "local_git_clone",
+      "gated": true,
+      "today_mbps_p50": 5.6380279506894455,
+      "poc_mbps_p50": 5.900914795672947,
+      "ratio": 1.0466274462068523,
+      "verdict": "pass"
+    },
+    {
+      "row": "local_blob_200m",
+      "gated": true,
+      "today_mbps_p50": 151.79451248685376,
+      "poc_mbps_p50": 100.59122439954221,
+      "ratio": 0.6626802428595959,
+      "verdict": "fail"
+    },
+    {
+      "row": "internet_git_clone_credentialed",
+      "gated": false,
+      "today_mbps_p50": 7.9292927090963925,
+      "poc_mbps_p50": 5.809214469342209,
+      "ratio": 0.7326270680710205
+    },
+    {
+      "row": "internet_pip_download_credentialed",
+      "gated": false,
+      "today_mbps_p50": 7.00064702575153,
+      "poc_mbps_p50": 7.3942091742313165,
+      "ratio": 1.0562179677152823
+    },
+    {
+      "row": "internet_git_clone_all",
+      "gated": false,
+      "today_mbps_p50": 5.2929289799589485,
+      "poc_mbps_p50": 5.679056971010787,
+      "ratio": 1.072951666745174
+    },
+    {
+      "row": "internet_pip_download_all",
+      "gated": false,
+      "today_mbps_p50": 8.030013351942145,
+      "poc_mbps_p50": 7.8326057566989595,
+      "ratio": 0.9754162805725048
+    }
+  ]
+}

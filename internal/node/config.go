@@ -1,0 +1,223 @@
+package node
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"math"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/srtab/daiv-sandbox/internal/envcfg"
+	"github.com/srtab/daiv-sandbox/internal/sessionid"
+)
+
+const (
+	EnvLocal      = "local"
+	EnvProduction = "production"
+
+	DeliveryVolume = "volume"
+	DeliveryCopy   = "copy"
+)
+
+// defaultBrowserImage is overridden at build time with -ldflags -X.
+var defaultBrowserImage = "daiv-sandbox-browser:dev"
+
+type Config struct {
+	Node, Listen, APIKey, Runtime, StateDir, FrameTapFile, AgentDelivery   string
+	CACertFile, CAKeyFile, UpstreamExtraCAFile, DialerImage, EgressNetwork string
+
+	RunUID, RunGID                  int
+	PidsLimit                       int64
+	LockWait, CommandTimeout        time.Duration
+	LinkKeepAlive, LinkWriteTimeout time.Duration
+	DefaultCpus                     float64
+
+	BrowserImage        string
+	BrowserStartTimeout time.Duration
+	BrowserPidsLimit    int64
+
+	DockerTimeout, ImagePullTimeout, StopTimeout time.Duration
+	DockerConfig                                 string
+
+	ReaperEnabled                                bool
+	ReaperInterval, SessionGrace, RunningMaxIdle time.Duration
+	MaxStopped                                   int
+
+	// Set by sandboxd after EnsureAgent, never read from the environment.
+	AgentVolume string
+	AgentBinary []byte
+
+	FsPruneDirs []string
+
+	Routers          []string
+	AdvertiseURL     string
+	AnnounceInterval time.Duration
+
+	Clocksource, ClockWarning string
+
+	LogLevel               slog.Level
+	SentryDSN, Environment string
+	SentryTracesSampleRate float64
+	SentrySendDefaultPII   bool
+}
+
+var Retired = envcfg.Retired
+
+func WarnUnused(used []string) { envcfg.WarnUnused(used) }
+
+func (c Config) ValidateNode() error {
+	if _, _, err := sessionid.Parse(sessionid.Format(c.Node, strings.Repeat("0", 64))); err != nil {
+		return fmt.Errorf("DAIV_SANDBOX_NODE must be 1-63 letters, digits, '-' or '_', got %q", c.Node)
+	}
+	return nil
+}
+
+func LoadConfig() (Config, error) {
+	c, _, err := LoadConfigUsed()
+	return c, err
+}
+
+func LoadConfigUsed() (Config, []string, error) {
+	var r envcfg.Reader
+	c := Config{
+		Node:                r.Str("DAIV_SANDBOX_NODE", ""),
+		Listen:              r.Listen(),
+		APIKey:              r.Secret("DAIV_SANDBOX_API_KEY"),
+		Runtime:             r.Str("DAIV_SANDBOX_RUNTIME", "auto"),
+		StateDir:            r.Str("DAIV_SANDBOX_STATE_DIR", "/var/lib/daiv-sandbox"),
+		CACertFile:          r.Str("DAIV_SANDBOX_EGRESS_CA_CERT_FILE", ""),
+		CAKeyFile:           r.Str("DAIV_SANDBOX_EGRESS_CA_KEY_FILE", ""),
+		DialerImage:         r.Str("DAIV_SANDBOX_DIALER_IMAGE", ""),
+		EgressNetwork:       r.Str("DAIV_SANDBOX_EGRESS_PROXY_NETWORK", r.Str("DAIV_SANDBOX_NETWORK", "bridge")),
+		UpstreamExtraCAFile: r.Str("DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", ""),
+		FrameTapFile:        r.Str("DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", ""),
+		AgentDelivery:       r.Str("DAIV_SANDBOX_AGENT_DELIVERY", DeliveryVolume),
+		RunUID:              r.Int32("DAIV_SANDBOX_RUN_UID", 1000, 0, math.MaxInt32),
+		RunGID:              r.Int32("DAIV_SANDBOX_RUN_GID", 1000, 0, math.MaxInt32),
+		PidsLimit:           r.Int("DAIV_SANDBOX_PIDS_LIMIT", 512, 1, math.MaxInt64),
+		LockWait:            r.Seconds("DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS", 30),
+		LinkKeepAlive:       r.PositiveSeconds("DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS", 15),
+		LinkWriteTimeout:    r.PositiveSeconds("DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS", 10),
+		DefaultCpus:         r.NonNegativeFloat("DAIV_SANDBOX_DEFAULT_CPUS", 2),
+		CommandTimeout:      time.Duration(r.Int("DAIV_SANDBOX_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
+		BrowserImage:        r.Str("DAIV_SANDBOX_BROWSER_IMAGE", defaultBrowserImage),
+		BrowserStartTimeout: r.PositiveSeconds("DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS", 20),
+		// docs/rewrite/evidence/round2/browser-pids.json
+		BrowserPidsLimit: r.Int("DAIV_SANDBOX_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),
+
+		DockerTimeout:    r.PositiveSeconds("DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS", 60),
+		ImagePullTimeout: r.PositiveSeconds("DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS", 900),
+		StopTimeout:      r.Seconds("DAIV_SANDBOX_STOP_TIMEOUT_SECONDS", 2),
+		DockerConfig:     r.Str("DAIV_SANDBOX_DOCKER_CONFIG", ""),
+
+		ReaperEnabled:  r.Boolean("DAIV_SANDBOX_REAPER_ENABLED", true),
+		ReaperInterval: r.PositiveSeconds("DAIV_SANDBOX_REAPER_INTERVAL_SECONDS", 600),
+		SessionGrace:   r.Seconds("DAIV_SANDBOX_SESSION_GRACE_SECONDS", 21600),
+		MaxStopped:     r.Int32("DAIV_SANDBOX_MAX_STOPPED_SESSIONS", 30, 0, math.MaxInt32),
+		RunningMaxIdle: r.Seconds("DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS", 14400),
+
+		FsPruneDirs: splitList(r.Str("DAIV_SANDBOX_FS_PRUNE_DIRS", "")),
+
+		Routers:          splitList(r.Str("DAIV_SANDBOX_ROUTERS", "")),
+		AdvertiseURL:     r.Str("DAIV_SANDBOX_ADVERTISE_URL", ""),
+		AnnounceInterval: r.PositiveSeconds("DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS", 5),
+
+		SentryDSN:              r.Secret("DAIV_SANDBOX_SENTRY_DSN"),
+		Environment:            r.Str("DAIV_SANDBOX_ENVIRONMENT", EnvProduction),
+		SentryTracesSampleRate: r.Rate("DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE"),
+		SentrySendDefaultPII:   r.Boolean("DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII", false),
+	}
+	c.LogLevel = r.Level("DAIV_SANDBOX_LOG_LEVEL")
+	if c.DockerConfig == "" {
+		c.DockerConfig = defaultDockerConfig()
+	} else if _, err := os.Stat(c.DockerConfig); errors.Is(err, fs.ErrNotExist) {
+		r.Fail("DAIV_SANDBOX_DOCKER_CONFIG names a file that does not exist (it must be a path, not the file's contents)")
+	} else if err != nil {
+		r.Fail("DAIV_SANDBOX_DOCKER_CONFIG names a file that cannot be read (it must be a path, not the file's contents)")
+	}
+	if c.Environment != EnvProduction && c.Environment != EnvLocal {
+		r.Fail("DAIV_SANDBOX_ENVIRONMENT must be %q or %q, got %q", EnvLocal, EnvProduction, c.Environment)
+	}
+	if c.APIKey == "" {
+		r.Fail("DAIV_SANDBOX_API_KEY is required")
+	}
+	if c.AgentDelivery != DeliveryVolume && c.AgentDelivery != DeliveryCopy {
+		r.Fail("DAIV_SANDBOX_AGENT_DELIVERY must be %q or %q, got %q", DeliveryVolume, DeliveryCopy, c.AgentDelivery)
+	}
+	if (c.CACertFile == "") != (c.CAKeyFile == "") {
+		r.Fail("DAIV_SANDBOX_EGRESS_CA_CERT_FILE and DAIV_SANDBOX_EGRESS_CA_KEY_FILE must be set together")
+	}
+	if !slices.Contains([]string{"auto", "runsc", "runc"}, c.Runtime) {
+		r.Fail("DAIV_SANDBOX_RUNTIME must be auto, runsc or runc, got %q", c.Runtime)
+	}
+	for _, d := range c.FsPruneDirs {
+		if d == "." || d == ".." || strings.ContainsRune(d, '/') {
+			r.Fail("DAIV_SANDBOX_FS_PRUNE_DIRS must list plain directory names, got %q", d)
+		}
+	}
+	validateAnnounce(&r, &c)
+	return c, r.Used(), r.Err()
+}
+
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func validateAnnounce(r *envcfg.Reader, c *Config) {
+	for _, router := range c.Routers {
+		if _, _, err := net.SplitHostPort(router); err != nil {
+			r.Fail("DAIV_SANDBOX_ROUTERS entries must be host:port, got %q", router)
+			return
+		}
+	}
+	if c.AdvertiseURL != "" {
+		if u, err := url.Parse(c.AdvertiseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			r.Fail("DAIV_SANDBOX_ADVERTISE_URL must be an http or https URL, got %q", c.AdvertiseURL)
+		}
+		return
+	}
+}
+
+// localAddrToward uses a UDP "connection" to the router, which sends no packet.
+func localAddrToward(router string) (string, error) {
+	conn, err := net.Dial("udp", router)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	host, _, err := net.SplitHostPort(conn.LocalAddr().String())
+	return host, err
+}
+
+// defaultDockerConfig picks the first file that exists, as docker-py did in 0.6.1.
+func defaultDockerConfig() string {
+	var paths []string
+	if dir := os.Getenv("DOCKER_CONFIG"); dir != "" {
+		paths = append(paths, filepath.Join(dir, "config.json"))
+	}
+	if home := os.Getenv("HOME"); home != "" {
+		paths = append(paths, filepath.Join(home, ".docker", "config.json"))
+	}
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if len(paths) == 0 {
+		return ""
+	}
+	return paths[0]
+}

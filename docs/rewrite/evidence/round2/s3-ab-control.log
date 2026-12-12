@@ -1,0 +1,16 @@
+start 2026-12-07T15:24:03Z
+ 15:24:03 up 2 days,  3:57,  1 user,  load average: 4,90, 7,61, 12,88
+S3 A/B control round 1: 0 lost
+S3 A/B control round 2: 53 lost
+S3 A/B control round 3: 137 lost
+S3 A/B control round 4: 0 lost
+S3 A/B control round 5: 1000 lost
+S3 A/B control round 6: 0 lost
+S3 A/B control round 7: 0 lost
+S3 A/B control round 8: 1000 lost
+S3 A/B control round 9: 0 lost
+S3 A/B control round 10: 83 lost
+{"label": "control", "cpuset": "0-3", "rounds": 10, "requests_per_round": 2000, "lost_per_round": [0, 53, 137, 0, 1000, 0, 0, 1000, 0, 83], "lost_total": 2273, "rounds_with_loss": 5, "other_total": 0, "node_a": {"version": "poc-4865bd2-ab4s", "env": {"POC_LINK_KEEPALIVE_SECONDS": "15", "POC_LINK_WRITE_TIMEOUT_SECONDS": "10", "POC_DEFAULT_CPUS": "2", "POC_RUNTIME": "runsc"}}, "started_utc": "2026-12-07T15:24:04+00:00", "finished_utc": "2026-12-07T15:29:21+00:00"}
+rc=0
+end 2026-12-07T15:29:21Z
+ 15:29:21 up 2 days,  4:03,  1 user,  load average: 29,80, 20,89, 17,16

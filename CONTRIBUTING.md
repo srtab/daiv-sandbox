@@ -6,9 +6,9 @@ Thank you for your interest in contributing to DAIV Sandbox! This document provi
 
 - [Code of Conduct](#code-of-conduct)
 - [Development Guidelines](#development-guidelines)
+  - [Tooling](#tooling)
   - [Code Style](#code-style)
   - [Testing](#testing)
-  - [Type Checking](#type-checking)
 - [Making Contributions](#making-contributions)
   - [Branch Naming Convention](#branch-naming-convention)
   - [Commit Messages](#commit-messages)
@@ -22,62 +22,53 @@ We expect all contributors to be respectful and constructive. Please ensure that
 
 ## Development Guidelines
 
+### Tooling
+
+DAIV Sandbox is a Go service (Go 1.25) with a Python test and benchmark harness (Python 3.14). You need Docker,
+`make` and [uv](https://docs.astral.sh/uv/). Go does not need to be installed: every Go target in the `Makefile` runs
+in the `golang:1.25-trixie` image.
+
 ### Code Style
 
-DAIV Sandbox uses [ruff](https://github.com/astral-sh/ruff) for linting and formatting:
+- **Go**: `gofmt` and `go vet`.
+- **Python** (the harness in `tests/`, `bench/`, `testinfra/`, `deploy/` and `browser/`): [ruff](https://github.com/astral-sh/ruff), line length 120, target Python 3.14 (`browser/*.py` 3.13, the browser image's interpreter).
 
-- **Linting**: `make lint-check`
-- **Formatting**: `make lint-format`
-- **Linting and formatting**: `make lint`
-- **Fix linting and formatting issues**: `make lint-fix`
+Commands:
+
+- **Check everything CI checks**: `make lint` (gofmt, go vet, the agent's dependencies, the names check) and `uv run --only-group=dev ruff check .` plus `uv run --only-group=dev ruff format --check .`
+- **Fix formatting**: `make lint-fix` (gofmt, `ruff check --fix`, `ruff format`)
+- **Settings documentation**: `make check-docs` checks that the code, `deploy/env.example`, the README and the upgrade guide name the same settings
 
 We use [prek](https://prek.j178.dev/quickstart/#already-using-pre-commit) as a drop-in replacement
-for `pre-commit` to run the hooks defined in `.pre-commit-config.yaml`:
+for `pre-commit` to run the hooks defined in `.pre-commit-config.yaml`. The Go hooks call `make`, so they run Go in
+Docker too:
 
 ```bash
 uv run --only-group=dev prek run --all-files
 uv run --only-group=dev prek install -f
 ```
 
-Our code formatting configuration includes:
-
-- Line length: 120 characters
-- Target Python version: 3.14
-- isort configuration for import sorting
-
 Before submitting a pull request, ensure your code passes all linting checks:
 
 ```bash
 make lint-fix
+make lint
 ```
 
 ### Testing
 
-DAIV Sandbox uses pytest for testing:
+1. **Go tests**: `make test` (`go test -race ./...`), and `make test-docker` for the Docker driver's tests against the
+   host's Docker daemon.
+2. **Harness unit tests**: `make unit`.
+3. **End to end**: `make images up e2e` builds the `:dev` images, starts the two-node dev stack (`compose.yml`) and
+   runs `tests/e2e`; `make e2e K=<expression>` runs a slice, and `make down` tears the stack down. `make images` needs
+   the Django archive in `bench/.cache`, which the benchmarks download.
+4. **DAIV's client**: `make contract DAIV_DIR=<a DAIV checkout>` runs DAIV's own client against the dev stack.
 
-1. **Run all tests**:
+When writing tests:
 
-   ```bash
-   make test
-   ```
-
-2. **Writing tests**:
-   - Tests should be placed in the `tests/` directory.
-   - Test file names should start with `test_` and follow the same directory structure as the source code.
-   - Test classes should follow the pattern `Test*` or `*Test`.
-   - Use pytest fixtures for test setup/teardown.
-
-3. **Coverage**:
-   - The test suite reports coverage using the pytest-cov plugin.
-   - Aim for high test coverage with meaningful tests.
-
-### Type Checking
-
-We use mypy for static type checking but we don't enforce it, we encourage you to use it to improve your code quality:
-
-```bash
-make lint-typing
-```
+- Go tests sit next to the code they test, as `*_test.go`.
+- Harness tests go in `tests/unit` (no Docker) or `tests/e2e` (a running dev stack); file names start with `test_`.
 
 ## Making Contributions
 
@@ -103,7 +94,7 @@ Write clear and concise commit messages that explain what changes were made and 
 
 1. **Fork the repository** and create your branch from `main`
 2. **Ensure code quality** by running `make lint`
-3. **Ensure all tests pass** by running `make test`
+3. **Ensure all tests pass** by running `make test unit`
 4. **Update documentation** if necessary
 5. **Submit a pull request** to the `main` branch
 6. **Respond to feedback** from maintainers during the review process
@@ -115,7 +106,7 @@ When reporting issues, please include as much information as possible:
 
 1. **Steps to reproduce** the issue
 2. **Expected behavior** and what actually happened
-3. **Environment details**: Python version, OS, etc.
+3. **Environment details**: daiv-sandbox version (`GET /-/version/`), Docker version, runtime (`runsc` or `runc`), OS, etc.
 4. **Screenshots** if applicable
 5. **Possible solutions** if you have suggestions
 

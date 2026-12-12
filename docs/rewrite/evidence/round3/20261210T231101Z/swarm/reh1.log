@@ -1,0 +1,32 @@
+== secrets
+im6b7u8yjocvapl3i536m5d7a
+ph0gbljx0d97t3oqvpioy1xcx
+0oiquecs5vsgeg5tysao6hku8
+== deploy 0.6.1 2026-12-10T23:25:49Z
+Since --detach=false was not specified, tasks will be created in the background.
+In a future release, --detach=false will become the default.
+Creating network rehearsal_default
+Creating service rehearsal_sandbox
+Creating service rehearsal_redis
+rehearsal_sandbox at 2/2 after 15s
+rehearsal_redis at 1/1 after 0s
+ID             NAME                MODE         REPLICAS   IMAGE                      PORTS
+j2ybrmdwy8th   rehearsal_redis     replicated   1/1        redis:8.6-alpine           
+xtuflrx49gvz   rehearsal_sandbox   replicated   2/2        daiv-sandbox:0.6.1-local   *:8000->8000/tcp
+rehearsal_sandbox.1 daiv-sandbox:0.6.1-local Running 4 seconds ago
+rehearsal_sandbox.2 daiv-sandbox:0.6.1-local Running 4 seconds ago
+1c1553a748af rehearsal_sandbox.2.1qsedydiqu0tubtmp7px0nk9i daiv-sandbox:0.6.1-local Up 15 seconds (healthy)
+8acd79d93221 rehearsal_sandbox.1.j4y4ck4jnvxotyo7c32igm4pk daiv-sandbox:0.6.1-local Up 15 seconds (healthy)
+replicas=2 update_config={"Parallelism":1,"FailureAction":"rollback","Monitor":5000000000,"MaxFailureRatio":0,"Order":"start-first"}
+{"version":"v0.6.1"}
+{"version":"v0.6.1"}
+{"version":"v0.6.1"}
+{"version":"v0.6.1"}
+== session with egress 2026-12-10T23:26:06Z
+200 {"session_id":"789f30c442d5452af88b4a398d9fc81249978c119ef8bc22d907002aa6c44e32"}
+200 {"results":[{"command":"id; echo hello-0.6.1","output":"uid=1000 gid=1000 groups=1000\nhello-0.6.1\n","exit_code":0,"timed_out":false}]}
+200 {"results":[{"command":"python3 -c \"import urllib.request as u; r=u.urlopen('https://pypi.org/', timeout=20); print('status', r.status)\"","output":"status 200\n","exit_code":0,"timed_out":false}]}
+200 {"results":[{"command":"python3 -c \"import urllib.request as u; u.urlopen('https://example.com/', timeout=20)\" 2>&1 | tail -1","output":"urllib.error.URLError: <urlopen error Tunnel connection failed: 403 Forbidden>\n","exit_code":1,"timed_out":false}]}
+789f30c442d5 wizardly_mendeleev python:3.14-slim-trixie cmd_executor Up 2 seconds
+ac42fabb92be priceless_shaw daiv-sandbox-egress:0.6.1-local egress_proxy Up 2 seconds
+b8b6f183ca9b daiv-egress-02dd3072a24f egress_network

@@ -1,0 +1,22 @@
+make: Leaving directory '<repo>/poc'
+== fixed-prod-noquota start 2026-12-07T16:02:03Z
+ 16:02:03 up 2 days,  4:35,  1 user,  load average: 25,63, 21,54, 16,86
+{"version":"poc-cb3e2a0"}
+
+S3 A/B fixed round 1: 0 lost
+S3 A/B fixed round 2: 0 lost
+S3 A/B fixed round 3: 0 lost
+S3 A/B fixed round 4: 0 lost
+S3 A/B fixed round 5: 0 lost
+S3 A/B fixed round 6: 0 lost
+S3 A/B fixed round 7: 0 lost
+S3 A/B fixed round 8: 0 lost
+S3 A/B fixed round 9: 0 lost
+S3 A/B fixed round 10: 0 lost
+rc=0
+== fixed-prod-noquota end 2026-12-07T16:08:07Z
+ 16:08:07 up 2 days,  4:41,  1 user,  load average: 27,12, 25,23, 20,08
+make: Leaving directory '<repo>/poc'
+POC_LINK_KEEPALIVE_SECONDS=15
+POC_LINK_WRITE_TIMEOUT_SECONDS=10
+POC_DEFAULT_CPUS=2

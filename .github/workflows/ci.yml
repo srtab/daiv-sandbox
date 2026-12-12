@@ -8,15 +8,21 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DJANGO_ARCHIVE: bench/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
+
 jobs:
+  # The names lint and tests are the main ruleset's required status checks.
   lint:
     name: lint
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
-      - name: Install libomp-dev
-        run: sudo apt-get install -y libomp-dev
-
       - uses: actions/checkout@v7
 
       - name: Install uv
@@ -30,16 +36,18 @@ jobs:
         with:
           python-version-file: ".python-version"
 
-      - name: Install the project
-        run: uv sync --locked
+      - name: Run the Go and repository checks
+        run: make lint docker-free check-deploy check-docs
 
-      - name: Run linting
-        run: make lint
+      - name: Lint the Python harness
+        run: |
+          uv run --only-group=dev ruff check .
+          uv run --only-group=dev ruff format --check .
 
   tests:
     name: tests
     runs-on: ubuntu-latest
-    needs: lint
+    timeout-minutes: 30
 
     steps:
       - name: Install libomp-dev
@@ -58,8 +66,54 @@ jobs:
         with:
           python-version-file: ".python-version"
 
-      - name: Install the project
-        run: uv sync --locked
+      - name: Run the Go and harness unit tests
+        run: make test unit
 
-      - name: Run Tests
-        run: make test
+  e2e-smoke:
+    name: e2e-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Install libomp-dev
+        run: sudo apt-get install -y libomp-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: "Set up Python"
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: ".python-version"
+
+      - name: Restore the Django archive
+        id: django-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.DJANGO_ARCHIVE }}
+          key: django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c
+
+      - name: Download the Django archive
+        if: steps.django-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$(dirname "$DJANGO_ARCHIVE")"
+          curl -fsSL -o "$DJANGO_ARCHIVE" https://codeload.github.com/django/django/tar.gz/a2f8a4a6f9ac094edde937e56a3ecbd112ee448c
+
+      - name: Build and check the images
+        run: make images check-images
+
+      # The deploy smoke creates its session from this image; a pull inside create could outlast its 120 s timeout.
+      - name: Pull the smoke's base image
+        run: docker pull python:3.14-slim-trixie
+
+      - name: Run test_smoke.py and the deploy smoke script (test_deploy_smoke.py), on runc
+        run: DAIV_SANDBOX_RUNTIME=runc make up e2e K=smoke
+
+      - name: Tear down
+        if: always()
+        run: make down

@@ -1,14 +1,4 @@
 #########################################################################################################
-# daiv-relay: a static binary, so the same file runs in the browser image and in any sandbox base image
-#########################################################################################################
-FROM golang:1.25-trixie AS relay
-
-WORKDIR /src
-COPY relay/ ./
-RUN go vet ./... && go test ./... \
-  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/daiv-relay .
-
-#########################################################################################################
 # Browser image: Debian's Chromium (never branded Chrome or chrome-headless-shell, which ignore
 # --load-extension), driven by daiv-sandbox beside a session's sandbox
 #########################################################################################################
@@ -34,7 +24,6 @@ RUN apt-get update \
 
 COPY browser/policies/daiv.json /etc/chromium/policies/managed/daiv.json
 COPY browser/launch.py browser/save_tabs.py /opt/daiv/
-COPY --from=relay /out/daiv-relay /usr/local/bin/daiv-relay
 
 ENV HOME=/home/browser
 USER 1000:1000

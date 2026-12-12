@@ -1,0 +1,232 @@
+   {'round': 1, 'cpuset': '0-3', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t0-3'}
+   {'round': 1, 'burst_start_utc': '09:41:22'}
+round 1 s 0 {'200': 1000} own 1000 other 0 wall 19.39 peak 106 fail 0
+round 1 s 1 {'200': 1000} own 1000 other 0 wall 17.39 peak 93 fail 0
+  round 1 container 5cccacf6a79f debug lines 6
+      2026-12-07T09:41:23.982582668Z daiv-agent: 2026/12/07 09:41:23 egress-debug: clock step: monotonic 1.027983823s, wall 1.02798393s over a 100ms sleep
+      2026-12-07T09:41:26.360813903Z daiv-agent: 2026/12/07 09:41:26 egress-debug: clock step: monotonic -132.828551ms, wall -132.820131ms over a 100ms sleep
+      2026-12-07T09:41:29.747580604Z daiv-agent: 2026/12/07 09:41:29 egress-debug: clock step: monotonic -515.745199ms, wall -515.740762ms over a 100ms sleep
+      2026-12-07T09:41:30.382081645Z daiv-agent: 2026/12/07 09:41:30 egress-debug: clock step: monotonic -151.842835ms, wall -151.84041ms over a 100ms sleep
+      2026-12-07T09:41:32.323386203Z daiv-agent: 2026/12/07 09:41:32 egress-debug: clock step: monotonic -92.721034ms, wall -92.7163ms over a 100ms sleep
+      2026-12-07T09:41:39.789500860Z daiv-agent: 2026/12/07 09:41:39 egress-debug: clock step: monotonic -554.52009ms, wall -554.511696ms over a 100ms sleep
+  round 1 container be578d793c49 debug lines 7
+      2026-12-07T09:41:16.391128574Z daiv-agent: 2026/12/07 09:41:15 egress-debug: clock step: monotonic -476.33165ms, wall -476.329157ms over a 100ms sleep
+      2026-12-07T09:41:20.238811209Z daiv-agent: 2026/12/07 09:41:19 egress-debug: clock step: monotonic -420.101321ms, wall -420.098185ms over a 100ms sleep
+      2026-12-07T09:41:23.221999812Z daiv-agent: 2026/12/07 09:41:22 egress-debug: clock step: monotonic -150.400441ms, wall -150.398679ms over a 100ms sleep
+      2026-12-07T09:41:28.137391427Z daiv-agent: 2026/12/07 09:41:27 egress-debug: clock step: monotonic -305.515685ms, wall -305.511675ms over a 100ms sleep
+      2026-12-07T09:41:32.168318561Z daiv-agent: 2026/12/07 09:41:31 egress-debug: clock step: monotonic -344.786938ms, wall -344.782449ms over a 100ms sleep
+      2026-12-07T09:41:35.763961496Z daiv-agent: 2026/12/07 09:41:35 egress-debug: clock step: monotonic 1.057156912s, wall 1.057174163s over a 100ms sleep
+      2026-12-07T09:41:38.733456664Z daiv-agent: 2026/12/07 09:41:38 egress-debug: clock step: monotonic 1.109251823s, wall 1.109548582s over a 100ms sleep
+   {'round': 2, 'cpuset': '0-3', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t0-3'}
+   {'round': 2, 'burst_start_utc': '09:41:54'}
+round 2 s 0 {'200': 816, 'BrokenPipeError': 15, 'RemoteDisconnected': 23, 'URLError': 146} own 816 other 0 wall 24.97 peak 86 fail 184
+     F {'i': 761, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 13.55, 'took_s': 9.43}
+     F {'i': 763, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 13.6, 'took_s': 3.66}
+     F {'i': 770, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 13.63, 'took_s': 3.83}
+     F {'i': 772, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 13.67, 'took_s': 4.12}
+     F {'i': 778, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 13.79, 'took_s': 9.19}
+     F {'i': 782, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 13.83, 'took_s': 9.39}
+     F {'i': 788, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 13.58, 'took_s': 9.53}
+     F {'i': 789, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 13.58, 'took_s': 3.52}
+     F {'i': 794, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 13.97, 'took_s': 3.54}
+     F {'i': 798, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 14.04, 'took_s': 8.79}
+     F {'i': 800, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 14.05, 'took_s': 8.89}
+     F {'i': 801, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 14.05, 'took_s': 8.65}
+round 2 s 1 {'200': 773, 'RemoteDisconnected': 44, 'BrokenPipeError': 19, 'URLError': 163, 'ConnectionResetError': 1} own 773 other 0 wall 21.03 peak 96 fail 227
+     F {'i': 425, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.0, 'took_s': 8.65}
+     F {'i': 440, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 7.35, 'took_s': 8.64}
+     F {'i': 445, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.53, 'took_s': 2.73}
+     F {'i': 446, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.56, 'took_s': 8.15}
+     F {'i': 448, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.55, 'took_s': 3.01}
+     F {'i': 452, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.51, 'took_s': 8.23}
+     F {'i': 454, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 7.54, 'took_s': 8.34}
+     F {'i': 457, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.54, 'took_s': 8.12}
+     F {'i': 459, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.55, 'took_s': 8.16}
+     F {'i': 460, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 7.7, 'took_s': 8.01}
+     F {'i': 461, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 7.55, 'took_s': 8.05}
+     F {'i': 462, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 7.59, 'took_s': 8.17}
+  round 2 container 871b9c706ba6 debug lines 377
+      2026-12-07T09:41:55.769565074Z daiv-agent: 2026/12/07 09:41:54 egress-debug: clock step: monotonic -829.291915ms, wall -829.287856ms over a 100ms sleep
+      2026-12-07T09:41:55.870820329Z daiv-agent: 2026/12/07 09:41:55 egress-debug: clock step: monotonic 1.031614861s, wall 1.031610798s over a 100ms sleep
+      2026-12-07T09:41:56.479066414Z daiv-agent: 2026/12/07 09:41:55 egress-debug: clock step: monotonic -539.331694ms, wall -539.328146ms over a 100ms sleep
+      2026-12-07T09:41:57.416175272Z daiv-agent: 2026/12/07 09:41:56 egress-debug: clock step: monotonic -475.824723ms, wall -475.820193ms over a 100ms sleep
+      2026-12-07T09:41:59.369023654Z daiv-agent: 2026/12/07 09:41:58 egress-debug: clock step: monotonic -426.245762ms, wall -426.242702ms over a 100ms sleep
+      2026-12-07T09:41:59.993265480Z daiv-agent: 2026/12/07 09:41:59 egress-debug: clock step: monotonic -48.225008ms, wall -48.222304ms over a 100ms sleep
+      2026-12-07T09:42:03.851418697Z daiv-agent: 2026/12/07 09:42:09 egress-debug: clock step: monotonic 5.425121456s, wall 5.425121895s over a 100ms sleep
+      2026-12-07T09:42:03.855984278Z daiv-agent: 2026/12/07 09:42:03 egress-debug: clock step: monotonic -5.421212417s, wall -5.421212856s over a 100ms sleep
+      2026-12-07T09:42:03.860292351Z daiv-agent: 2026/12/07 09:42:09 egress-debug: clock step: monotonic 5.429494179s, wall 5.429494629s over a 100ms sleep
+      2026-12-07T09:42:03.860511865Z daiv-agent: 2026/12/07 09:42:09 egress-debug: open stream: connection write timeout
+      2026-12-07T09:42:03.861286833Z 2026/12/07 09:42:09 [ERR] yamux: keepalive failed: i/o deadline reached
+      2026-12-07T09:42:03.881596790Z daiv-agent: 2026/12/07 09:42:09 egress-debug: stream 980 client->stream after 7.110362329s (1687 bytes, now 2026-12-07 09:42:09.293118902 +0000 UTC m=+20.403951447): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:25005: connection write timeout
+      2026-12-07T09:42:03.882298773Z daiv-agent: 2026/12/07 09:42:03 egress-debug: stream 978 client->stream after 1.758947091s (1623 bytes, now 2026-12-07 09:42:03.88217464 +0000 UTC m=+14.993007613): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:29490: session shutdown
+      2026-12-07T09:42:03.886447257Z daiv-agent: 2026/12/07 09:42:09 egress-debug: open stream: session shutdown
+      2026-12-07T09:42:03.887022407Z daiv-agent: 2026/12/07 09:42:03 egress-debug: attach ended: keepalive timeout
+      2026-12-07T09:42:03.896321819Z daiv-agent: 2026/12/07 09:42:09 egress-debug: stream 934 client->stream after 7.676994296s (71 bytes, now 2026-12-07 09:42:09.320526048 +0000 UTC m=+20.431358580): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:42631: stream closed
+      2026-12-07T09:42:03.897303101Z daiv-agent: 2026/12/07 09:42:09 egress-debug: stream 924 client->stream after 7.69881937s (71 bytes, now 2026-12-07 09:42:09.320837375 +0000 UTC m=+20.431669908): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:50091: stream closed
+      2026-12-07T09:42:03.899649238Z daiv-agent: 2026/12/07 09:42:09 egress-debug: stream 1032 client->stream after 5.806896561s (0 bytes, now 2026-12-07 09:42:09.320934459 +0000 UTC m=+20.431766991): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:49535: stream closed
+      2026-12-07T09:42:03.901658108Z daiv-agent: 2026/12/07 09:42:09 egress-debug: no attach
+      2026-12-07T09:42:03.902341792Z daiv-agent: 2026/12/07 09:42:03 egress-debug: stream 906 client->stream after 2.315850836s (71 bytes, now 2026-12-07 09:42:03.896549515 +0000 UTC m=+15.007382476): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:47132: stream closed
+      2026-12-07T09:42:03.902459895Z daiv-agent: 2026/12/07 09:42:09 egress-debug: stream 928 client->stream after 7.69038998s (1687 bytes, now 2026-12-07 09:42:09.324571915 +0000 UTC m=+20.435404447): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:33803: stream closed
+      2026-12-07T09:42:03.902505572Z daiv-agent: 2026/12/07 09:42:03 egress-debug: stream 1030 client->stream after 476.456996ms (0 bytes, now 2026-12-07 09:42:03.900998263 +0000 UTC m=+15.011831244): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:23034: stream closed
+      2026-12-07T09:42:03.902565776Z daiv-agent: 2026/12/07 09:42:09 egress-debug: stream 944 client->stream after 8.482892779s (1623 bytes, now 2026-12-07 09:42:09.326108626 +0000 UTC m=+20.436941168): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:54316: stream closed
+      2026-12-07T09:42:03.906417640Z daiv-agent: 2026/12/07 09:42:09 egress-debug: stream 858 client->stream after 8.058776031s (1623 bytes, now 2026-12-07 09:42:09.331023163 +0000 UTC m=+20.441855684): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:43853: stream closed
+      2026-12-07T09:42:03.907598042Z daiv-agent: 2026/12/07 09:42:03 egress-debug: stream 902 client->stream after 2.361208086s (1687 bytes, now 2026-12-07 09:42:03.907420226 +0000 UTC m=+15.018253206): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:16750: stream closed
+  round 2 container 19ef2b0066f3 debug lines 304
+      2026-12-07T09:41:50.323712468Z daiv-agent: 2026/12/07 09:41:50 egress-debug: clock step: monotonic 1.04963243s, wall 1.049632849s over a 100ms sleep
+      2026-12-07T09:41:58.885365754Z daiv-agent: 2026/12/07 09:41:58 egress-debug: clock step: monotonic -465.220061ms, wall -465.21067ms over a 100ms sleep
+      2026-12-07T09:42:00.009781401Z daiv-agent: 2026/12/07 09:41:59 egress-debug: clock step: monotonic -580.03045ms, wall -580.026097ms over a 100ms sleep
+      2026-12-07T09:42:07.290240887Z daiv-agent: 2026/12/07 09:42:06 egress-debug: clock step: monotonic -852.553483ms, wall -852.544938ms over a 100ms sleep
+      2026-12-07T09:42:07.395509693Z daiv-agent: 2026/12/07 09:42:07 egress-debug: clock step: monotonic 1.072722198s, wall 1.072713754s over a 100ms sleep
+      2026-12-07T09:42:07.607531171Z daiv-agent: 2026/12/07 09:42:07 egress-debug: clock step: monotonic -175.07826ms, wall -175.065304ms over a 100ms sleep
+      2026-12-07T09:42:08.029025657Z daiv-agent: 2026/12/07 09:42:07 egress-debug: clock step: monotonic -601.523856ms, wall -601.511092ms over a 100ms sleep
+      2026-12-07T09:42:08.743958987Z daiv-agent: 2026/12/07 09:42:08 egress-debug: clock step: monotonic -313.596029ms, wall -313.590733ms over a 100ms sleep
+      2026-12-07T09:42:09.164925468Z daiv-agent: 2026/12/07 09:42:08 egress-debug: clock step: monotonic -736.21358ms, wall -736.207891ms over a 100ms sleep
+      2026-12-07T09:42:11.418463051Z daiv-agent: 2026/12/07 09:42:16 egress-debug: clock step: monotonic 5.429900631s, wall 5.429897446s over a 100ms sleep
+      2026-12-07T09:42:11.426456415Z daiv-agent: 2026/12/07 09:42:11 egress-debug: stream 1584 client->stream after 3.100598817s (71 bytes, now 2026-12-07 09:42:11.426265245 +0000 UTC m=+28.069384467): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:65138: connection write timeout
+      2026-12-07T09:42:11.431955227Z daiv-agent: 2026/12/07 09:42:16 egress-debug: stream 1584 stream->client after 8.530635324s (39 bytes, now 2026-12-07 09:42:16.856298528 +0000 UTC m=+33.499420955): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:65138: i/o deadline reached
+      2026-12-07T09:42:11.432130601Z daiv-agent: 2026/12/07 09:42:16 egress-debug: stream 1624 client->stream after 7.546145756s (1623 bytes, now 2026-12-07 09:42:16.856791979 +0000 UTC m=+33.499914406): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:40916: connection write timeout
+      2026-12-07T09:42:11.442345294Z daiv-agent: 2026/12/07 09:42:16 egress-debug: stream 1624 stream->client after 7.553168255s (2501 bytes, now 2026-12-07 09:42:16.863814474 +0000 UTC m=+33.506936895): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:40916: i/o deadline reached
+      2026-12-07T09:42:11.535724383Z daiv-agent: 2026/12/07 09:42:16 egress-debug: stream 1656 client->stream after 6.978561594s (0 bytes, now 2026-12-07 09:42:16.960160489 +0000 UTC m=+33.603282968): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:35251: connection write timeout
+      2026-12-07T09:42:11.552940472Z daiv-agent: 2026/12/07 09:42:16 egress-debug: stream 1656 stream->client after 6.995935899s (0 bytes, now 2026-12-07 09:42:16.977534794 +0000 UTC m=+33.620657282): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:35251: write tcp 127.0.0.1:3128->127.0.0.1:35251: use of closed network connection
+      2026-12-07T09:42:11.555693580Z daiv-agent: 2026/12/07 09:42:11 egress-debug: stream 1608 client->stream after 2.387792036s (1687 bytes, now 2026-12-07 09:42:11.555544373 +0000 UTC m=+28.198663671): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:17294: connection write timeout
+      2026-12-07T09:42:11.556781511Z daiv-agent: 2026/12/07 09:42:11 egress-debug: stream 1608 stream->client after 2.388208863s (2501 bytes, now 2026-12-07 09:42:11.555961129 +0000 UTC m=+28.199080428): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:17294: i/o deadline reached
+      2026-12-07T09:42:11.607883194Z daiv-agent: 2026/12/07 09:42:17 egress-debug: stream 1572 client->stream after 8.706648467s (1687 bytes, now 2026-12-07 09:42:17.032311586 +0000 UTC m=+33.675434107): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:50409: connection write timeout
+      2026-12-07T09:42:11.608580009Z daiv-agent: 2026/12/07 09:42:17 egress-debug: stream 1658 client->stream after 7.03549744s (1623 bytes, now 2026-12-07 09:42:17.032633935 +0000 UTC m=+33.675756456): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:20714: connection write timeout
+      2026-12-07T09:42:11.609079380Z daiv-agent: 2026/12/07 09:42:17 egress-debug: stream 1708 header: connection write timeout
+      2026-12-07T09:42:11.611708169Z daiv-agent: 2026/12/07 09:42:11 egress-debug: stream 1572 stream->client after 3.285956673s (2501 bytes, now 2026-12-07 09:42:11.611622972 +0000 UTC m=+28.254742293): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:50409: i/o deadline reached
+      2026-12-07T09:42:11.612925447Z daiv-agent: 2026/12/07 09:42:17 egress-debug: stream 1658 stream->client after 7.040027663s (2501 bytes, now 2026-12-07 09:42:17.037164146 +0000 UTC m=+33.680286679): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:20714: i/o deadline reached
+      2026-12-07T09:42:11.613613672Z daiv-agent: 2026/12/07 09:42:17 egress-debug: open stream: connection write timeout
+      2026-12-07T09:42:11.614858468Z daiv-agent: 2026/12/07 09:42:17 egress-debug: stream 1578 client->stream after 8.713697727s (1687 bytes, now 2026-12-07 09:42:17.039360832 +0000 UTC m=+33.682483357): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:57518: connection write timeout
+   {'round': 3, 'cpuset': '0-3', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t0-3'}
+   {'round': 3, 'burst_start_utc': '09:42:26'}
+round 3 s 0 {'200': 1000} own 1000 other 0 wall 18.0 peak 86 fail 0
+round 3 s 1 {'200': 1000} own 1000 other 0 wall 16.77 peak 89 fail 0
+  round 3 container b0ac5e4bc473 debug lines 7
+      2026-12-07T09:42:31.880640932Z daiv-agent: 2026/12/07 09:42:31 egress-debug: clock step: monotonic -155.423128ms, wall -155.419286ms over a 100ms sleep
+      2026-12-07T09:42:34.126531663Z daiv-agent: 2026/12/07 09:42:33 egress-debug: clock step: monotonic -409.284403ms, wall -409.276946ms over a 100ms sleep
+      2026-12-07T09:42:37.522625806Z daiv-agent: 2026/12/07 09:42:36 egress-debug: clock step: monotonic -800.600566ms, wall -800.598524ms over a 100ms sleep
+      2026-12-07T09:42:39.928171385Z daiv-agent: 2026/12/07 09:42:39 egress-debug: clock step: monotonic -201.05483ms, wall -201.046124ms over a 100ms sleep
+      2026-12-07T09:42:40.040398291Z daiv-agent: 2026/12/07 09:42:39 egress-debug: clock step: monotonic -317.316713ms, wall -317.307969ms over a 100ms sleep
+      2026-12-07T09:42:40.260589218Z daiv-agent: 2026/12/07 09:42:39 egress-debug: clock step: monotonic -528.962967ms, wall -528.954182ms over a 100ms sleep
+      2026-12-07T09:42:42.523991785Z daiv-agent: 2026/12/07 09:42:41 egress-debug: clock step: monotonic -798.22579ms, wall -798.223086ms over a 100ms sleep
+  round 3 container 13b071cf9e34 debug lines 19
+      2026-12-07T09:42:16.927157816Z daiv-agent: 2026/12/07 09:42:16 egress-debug: clock step: monotonic -232.460136ms, wall -232.453567ms over a 100ms sleep
+      2026-12-07T09:42:23.010929181Z daiv-agent: 2026/12/07 09:42:22 egress-debug: clock step: monotonic -646.699766ms, wall -646.69764ms over a 100ms sleep
+      2026-12-07T09:42:24.361727586Z daiv-agent: 2026/12/07 09:42:24 egress-debug: clock step: monotonic 1.09764977s, wall 1.09764206s over a 100ms sleep
+      2026-12-07T09:42:27.826505206Z daiv-agent: 2026/12/07 09:42:27 egress-debug: clock step: monotonic -459.654642ms, wall -459.651376ms over a 100ms sleep
+      2026-12-07T09:42:29.996129411Z daiv-agent: 2026/12/07 09:42:29 egress-debug: clock step: monotonic -615.592815ms, wall -615.590568ms over a 100ms sleep
+      2026-12-07T09:42:30.204274520Z daiv-agent: 2026/12/07 09:42:29 egress-debug: clock step: monotonic -834.025413ms, wall -834.023246ms over a 100ms sleep
+      2026-12-07T09:42:30.306479565Z daiv-agent: 2026/12/07 09:42:30 egress-debug: clock step: monotonic 1.039150781s, wall 1.039148639s over a 100ms sleep
+      2026-12-07T09:42:31.223897466Z daiv-agent: 2026/12/07 09:42:30 egress-debug: clock step: monotonic -850.983832ms, wall -850.981395ms over a 100ms sleep
+      2026-12-07T09:42:31.326836692Z daiv-agent: 2026/12/07 09:42:31 egress-debug: clock step: monotonic 1.058270483s, wall 1.058268065s over a 100ms sleep
+      2026-12-07T09:42:32.982743199Z daiv-agent: 2026/12/07 09:42:32 egress-debug: clock step: monotonic -613.916009ms, wall -613.913141ms over a 100ms sleep
+      2026-12-07T09:42:33.184598813Z daiv-agent: 2026/12/07 09:42:32 egress-debug: clock step: monotonic -815.087891ms, wall -815.084957ms over a 100ms sleep
+      2026-12-07T09:42:33.290464845Z daiv-agent: 2026/12/07 09:42:33 egress-debug: clock step: monotonic 1.021975898s, wall 1.02179405s over a 100ms sleep
+      2026-12-07T09:42:36.604699583Z daiv-agent: 2026/12/07 09:42:36 egress-debug: clock step: monotonic -215.595015ms, wall -215.588619ms over a 100ms sleep
+      2026-12-07T09:42:37.844110688Z daiv-agent: 2026/12/07 09:42:37 egress-debug: clock step: monotonic -470.161833ms, wall -470.159656ms over a 100ms sleep
+      2026-12-07T09:42:38.554912125Z daiv-agent: 2026/12/07 09:42:38 egress-debug: clock step: monotonic -180.447931ms, wall -180.433513ms over a 100ms sleep
+      2026-12-07T09:42:39.580595081Z daiv-agent: 2026/12/07 09:42:39 egress-debug: clock step: monotonic -206.424985ms, wall -206.422217ms over a 100ms sleep
+      2026-12-07T09:42:40.837142383Z daiv-agent: 2026/12/07 09:42:40 egress-debug: clock step: monotonic -455.092315ms, wall -455.089418ms over a 100ms sleep
+      2026-12-07T09:42:41.657895343Z daiv-agent: 2026/12/07 09:42:41 egress-debug: clock step: monotonic -277.611403ms, wall -277.608841ms over a 100ms sleep
+      2026-12-07T09:42:41.762281910Z daiv-agent: 2026/12/07 09:42:41 egress-debug: clock step: monotonic -387.697428ms, wall -387.694888ms over a 100ms sleep
+   {'round': 4, 'cpuset': '0-3', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t0-3'}
+   {'round': 4, 'burst_start_utc': '09:42:55'}
+round 4 s 0 {'200': 1000} own 1000 other 0 wall 16.76 peak 90 fail 0
+round 4 s 1 {'200': 957, 'RemoteDisconnected': 6, 'BrokenPipeError': 6, 'URLError': 31} own 957 other 0 wall 21.74 peak 90 fail 43
+     F {'i': 398, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 9.26, 'took_s': 4.28}
+     F {'i': 399, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 9.36, 'took_s': 4.23}
+     F {'i': 421, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 10.1, 'took_s': 9.07}
+     F {'i': 425, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 10.17, 'took_s': 9.2}
+     F {'i': 427, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 10.1, 'took_s': 9.36}
+     F {'i': 429, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 10.1, 'took_s': 9.12}
+     F {'i': 434, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 10.21, 'took_s': 8.73}
+     F {'i': 436, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 10.1, 'took_s': 9.3}
+     F {'i': 437, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 10.1, 'took_s': 9.41}
+     F {'i': 438, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 10.22, 'took_s': 3.47}
+     F {'i': 439, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 10.22, 'took_s': 9.05}
+     F {'i': 440, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 10.1, 'took_s': 9.25}
+  round 4 container 631aea244e05 debug lines 91
+      2026-12-07T09:42:58.089001040Z daiv-agent: 2026/12/07 09:42:57 egress-debug: clock step: monotonic -682.133522ms, wall -682.131366ms over a 100ms sleep
+      2026-12-07T09:42:58.293473160Z daiv-agent: 2026/12/07 09:42:57 egress-debug: clock step: monotonic -893.663739ms, wall -893.661765ms over a 100ms sleep
+      2026-12-07T09:42:58.398269005Z daiv-agent: 2026/12/07 09:42:58 egress-debug: clock step: monotonic 1.100042285s, wall 1.097505264s over a 100ms sleep
+      2026-12-07T09:43:03.671669165Z daiv-agent: 2026/12/07 09:43:03 egress-debug: clock step: monotonic -268.085305ms, wall -268.072041ms over a 100ms sleep
+      2026-12-07T09:43:09.318776995Z daiv-agent: 2026/12/07 09:43:14 egress-debug: clock step: monotonic 5.481053655s, wall 5.481103058s over a 100ms sleep
+      2026-12-07T09:43:09.319593450Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 934 client->stream after 6.100197183s (0 bytes, now 2026-12-07 09:43:14.744079077 +0000 UTC m=+24.386881911): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:40343: connection write timeout
+      2026-12-07T09:43:09.322239071Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 934 stream->client after 6.102993712s (0 bytes, now 2026-12-07 09:43:14.746875626 +0000 UTC m=+24.389678460): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:40343: i/o deadline reached
+      2026-12-07T09:43:09.330196536Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 778 client->stream after 9.193083665s (1687 bytes, now 2026-12-07 09:43:14.753362951 +0000 UTC m=+24.396165798): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:43464: connection write timeout
+      2026-12-07T09:43:09.334103367Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 778 stream->client after 9.19817657s (2502 bytes, now 2026-12-07 09:43:14.758455854 +0000 UTC m=+24.401258693): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:43464: i/o deadline reached
+      2026-12-07T09:43:09.341554058Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 914 client->stream after 6.599605294s (0 bytes, now 2026-12-07 09:43:14.765508426 +0000 UTC m=+24.408311277): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:17269: connection write timeout
+      2026-12-07T09:43:09.343673348Z daiv-agent: 2026/12/07 09:43:09 egress-debug: stream 914 stream->client after 1.17765554s (0 bytes, now 2026-12-07 09:43:09.343560635 +0000 UTC m=+18.986361533): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:17269: write tcp 127.0.0.1:3128->127.0.0.1:17269: use of closed network connection
+      2026-12-07T09:43:09.365623969Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 860 client->stream after 8.488314674s (71 bytes, now 2026-12-07 09:43:14.790218807 +0000 UTC m=+24.433021688): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:49400: connection write timeout
+      2026-12-07T09:43:09.367210713Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 798 client->stream after 8.493596549s (1623 bytes, now 2026-12-07 09:43:14.791219556 +0000 UTC m=+24.434022427): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:60147: connection write timeout
+      2026-12-07T09:43:09.367751012Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 860 stream->client after 8.489555236s (39 bytes, now 2026-12-07 09:43:14.791459269 +0000 UTC m=+24.434262130): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:49400: i/o deadline reached
+      2026-12-07T09:43:09.368768053Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 798 stream->client after 8.495806331s (2501 bytes, now 2026-12-07 09:43:14.793429247 +0000 UTC m=+24.436232109): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:60147: i/o deadline reached
+      2026-12-07T09:43:09.397059224Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 938 client->stream after 5.990055735s (0 bytes, now 2026-12-07 09:43:14.821676024 +0000 UTC m=+24.464478896): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:22800: connection write timeout
+      2026-12-07T09:43:09.397537992Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 926 client->stream after 6.45118493s (0 bytes, now 2026-12-07 09:43:14.82201335 +0000 UTC m=+24.464816222): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:21609: connection write timeout
+      2026-12-07T09:43:09.400452644Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 926 stream->client after 6.454175326s (0 bytes, now 2026-12-07 09:43:14.825003695 +0000 UTC m=+24.467806568): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:21609: i/o deadline reached
+      2026-12-07T09:43:09.401367646Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 938 stream->client after 5.994142531s (0 bytes, now 2026-12-07 09:43:14.825762808 +0000 UTC m=+24.468565681): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:22800: i/o deadline reached
+      2026-12-07T09:43:09.403668806Z daiv-agent: 2026/12/07 09:43:14 egress-debug: open stream: connection write timeout
+      2026-12-07T09:43:09.413933018Z 2026/12/07 09:43:14 [ERR] yamux: established stream without inflight SYN (didn't have semaphore)
+      2026-12-07T09:43:09.416956206Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 978 header: connection write timeout
+      2026-12-07T09:43:09.444662239Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 862 client->stream after 8.443587995s (1687 bytes, now 2026-12-07 09:43:14.869232618 +0000 UTC m=+24.512035507): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:56295: connection write timeout
+      2026-12-07T09:43:09.448896838Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 862 stream->client after 8.447402006s (2502 bytes, now 2026-12-07 09:43:14.873046627 +0000 UTC m=+24.515849518): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:56295: i/o deadline reached
+      2026-12-07T09:43:09.501348575Z daiv-agent: 2026/12/07 09:43:14 egress-debug: stream 940 client->stream after 6.028799176s (0 bytes, now 2026-12-07 09:43:14.925771648 +0000 UTC m=+24.568574557): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:39983: connection write timeout
+  round 4 container 7b6df567ea21 debug lines 4
+      2026-12-07T09:42:49.902505750Z daiv-agent: 2026/12/07 09:42:49 egress-debug: clock step: monotonic 1.079278973s, wall 1.079279082s over a 100ms sleep
+      2026-12-07T09:42:52.887669441Z daiv-agent: 2026/12/07 09:42:51 egress-debug: clock step: monotonic -841.020466ms, wall -841.018689ms over a 100ms sleep
+      2026-12-07T09:42:53.928943845Z daiv-agent: 2026/12/07 09:42:53 egress-debug: clock step: monotonic 1.98298624s, wall 1.982984528s over a 100ms sleep
+      2026-12-07T09:43:18.005867107Z daiv-agent: 2026/12/07 09:43:18 egress-debug: clock step: monotonic 1.034588038s, wall 1.034521129s over a 100ms sleep
+   {'round': 5, 'cpuset': '0-3', 'containers': 2, 'runsc_sandbox_allowed': '2 Cpus_allowed_list:\t0-15\n      2 Cpus_allowed_list:\t0-3'}
+   {'round': 5, 'burst_start_utc': '09:43:28'}
+round 5 s 0 {'200': 1000} own 1000 other 0 wall 23.89 peak 89 fail 0
+round 5 s 1 {'200': 988, 'BrokenPipeError': 3, 'URLError': 7, 'RemoteDisconnected': 2} own 988 other 0 wall 21.11 peak 92 fail 12
+     F {'i': 870, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 15.16, 'took_s': 8.96}
+     F {'i': 873, 'repr': "URLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)'))", 'reason': "SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1085)')", 'at_s': 16.1, 'took_s': 7.7}
+     F {'i': 875, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 16.15, 'took_s': 8.01}
+     F {'i': 883, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 16.38, 'took_s': 7.5}
+     F {'i': 907, 'repr': "URLError(RemoteDisconnected('Remote end closed connection without response'))", 'reason': "RemoteDisconnected('Remote end closed connection without response')", 'at_s': 17.35, 'took_s': 6.88}
+     F {'i': 910, 'repr': "URLError(RemoteDisconnected('Remote end closed connection without response'))", 'reason': "RemoteDisconnected('Remote end closed connection without response')", 'at_s': 17.43, 'took_s': 6.26}
+     F {'i': 911, 'repr': "RemoteDisconnected('Remote end closed connection without response')", 'reason': 'None', 'at_s': 17.43, 'took_s': 6.88}
+     F {'i': 922, 'repr': "URLError(RemoteDisconnected('Remote end closed connection without response'))", 'reason': "RemoteDisconnected('Remote end closed connection without response')", 'at_s': 18.05, 'took_s': 6.07}
+     F {'i': 952, 'repr': "BrokenPipeError(32, 'Broken pipe')", 'reason': 'None', 'at_s': 23.82, 'took_s': 0.61}
+     F {'i': 955, 'repr': "URLError(RemoteDisconnected('Remote end closed connection without response'))", 'reason': "RemoteDisconnected('Remote end closed connection without response')", 'at_s': 23.87, 'took_s': 0.53}
+     F {'i': 971, 'repr': "URLError(RemoteDisconnected('Remote end closed connection without response'))", 'reason': "RemoteDisconnected('Remote end closed connection without response')", 'at_s': 24.08, 'took_s': 0.35}
+     F {'i': 972, 'repr': "URLError(RemoteDisconnected('Remote end closed connection without response'))", 'reason': "RemoteDisconnected('Remote end closed connection without response')", 'at_s': 24.09, 'took_s': 0.35}
+  round 5 container b38f2f0919fa debug lines 26
+      2026-12-07T09:43:30.482689167Z daiv-agent: 2026/12/07 09:43:29 egress-debug: clock step: monotonic -781.398826ms, wall -781.396435ms over a 100ms sleep
+      2026-12-07T09:43:31.405767870Z daiv-agent: 2026/12/07 09:43:30 egress-debug: clock step: monotonic -706.997068ms, wall -706.994005ms over a 100ms sleep
+      2026-12-07T09:43:46.653987639Z daiv-agent: 2026/12/07 09:43:52 egress-debug: clock step: monotonic 5.519271634s, wall 5.519375759s over a 100ms sleep
+      2026-12-07T09:43:46.660454604Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1824 header: connection write timeout
+      2026-12-07T09:43:46.748603997Z daiv-agent: 2026/12/07 09:43:46 egress-debug: stream 1734 client->stream after 1.960864151s (71 bytes, now 2026-12-07 09:43:46.748479239 +0000 UTC m=+23.111210079): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:31982: connection write timeout
+      2026-12-07T09:43:46.750603369Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1734 stream->client after 7.38755178s (39 bytes, now 2026-12-07 09:43:52.175165311 +0000 UTC m=+28.537897688): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:31982: i/o deadline reached
+      2026-12-07T09:43:46.958218891Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1746 client->stream after 7.334468599s (1623 bytes, now 2026-12-07 09:43:52.382872499 +0000 UTC m=+28.745604924): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:61669: connection write timeout
+      2026-12-07T09:43:46.958710649Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1746 stream->client after 7.335016964s (2501 bytes, now 2026-12-07 09:43:52.383420844 +0000 UTC m=+28.746153279): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:61669: i/o deadline reached
+      2026-12-07T09:43:46.958776022Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1754 client->stream after 7.14800171s (1687 bytes, now 2026-12-07 09:43:52.383462563 +0000 UTC m=+28.746194998): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:48882: connection write timeout
+      2026-12-07T09:43:46.962153798Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1754 stream->client after 7.151283586s (2501 bytes, now 2026-12-07 09:43:52.386744488 +0000 UTC m=+28.749476934): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:48882: i/o deadline reached
+      2026-12-07T09:43:46.962508317Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1820 client->stream after 5.888825381s (0 bytes, now 2026-12-07 09:43:52.387221178 +0000 UTC m=+28.749953614): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:47242: connection write timeout
+      2026-12-07T09:43:46.962692700Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1820 stream->client after 5.88899965s (0 bytes, now 2026-12-07 09:43:52.387395377 +0000 UTC m=+28.750127803): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:47242: i/o deadline reached
+      2026-12-07T09:43:47.044260099Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1830 client->stream after 312.808089ms (0 bytes, now 2026-12-07 09:43:52.467368586 +0000 UTC m=+28.830101054): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:34960: connection write timeout
+      2026-12-07T09:43:47.054550712Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1830 stream->client after 323.990211ms (0 bytes, now 2026-12-07 09:43:52.478550835 +0000 UTC m=+28.841283307): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:34960: write tcp 127.0.0.1:3128->127.0.0.1:34960: use of closed network connection
+      2026-12-07T09:43:47.084640041Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1748 client->stream after 7.460021272s (1623 bytes, now 2026-12-07 09:43:52.508916197 +0000 UTC m=+28.871648667): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:32327: connection write timeout
+      2026-12-07T09:43:47.084819884Z daiv-agent: 2026/12/07 09:43:52 egress-debug: open stream: connection write timeout
+      2026-12-07T09:43:47.085083189Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1748 stream->client after 7.460855908s (2502 bytes, now 2026-12-07 09:43:52.509750832 +0000 UTC m=+28.872483293): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:32327: i/o deadline reached
+      2026-12-07T09:43:47.089588497Z 2026/12/07 09:43:52 [ERR] yamux: established stream without inflight SYN (didn't have semaphore)
+      2026-12-07T09:43:47.339241735Z daiv-agent: 2026/12/07 09:43:52 egress-debug: open stream: connection write timeout
+      2026-12-07T09:43:47.341326105Z 2026/12/07 09:43:52 [ERR] yamux: established stream without inflight SYN (didn't have semaphore)
+      2026-12-07T09:43:47.342701297Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1816 client->stream after 6.39467727s (1687 bytes, now 2026-12-07 09:43:52.763615513 +0000 UTC m=+29.126348055): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:18257: connection write timeout
+      2026-12-07T09:43:47.343463414Z 2026/12/07 09:43:52 [ERR] yamux: established stream without inflight SYN (didn't have semaphore)
+      2026-12-07T09:43:47.343766948Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1816 stream->client after 6.398944988s (2500 bytes, now 2026-12-07 09:43:52.76788322 +0000 UTC m=+29.130615753): *net.OpError readfrom tcp 127.0.0.1:3128->127.0.0.1:18257: i/o deadline reached
+      2026-12-07T09:43:47.343777355Z daiv-agent: 2026/12/07 09:43:52 egress-debug: open stream: connection write timeout
+      2026-12-07T09:43:47.537126010Z daiv-agent: 2026/12/07 09:43:52 egress-debug: stream 1910 client->stream after 338.046469ms (1623 bytes, now 2026-12-07 09:43:52.960196387 +0000 UTC m=+29.322928975): *net.OpError writeto tcp 127.0.0.1:3128->127.0.0.1:25751: connection write timeout
+  round 5 container 4a6d774d6098 debug lines 11
+      2026-12-07T09:43:19.527184703Z daiv-agent: 2026/12/07 09:43:19 egress-debug: clock step: monotonic -62.653588ms, wall -62.646778ms over a 100ms sleep
+      2026-12-07T09:43:21.070164826Z daiv-agent: 2026/12/07 09:43:20 egress-debug: clock step: monotonic -666.653557ms, wall -666.650296ms over a 100ms sleep
+      2026-12-07T09:43:22.039120661Z daiv-agent: 2026/12/07 09:43:22 egress-debug: clock step: monotonic 1.736370536s, wall 1.736367233s over a 100ms sleep
+      2026-12-07T09:43:25.580074140Z daiv-agent: 2026/12/07 09:43:25 egress-debug: clock step: monotonic -174.569593ms, wall -174.567393ms over a 100ms sleep
+      2026-12-07T09:43:27.972288864Z daiv-agent: 2026/12/07 09:43:27 egress-debug: clock step: monotonic -565.149509ms, wall -565.147032ms over a 100ms sleep
+      2026-12-07T09:43:34.416121321Z daiv-agent: 2026/12/07 09:43:34 egress-debug: clock step: monotonic -2.70145ms, wall -2.694515ms over a 100ms sleep
+      2026-12-07T09:43:35.125653446Z daiv-agent: 2026/12/07 09:43:34 egress-debug: clock step: monotonic -716.710341ms, wall -716.703003ms over a 100ms sleep
+      2026-12-07T09:43:38.342269800Z daiv-agent: 2026/12/07 09:43:38 egress-debug: clock step: monotonic 1.025518719s, wall 1.026304094s over a 100ms sleep
+      2026-12-07T09:43:44.324527697Z daiv-agent: 2026/12/07 09:43:44 egress-debug: clock step: monotonic 1.062310879s, wall 1.062271627s over a 100ms sleep
+      2026-12-07T09:43:52.698104185Z daiv-agent: 2026/12/07 09:43:52 egress-debug: clock step: monotonic -257.30046ms, wall -257.290965ms over a 100ms sleep
+      2026-12-07T09:43:53.529423175Z daiv-agent: 2026/12/07 09:43:53 egress-debug: clock step: monotonic -112.229793ms, wall -112.215284ms over a 100ms sleep

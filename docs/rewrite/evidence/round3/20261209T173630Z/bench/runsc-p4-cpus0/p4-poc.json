@@ -1,0 +1,273 @@
+{
+  "id": "p4",
+  "target": "poc",
+  "url": "http://localhost:9101",
+  "summary": {
+    "local_git_clone": {
+      "gated": true,
+      "n": 5,
+      "errors": 0,
+      "seconds_p50": 3.7085924630000004,
+      "bytes_p50": 13019433,
+      "mbps_p50": 3.5106602113590064,
+      "mbps_min": 3.4696851411747174
+    },
+    "local_blob_200m": {
+      "gated": true,
+      "n": 5,
+      "errors": 0,
+      "seconds_p50": 3.0851,
+      "bytes_p50": 209715200,
+      "mbps_p50": 67.9767916761207,
+      "mbps_min": 65.46102666789443
+    },
+    "internet_git_clone_credentialed": {
+      "gated": false,
+      "n": 5,
+      "errors": 0,
+      "seconds_p50": 2.217769390999999,
+      "bytes_p50": 14729220,
+      "mbps_p50": 6.640767998587643,
+      "mbps_min": 6.513330484792087
+    },
+    "internet_pip_download_credentialed": {
+      "gated": false,
+      "n": 5,
+      "errors": 0,
+      "seconds_p50": 3.0165250710000002,
+      "bytes_p50": 20810310,
+      "mbps_p50": 6.898769116843848,
+      "mbps_min": 6.7832482869003545
+    },
+    "internet_git_clone_all": {
+      "gated": false,
+      "n": 5,
+      "errors": 0,
+      "seconds_p50": 2.1227070570000004,
+      "bytes_p50": 14729220,
+      "mbps_p50": 6.938884925938227,
+      "mbps_min": 6.760303390467464
+    },
+    "internet_pip_download_all": {
+      "gated": false,
+      "n": 5,
+      "errors": 0,
+      "seconds_p50": 2.993334614,
+      "bytes_p50": 20810310,
+      "mbps_p50": 6.952216401958194,
+      "mbps_min": 6.721692956739131
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "finished_at": "2026-12-09T22:43:20+00:00",
+      "data": {
+        "local_git_clone": [
+          {
+            "seconds": 3.683690703,
+            "bytes": 13019433
+          }
+        ],
+        "local_blob_200m": [
+          {
+            "seconds": 3.07507,
+            "bytes": 209715200
+          }
+        ],
+        "internet_git_clone_credentialed": [
+          {
+            "seconds": 2.2613960759999996,
+            "bytes": 14729220
+          }
+        ],
+        "internet_pip_download_credentialed": [
+          {
+            "seconds": 3.0423958960000004,
+            "bytes": 20810310
+          }
+        ],
+        "internet_git_clone_all": [
+          {
+            "seconds": 2.075620044999999,
+            "bytes": 14724128
+          }
+        ],
+        "internet_pip_download_all": [
+          {
+            "seconds": 3.0263901309999994,
+            "bytes": 20810310
+          }
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "finished_at": "2026-12-09T22:44:02+00:00",
+      "data": {
+        "local_git_clone": [
+          {
+            "seconds": 3.7221747490000006,
+            "bytes": 13021465
+          }
+        ],
+        "local_blob_200m": [
+          {
+            "seconds": 3.016363,
+            "bytes": 209715200
+          }
+        ],
+        "internet_git_clone_credentialed": [
+          {
+            "seconds": 2.176062763,
+            "bytes": 14729220
+          }
+        ],
+        "internet_pip_download_credentialed": [
+          {
+            "seconds": 2.9164216599999992,
+            "bytes": 20810310
+          }
+        ],
+        "internet_git_clone_all": [
+          {
+            "seconds": 2.1227070570000004,
+            "bytes": 14729220
+          }
+        ],
+        "internet_pip_download_all": [
+          {
+            "seconds": 2.9464877959999995,
+            "bytes": 20810310
+          }
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "finished_at": "2026-12-09T22:46:13+00:00",
+      "data": {
+        "local_git_clone": [
+          {
+            "seconds": 3.751685375000001,
+            "bytes": 13017167
+          }
+        ],
+        "local_blob_200m": [
+          {
+            "seconds": 3.0851,
+            "bytes": 209715200
+          }
+        ],
+        "internet_git_clone_credentialed": [
+          {
+            "seconds": 2.240297171,
+            "bytes": 14729220
+          }
+        ],
+        "internet_pip_download_credentialed": [
+          {
+            "seconds": 3.0165250710000002,
+            "bytes": 20810310
+          }
+        ],
+        "internet_git_clone_all": [
+          {
+            "seconds": 2.162519339000001,
+            "bytes": 14729220
+          }
+        ],
+        "internet_pip_download_all": [
+          {
+            "seconds": 2.929672988,
+            "bytes": 20810310
+          }
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "finished_at": "2026-12-09T22:46:54+00:00",
+      "data": {
+        "local_git_clone": [
+          {
+            "seconds": 3.6954874490000007,
+            "bytes": 13017578
+          }
+        ],
+        "local_blob_200m": [
+          {
+            "seconds": 3.152459,
+            "bytes": 209715200
+          }
+        ],
+        "internet_git_clone_credentialed": [
+          {
+            "seconds": 2.177417620000001,
+            "bytes": 14724128
+          }
+        ],
+        "internet_pip_download_credentialed": [
+          {
+            "seconds": 2.9739184299999994,
+            "bytes": 20810310
+          }
+        ],
+        "internet_git_clone_all": [
+          {
+            "seconds": 2.178780914,
+            "bytes": 14729220
+          }
+        ],
+        "internet_pip_download_all": [
+          {
+            "seconds": 2.993334614,
+            "bytes": 20810310
+          }
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "finished_at": "2026-12-09T22:49:04+00:00",
+      "data": {
+        "local_git_clone": [
+          {
+            "seconds": 3.7085924630000004,
+            "bytes": 13019608
+          }
+        ],
+        "local_blob_200m": [
+          {
+            "seconds": 3.203665,
+            "bytes": 209715200
+          }
+        ],
+        "internet_git_clone_credentialed": [
+          {
+            "seconds": 2.217769390999999,
+            "bytes": 14727692
+          }
+        ],
+        "internet_pip_download_credentialed": [
+          {
+            "seconds": 3.0678974320000005,
+            "bytes": 20810310
+          }
+        ],
+        "internet_git_clone_all": [
+          {
+            "seconds": 2.081052618,
+            "bytes": 14729220
+          }
+        ],
+        "internet_pip_download_all": [
+          {
+            "seconds": 3.095992354,
+            "bytes": 20810310
+          }
+        ]
+      }
+    }
+  ]
+}

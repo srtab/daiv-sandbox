@@ -170,6 +170,18 @@ node_modules/
 docs/*
 .claude
 
-# daiv-sandbox benchmark harness: cache the downloaded repo tarballs, keep results tracked
-benchmarks/.cache/
-benchmarks/results/
+# Generated CA, keys and API keys (scripts/gen-ca.sh)
+/.secrets/
+
+# Benchmark results (python bench/run_all.py)
+/bench/results/
+
+# Corpus tarballs
+/bench/.cache/
+
+/bin/
+/testinfra/context/
+!/docs/rewrite/
+!/docs/upgrading-to-1.0.md
+!/docs/rewrite/evidence/**/*.log
+/deploy/secrets/

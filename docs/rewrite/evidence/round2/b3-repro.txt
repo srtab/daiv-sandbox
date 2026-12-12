@@ -1,0 +1,25 @@
+# Browser image ghcr.io/srtab/daiv-sandbox-browser:0.6.0 (sha256:59901e9d84922cac3f6c8d1f786c61235fa12280676cd3eb57dd09ec4a34f7d6), run on its own, outside both services.
+# docker run --rm --runtime RT --network none -u 1000:1000 -v b3-repro.sh:/tmp/repro.sh:ro --entrypoint sh IMAGE /tmp/repro.sh TABS [direct]
+## runtime=runc, saved tabs ["http://localhost:8000/"]
+Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)
+{"browser_ws_path": "/devtools/browser/eee5d02c-a772-4bc7-ba53-b165f771d63b", "restored_urls": ["http://localhost:8000/"], "tabs": "ok", "extension": "/tmp/ext"}
+launch.py exit=0
+## runtime=runc, saved tabs ["http://localhost:8000/", "http://localhost:8000/?second"], then Chromium alone with launch.py's argv
+Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)
+Chromium did not open its DevTools port in time
+launch.py exit=5
+Multiple targets are not supported in headless mode.
+chromium with launch.py argv, exit 13
+## runtime=runsc, saved tabs ["http://localhost:8000/"]
+Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)
+{"browser_ws_path": "/devtools/browser/996c47d9-673b-4fdf-b857-16f8b1cb6981", "restored_urls": ["http://localhost:8000/"], "tabs": "ok", "extension": "/tmp/ext"}
+launch.py exit=0
+## runtime=runsc, saved tabs ["http://localhost:8000/", "http://localhost:8000/?second"], then Chromium alone with launch.py's argv
+Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)
+Chromium did not open its DevTools port in time
+launch.py exit=5
+Multiple targets are not supported in headless mode.
+chromium with launch.py argv, exit 13
+## launch.py in the image against browser/launch.py in this repository (sha256sum; added by hand after b3-run.sh, which does not produce this section)
+4d156f441cfb4b7c8ac266eea1d5306ab80cc3a79718da8cd30505c4b2b86ff3  /opt/daiv/launch.py (docker run --rm --network none --entrypoint sha256sum IMAGE /opt/daiv/launch.py)
+4d156f441cfb4b7c8ac266eea1d5306ab80cc3a79718da8cd30505c4b2b86ff3  browser/launch.py

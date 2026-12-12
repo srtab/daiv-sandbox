@@ -1,0 +1,55 @@
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+POC_SECRETS_GID=1000 docker compose -f compose.yml --profile fault down -v --remove-orphans
+ Container poc-node-a-1  Stopping
+ Container poc-router-2-1  Stopping
+ Container poc-node-b-1  Stopping
+ Container poc-router-1-1  Stopping
+ Container poc-poc-redis-1  Stopping
+ Container poc-poc-upstream-1  Stopping
+ Container poc-poc-redis-1  Stopped
+ Container poc-poc-redis-1  Removing
+ Container poc-poc-upstream-1  Stopped
+ Container poc-poc-upstream-1  Removing
+ Container poc-poc-redis-1  Removed
+ Container poc-poc-upstream-1  Removed
+ Container poc-router-2-1  Stopped
+ Container poc-router-2-1  Removing
+ Container poc-router-2-1  Removed
+ Container poc-router-1-1  Stopped
+ Container poc-router-1-1  Removing
+ Container poc-router-1-1  Removed
+ Container poc-node-a-1  Stopped
+ Container poc-node-a-1  Removing
+ Container poc-node-a-1  Removed
+ Container poc-dialer-a-1  Stopping
+ Container poc-node-b-1  Stopped
+ Container poc-node-b-1  Removing
+ Container poc-node-b-1  Removed
+ Container poc-dialer-b-1  Stopping
+ Container poc-dialer-a-1  Stopped
+ Container poc-dialer-a-1  Removing
+ Container poc-dialer-a-1  Removed
+ Container poc-dialer-b-1  Stopped
+ Container poc-dialer-b-1  Removing
+ Container poc-dialer-b-1  Removed
+ Volume poc_dialer-b  Removing
+ Volume poc_docker-fault  Removing
+ Volume poc_dialer-a  Removing
+ Volume poc_state-b  Removing
+ Volume poc_state-a  Removing
+ Network poc-egress  Removing
+ Network poc-internal  Removing
+ Network poc_default  Removing
+ Volume poc_dialer-b  Removed
+ Volume poc_docker-fault  Removed
+ Volume poc_dialer-a  Removed
+ Volume poc_state-b  Removed
+ Volume poc_state-a  Removed
+ Network poc-internal  Removed
+ Network poc-egress  Removed
+ Network poc_default  Removed
+ids=$(docker ps -aq --filter label=daiv.poc.kind); [ -z "$ids" ] || docker rm -f -v $ids
+vols=$(docker volume ls -q --filter label=daiv.poc.kind); [ -z "$vols" ] || docker volume rm $vols
+daiv-poc-agent-1219dc69f84ab522
+daiv-poc-ws-cc76b6e84d6e7b54ab59bb15c7425480
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'

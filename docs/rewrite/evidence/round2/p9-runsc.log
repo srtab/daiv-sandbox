@@ -1,0 +1,255 @@
+P9 round 1 today: ok
+P9 poc: attempt failed: ConnectionClosedError: no close frame received or sent
+P9 poc: attempt failed: ConnectionClosedError: no close frame received or sent
+P9 round 1 poc: ok
+P9 round 2 poc: ok
+P9 today: attempt failed: ConnectionClosedError: no close frame received or sent
+P9 today: attempt failed: ConnectionClosedError: no close frame received or sent
+P9 today: attempt failed: ConnectionClosedError: no close frame received or sent
+P9 round 2 today: ok
+P9 today: attempt failed: ConnectionClosedError: no close frame received or sent
+P9 round 3 today: ok
+P9 round 3 poc: ok
+P9 poc: attempt failed: ConnectionClosedError: no close frame received or sent
+P9 round 4 poc: ok
+P9 round 4 today: ok
+P9 round 5 today: ok
+P9 round 5 poc: ok
+{
+ "today": {
+  "rounds_with_error": [],
+  "failed_attempts": [
+   {
+    "round": 2,
+    "phase": "page loads",
+    "error": "ConnectionClosedError: no close frame received or sent",
+    "browser_process_crashed": true,
+    "network_crashes": 0
+   },
+   {
+    "round": 2,
+    "phase": "page loads",
+    "error": "ConnectionClosedError: no close frame received or sent",
+    "browser_process_crashed": true,
+    "network_crashes": 0
+   },
+   {
+    "round": 2,
+    "phase": "page loads",
+    "error": "ConnectionClosedError: no close frame received or sent",
+    "browser_process_crashed": true,
+    "network_crashes": 1
+   },
+   {
+    "round": 3,
+    "phase": "page loads",
+    "error": "ConnectionClosedError: no close frame received or sent",
+    "browser_process_crashed": true,
+    "network_crashes": 1
+   }
+  ],
+  "first_start_ms": {
+   "n": 5,
+   "p50": 2134.3240089772735,
+   "p95": 2181.601693009725,
+   "max": 2181.601693009725
+  },
+  "stop_ms": {
+   "n": 5,
+   "p50": 1705.8352100139018,
+   "p95": 2220.390859001782,
+   "max": 2220.390859001782
+  },
+  "warm_start_ms": {
+   "n": 5,
+   "p50": 2047.0101819955744,
+   "p95": 2102.0214419986587,
+   "max": 2102.0214419986587
+  },
+  "cdp_connect_ms": {
+   "n": 5,
+   "p50": 508.281761984108,
+   "p95": 582.5525370019022,
+   "max": 582.5525370019022
+  },
+  "cdp_rtt_ms": {
+   "n": 1000,
+   "p50": 1.569836982525885,
+   "p95": 68.55586500023492,
+   "max": 94.26814600010403
+  },
+  "load_localhost_ms": {
+   "n": 43,
+   "p50": 178.06990898679942,
+   "p95": 504.36668400652707,
+   "max": 690.3550999995787
+  },
+  "load_localhost_ms_no_crash": {
+   "n": 43,
+   "p50": 178.06990898679942,
+   "p95": 504.36668400652707,
+   "max": 690.3550999995787
+  },
+  "load_localhost_counts": {
+   "samples": 50,
+   "errors": 7,
+   "wrong_page": 0,
+   "overlapped_network_crash": 7
+  },
+  "load_egress_ms": {
+   "n": 48,
+   "p50": 181.8337930017151,
+   "p95": 555.7013340003323,
+   "max": 569.4948969758116
+  },
+  "load_egress_ms_no_crash": {
+   "n": 48,
+   "p50": 181.8337930017151,
+   "p95": 555.7013340003323,
+   "max": 569.4948969758116
+  },
+  "load_egress_counts": {
+   "samples": 50,
+   "errors": 2,
+   "wrong_page": 0,
+   "overlapped_network_crash": 2
+  },
+  "network_crashes_per_round": [
+   2,
+   2,
+   1,
+   2,
+   2
+  ]
+ },
+ "poc": {
+  "rounds_with_error": [],
+  "failed_attempts": [
+   {
+    "round": 1,
+    "phase": "page loads",
+    "error": "ConnectionClosedError: no close frame received or sent",
+    "browser_process_crashed": true,
+    "network_crashes": 2
+   },
+   {
+    "round": 1,
+    "phase": "page loads",
+    "error": "ConnectionClosedError: no close frame received or sent",
+    "browser_process_crashed": true,
+    "network_crashes": 1
+   },
+   {
+    "round": 4,
+    "phase": "page loads",
+    "error": "ConnectionClosedError: no close frame received or sent",
+    "browser_process_crashed": true,
+    "network_crashes": 0
+   }
+  ],
+  "first_start_ms": {
+   "n": 5,
+   "p50": 2102.7403110056184,
+   "p95": 2154.97065600357,
+   "max": 2154.97065600357
+  },
+  "stop_ms": {
+   "n": 5,
+   "p50": 1059.769301005872,
+   "p95": 1743.4353179996833,
+   "max": 1743.4353179996833
+  },
+  "warm_start_ms": {
+   "n": 5,
+   "p50": 1970.038586994633,
+   "p95": 2021.176195004955,
+   "max": 2021.176195004955
+  },
+  "cdp_connect_ms": {
+   "n": 5,
+   "p50": 312.8956689906772,
+   "p95": 386.1841670004651,
+   "max": 386.1841670004651
+  },
+  "cdp_rtt_ms": {
+   "n": 1000,
+   "p50": 1.677811989793554,
+   "p95": 71.01362899993546,
+   "max": 91.89073400921188
+  },
+  "load_localhost_ms": {
+   "n": 50,
+   "p50": 181.78781200549565,
+   "p95": 476.0257919842843,
+   "max": 496.06337302247994
+  },
+  "load_localhost_ms_no_crash": {
+   "n": 50,
+   "p50": 181.78781200549565,
+   "p95": 476.0257919842843,
+   "max": 496.06337302247994
+  },
+  "load_localhost_counts": {
+   "samples": 50,
+   "errors": 0,
+   "wrong_page": 0,
+   "overlapped_network_crash": 0
+  },
+  "load_egress_ms": {
+   "n": 45,
+   "p50": 183.41140198754147,
+   "p95": 453.75565902213566,
+   "max": 608.0896719940938
+  },
+  "load_egress_ms_no_crash": {
+   "n": 45,
+   "p50": 183.41140198754147,
+   "p95": 453.75565902213566,
+   "max": 608.0896719940938
+  },
+  "load_egress_counts": {
+   "samples": 50,
+   "errors": 5,
+   "wrong_page": 0,
+   "overlapped_network_crash": 5
+  },
+  "network_crashes_per_round": [
+   0,
+   0,
+   1,
+   1,
+   3
+  ]
+ },
+ "poc_over_today": {
+  "first_start_ms": {
+   "p50": 0.9852020134530608,
+   "p95": 0.9877928968007837
+  },
+  "stop_ms": {
+   "p50": 0.6212612418741406,
+   "p95": 0.785192981195877
+  },
+  "warm_start_ms": {
+   "p50": 0.9623980399912306,
+   "p95": 0.9615392852906229
+  },
+  "cdp_connect_ms": {
+   "p50": 0.6155949168218635,
+   "p95": 0.6629173207071692
+  },
+  "cdp_rtt_ms": {
+   "p50": 1.068781031705557,
+   "p95": 1.0358505286118427
+  },
+  "load_localhost_ms": {
+   "p50": 1.0208788954846484,
+   "p95": 0.9438089530475887
+  },
+  "load_egress_ms": {
+   "p50": 1.0086761044786186,
+   "p95": 0.8165459236091457
+  }
+ }
+}
+P9 -> poc/bench/results/round2-p9-runsc/p9.json

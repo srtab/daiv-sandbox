@@ -1,0 +1,41 @@
+make: Entering directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'
+cd .. && E2E=1 uv run --all-extras --with websockets pytest poc/tests/e2e --no-cov -v -k "s2 or r2 or r4 or r5 or r6 or egress"
+/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30
+configfile: pyproject.toml
+plugins: mock-3.17.0, anyio-4.16.0, env-1.8.8, cov-7.1.0, xdist-3.8.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 95 items / 82 deselected / 13 selected
+
+poc/tests/e2e/test_browser.py::test_b4_localhost[no-egress] PASSED       [  7%]
+poc/tests/e2e/test_browser.py::test_b4_localhost[egress] PASSED          [ 15%]
+poc/tests/e2e/test_browser.py::test_b5_egress_credential PASSED          [ 23%]
+poc/tests/e2e/test_browser.py::test_b7_no_egress PASSED                  [ 30%]
+poc/tests/e2e/test_reliability.py::test_r2_node_restart_mid_command PASSED [ 38%]
+poc/tests/e2e/test_reliability.py::test_egress_survives_node_restart PASSED [ 46%]
+poc/tests/e2e/test_reliability.py::test_r4_stream_drop_egress_download PASSED [ 53%]
+poc/tests/e2e/test_reliability.py::test_r4_stream_drop_fs_read PASSED    [ 61%]
+poc/tests/e2e/test_reliability.py::test_r5_docker_fault_is_503 PASSED    [ 69%]
+poc/tests/e2e/test_reliability.py::test_r6_node_loss PASSED              [ 76%]
+poc/tests/e2e/test_security.py::test_s2_secret_never_inside PASSED       [ 84%]
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[default-quota] PASSED [ 92%]
+poc/tests/e2e/test_security.py::test_s7_egress_flood_isolation[cpu-quota] PASSED [100%]
+
+=============================== warnings summary ===============================
+poc/tests/e2e/test_browser.py::test_b5_egress_credential
+  /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/tests/e2e/test_browser.py:394: UserWarning: attempt 1 overlapped a crash of Chromium's network service; repeated
+    after = despite_network_crashes(container, functools.partial(page_json, c, target, f"{ECHO}?refreshed"))
+
+poc/tests/e2e/test_browser.py::test_b7_no_egress
+  /home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc/tests/e2e/test_browser.py:429: UserWarning: attempt 1 overlapped a crash of Chromium's network service; repeated
+    despite_network_crashes(container, functools.partial(load, c, target, LOCAL))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========== 13 passed, 82 deselected, 2 warnings in 293.41s (0:04:53) ===========
+make: Leaving directory '/home/sfr/work/personal/daiv-sandbox/.claude/worktrees/elastic-dijkstra-cace30/poc'

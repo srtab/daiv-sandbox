@@ -1,0 +1,313 @@
+[
+  {
+    "id": "P1",
+    "script": "p1_fs.py",
+    "argv": ["--images", "python:3.14-slim-trixie", "alpine:latest"],
+    "rc": 0,
+    "seconds": 2752
+  },
+  {
+    "id": "P2",
+    "script": "p2_command.py",
+    "argv": [
+      "--target",
+      "today",
+      "--round",
+      "1",
+      "--true",
+      "25",
+      "--git",
+      "15"
+    ],
+    "rc": 0,
+    "seconds": 9
+  },
+  {
+    "id": "P2",
+    "script": "p2_command.py",
+    "argv": ["--target", "poc", "--round", "1", "--true", "25", "--git", "15"],
+    "rc": 0,
+    "seconds": 5
+  },
+  {
+    "id": "P2",
+    "script": "p2_command.py",
+    "argv": ["--target", "poc", "--round", "2", "--true", "25", "--git", "15"],
+    "rc": 0,
+    "seconds": 5
+  },
+  {
+    "id": "P2",
+    "script": "p2_command.py",
+    "argv": [
+      "--target",
+      "today",
+      "--round",
+      "2",
+      "--true",
+      "25",
+      "--git",
+      "15"
+    ],
+    "rc": 0,
+    "seconds": 9
+  },
+  {
+    "id": "P3",
+    "script": "p3_session.py",
+    "argv": ["--target", "today", "--round", "1", "--iterations", "10"],
+    "rc": 0,
+    "seconds": 29
+  },
+  {
+    "id": "P3",
+    "script": "p3_session.py",
+    "argv": ["--target", "poc", "--round", "1", "--iterations", "10"],
+    "rc": 0,
+    "seconds": 16
+  },
+  {
+    "id": "P3",
+    "script": "p3_session.py",
+    "argv": ["--target", "poc", "--round", "2", "--iterations", "10"],
+    "rc": 0,
+    "seconds": 16
+  },
+  {
+    "id": "P3",
+    "script": "p3_session.py",
+    "argv": ["--target", "today", "--round", "2", "--iterations", "10"],
+    "rc": 0,
+    "seconds": 29
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "today",
+      "--round",
+      "1",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 19
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "poc",
+      "--round",
+      "1",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 15
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "poc",
+      "--round",
+      "2",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 15
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "today",
+      "--round",
+      "2",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 19
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "today",
+      "--round",
+      "3",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 20
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "poc",
+      "--round",
+      "3",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 15
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "poc",
+      "--round",
+      "4",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 15
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "today",
+      "--round",
+      "4",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 19
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "today",
+      "--round",
+      "5",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 19
+  },
+  {
+    "id": "P4",
+    "script": "p4_egress.py",
+    "argv": [
+      "--target",
+      "poc",
+      "--round",
+      "5",
+      "--iterations",
+      "1",
+      "--internet-iterations",
+      "1"
+    ],
+    "rc": 0,
+    "seconds": 16
+  },
+  {
+    "id": "P5",
+    "script": "p5_memory.py",
+    "argv": ["--target", "today", "--round", "1"],
+    "rc": 0,
+    "seconds": 116
+  },
+  {
+    "id": "P5",
+    "script": "p5_memory.py",
+    "argv": ["--target", "poc", "--round", "1"],
+    "rc": 0,
+    "seconds": 105
+  },
+  {
+    "id": "P6",
+    "script": "p6_concurrency.py",
+    "argv": ["--target", "today", "--round", "1", "--levels", "10"],
+    "rc": 0,
+    "seconds": 122
+  },
+  {
+    "id": "P6",
+    "script": "p6_concurrency.py",
+    "argv": ["--target", "poc", "--round", "1", "--levels", "10"],
+    "rc": 0,
+    "seconds": 122
+  },
+  {
+    "id": "P6",
+    "script": "p6_concurrency.py",
+    "argv": ["--target", "poc", "--round", "2", "--levels", "25"],
+    "rc": 0,
+    "seconds": 123
+  },
+  {
+    "id": "P6",
+    "script": "p6_concurrency.py",
+    "argv": ["--target", "today", "--round", "2", "--levels", "25"],
+    "rc": 0,
+    "seconds": 125
+  },
+  {
+    "id": "P6",
+    "script": "p6_concurrency.py",
+    "argv": ["--target", "today", "--round", "3", "--levels", "50"],
+    "rc": 0,
+    "seconds": 129
+  },
+  {
+    "id": "P6",
+    "script": "p6_concurrency.py",
+    "argv": ["--target", "poc", "--round", "3", "--levels", "50"],
+    "rc": 0,
+    "seconds": 125
+  },
+  {
+    "id": "P7",
+    "script": "p7_router.py",
+    "argv": ["--target", "poc"],
+    "rc": 0,
+    "seconds": 22
+  },
+  {
+    "id": "P8",
+    "script": "p8_delivery.py",
+    "argv": ["--target", "poc", "--runtime", "runc"],
+    "rc": 0,
+    "seconds": 18
+  }
+]
