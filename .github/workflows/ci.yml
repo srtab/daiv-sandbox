@@ -16,8 +16,36 @@ env:
   DJANGO_ARCHIVE: bench/.cache/django-django-a2f8a4a6f9ac094edde937e56a3ecbd112ee448c.tar.gz
 
 jobs:
-  checks:
-    name: checks
+  # The names lint and tests are the main ruleset's required status checks.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: "Set up Python"
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: ".python-version"
+
+      - name: Run the Go and repository checks
+        run: make lint docker-free check-deploy check-docs
+
+      - name: Lint the Python harness
+        run: |
+          uv run --only-group=dev ruff check .
+          uv run --only-group=dev ruff format --check .
+
+  tests:
+    name: tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -38,13 +66,8 @@ jobs:
         with:
           python-version-file: ".python-version"
 
-      - name: Run the Go checks
-        run: make lint unit test docker-free check-deploy check-docs
-
-      - name: Lint the Python harness
-        run: |
-          uv run --only-group=dev ruff check .
-          uv run --only-group=dev ruff format --check .
+      - name: Run the Go and harness unit tests
+        run: make test unit
 
   e2e-smoke:
     name: e2e-smoke
