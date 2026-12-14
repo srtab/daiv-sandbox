@@ -94,7 +94,7 @@ func appendJSONString(dst, s []byte) []byte {
 		r, size := utf8.DecodeRune(s[i:])
 		switch {
 		case r == utf8.RuneError && size == 1:
-			dst = append(append(dst, s[start:i]...), '\\', 'u', 'f', 'f', 'f', 'd')
+			dst = append(append(dst, s[start:i]...), "\ufffd"...)
 		case r == '\u2028' || r == '\u2029':
 			dst = append(append(dst, s[start:i]...), '\\', 'u', '2', '0', '2', hex[r&0xF])
 		default:

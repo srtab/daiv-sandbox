@@ -23,7 +23,7 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.11
+    rev: v0.17.7
     hooks:
       - id: ruff
         name: Run the ruff linter
@@ -49,6 +49,8 @@ repos:
           )$"
 
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: v2.20.0
+    rev: v2.31.4
     hooks:
       - id: pyproject-fmt
+        # The harness runs on Python 3.14; don't advertise newer interpreters.
+        args: ["--max-supported-python", "3.14"]

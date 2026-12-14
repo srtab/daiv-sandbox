@@ -12,7 +12,7 @@ stages:
 
 go-lint:
   stage: static
-  image: golang:1.25-trixie
+  image: golang:1.27-trixie
   interruptible: true
   script:
     - make check-names check-docs
@@ -31,7 +31,7 @@ harness-lint:
 
 go-test:
   stage: test
-  image: golang:1.25-trixie
+  image: golang:1.27-trixie
   interruptible: true
   variables:
     FF_USE_INIT_WITH_DOCKER_EXECUTOR: "true"

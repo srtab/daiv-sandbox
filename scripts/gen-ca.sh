@@ -12,7 +12,7 @@ ssl() {
 	if command -v openssl >/dev/null 2>&1; then
 		openssl "$@"
 	else
-		docker run --rm -u "$(id -u):$(id -g)" -v "$dir:/out" -w /out golang:1.25-trixie openssl "$@"
+		docker run --rm -u "$(id -u):$(id -g)" -v "$dir:/out" -w /out golang:1.27-trixie openssl "$@"
 	fi
 }
 

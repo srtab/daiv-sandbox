@@ -24,9 +24,9 @@ We expect all contributors to be respectful and constructive. Please ensure that
 
 ### Tooling
 
-DAIV Sandbox is a Go service (Go 1.25) with a Python test and benchmark harness (Python 3.14). You need Docker,
+DAIV Sandbox is a Go service (Go 1.27) with a Python test and benchmark harness (Python 3.14). You need Docker,
 `make` and [uv](https://docs.astral.sh/uv/). Go does not need to be installed: every Go target in the `Makefile` runs
-in the `golang:1.25-trixie` image.
+in the `golang:1.27-trixie` image.
 
 ### Code Style
 

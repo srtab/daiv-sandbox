@@ -1,6 +1,6 @@
 GO_RUN = docker run --rm --init -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
 	-v $(CURDIR):/src -w /src -v daiv-sandbox-go:/go
-GO_IMAGE = golang:1.25-trixie
+GO_IMAGE = golang:1.27-trixie
 GO = $(GO_RUN) $(GO_IMAGE)
 # A local gofmt when there is one (DAIV's sandbox has no Docker), else the Go image's.
 GOFMT = $(if $(shell command -v gofmt 2>/dev/null),gofmt,$(GO) gofmt)

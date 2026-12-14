@@ -1,7 +1,7 @@
 # Build context: the repository root (make images copies the corpus and upstream CA into testinfra/context/ first).
 # Targets: upstream, bench-sandbox, sidecar-baseline, scratch-image.
 ARG SIDECAR_BASE=ghcr.io/srtab/daiv-sandbox-egress:0.6.1
-FROM golang:1.25-trixie AS build
+FROM golang:1.27-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY testinfra/echo-upstream ./testinfra/echo-upstream
