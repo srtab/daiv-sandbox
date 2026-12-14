@@ -6,12 +6,12 @@ This file provides guidance to agents when working with code in this repository.
 
 `daiv-sandbox` is the code/commands executor for [DAIV](https://github.com/srtab/daiv) agents: a Go service that runs
 untrusted commands and file operations inside per-session Docker containers, under gVisor (`runsc`) when the daemon
-has it. Module `github.com/srtab/daiv-sandbox`, Go 1.25. The Python in `tests/`, `bench/` and `testinfra/` is the test
+has it. Module `github.com/srtab/daiv-sandbox`, Go 1.27. The Python in `tests/`, `bench/` and `testinfra/` is the test
 and benchmark harness (Python 3.14, `uv`). `docs/rewrite/` is the rewrite's record: leave it as it is.
 
 ## Commands (verified in `Makefile`)
 
-**Go is not installed on the host.** Go targets run in `golang:1.25-trixie` through Docker; don't call `go` directly.
+**Go is not installed on the host.** Go targets run in `golang:1.27-trixie` through Docker; don't call `go` directly.
 
 ```bash
 make test                     # go test -race ./...

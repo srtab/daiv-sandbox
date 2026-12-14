@@ -2,7 +2,7 @@ pull_request:
   branch_name_convention: "Use 'feat/', 'fix/', or 'chore/' prefixes."
 
 sandbox:
-  base_image: "golang:1.25-trixie"
+  base_image: "golang:1.27-trixie"
   format_code:
     - "command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/go/bin UV_NO_MODIFY_PATH=1 sh"
     - "make lint-fix"
