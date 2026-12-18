@@ -28,7 +28,7 @@ urls.source = "https://github.com/srtab/daiv-sandbox"
 [dependency-groups]
 dev = [
   "prek>=0.4.10",
-  "pyproject-fmt==2.31.4",
+  "pyproject-fmt==2.31.6",
   "ruff==0.17.7",
 ]
 
