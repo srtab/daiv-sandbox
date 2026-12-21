@@ -29,7 +29,7 @@ urls.source = "https://github.com/srtab/daiv-sandbox"
 dev = [
   "prek>=0.4.10",
   "pyproject-fmt==2.31.4",
-  "ruff==0.17.7",
+  "ruff==0.17.8",
 ]
 
 [tool.ruff]
