@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
+
 ### Changed
 
 - Bumped the Go toolchain to 1.27 (`go.mod`, the `golang:1.27-trixie` build images). Go 1.27's `encoding/json` writes
