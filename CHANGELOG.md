@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bumped the Go toolchain to 1.27 (`go.mod`, the `golang:1.27-trixie` build images). Go 1.27's `encoding/json` writes
   invalid UTF-8 as `U+FFFD` instead of the `\ufffd` escape, and `fs/read` content in `utf-8` encoding follows it; both
   decode to the same string.
-- Bumped `coder/websocket` to 1.8.16 and `sentry-go` to 0.50.1 (both need Go 1.26 or later), `klauspost/compress`
-  to 1.21.0, with the modules they pull in, `ruff` to 0.17.7 and the `ruff-pre-commit` and `pyproject-fmt` hooks to the harness's versions. The
+- Bumped `coder/websocket` to 1.8.17 and `sentry-go` to 0.50.1 (both need Go 1.26 or later), `klauspost/compress`
+  to 1.21.0 and `moby/sys/atomicwriter` to 0.2.0, with the modules they pull in, `ruff` to 0.17.8, `pyproject-fmt` to
+  2.31.6 and `prek` to 0.6.2, with the `ruff-pre-commit` and `pyproject-fmt` hooks on the harness's versions. The
   workflow pins `setup-uv` to v10.4.2, which it requires since it stopped publishing major tags, and `actions/cache`
   to v6.
 
