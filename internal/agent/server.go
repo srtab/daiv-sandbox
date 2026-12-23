@@ -27,6 +27,9 @@ const (
 	SocketName     = "agent.sock"
 	maxEgressConns = 256
 	maxDockerConns = 128
+	maxPortConns   = 256
+	// MaxStreams is how many streams an agent opens to the node at once: these, and the one that follows the ports.
+	MaxStreams = maxEgressConns + maxDockerConns + maxPortConns + 1
 )
 
 type Config struct {
@@ -52,6 +55,8 @@ type Agent struct {
 	seedMu      sync.Mutex
 	egressSlots chan struct{}
 	dockerSlots chan struct{}
+	portSlots   chan struct{}
+	ports       *portForwards
 	ready       chan struct{}
 	egressAddr  net.Addr
 
@@ -81,12 +86,14 @@ func New(cfg Config) *Agent {
 		execs:       NewExecs(os.Environ(), cfg.WorkspaceRoot),
 		egressSlots: make(chan struct{}, maxEgressConns),
 		dockerSlots: make(chan struct{}, maxDockerConns),
+		portSlots:   make(chan struct{}, maxPortConns),
 		ready:       make(chan struct{}),
 	}
+	a.ports = &portForwards{a: a, open: map[string]net.Listener{}, failed: map[string]bool{}, changed: make(chan struct{})}
 	if cfg.EngineSocket != "" {
 		a.ops = map[string]op{
 			wire.OpPing:        {fn: pingOp},
-			wire.OpDial:        {stream: dialOp},
+			wire.OpDockerDial:  {stream: dockerDialOp},
 			wire.OpDocker:      {stream: a.engineDocker},
 			wire.OpDockerPorts: {stream: a.enginePorts},
 		}

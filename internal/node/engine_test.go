@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/agent"
 	"github.com/srtab/daiv-sandbox/internal/api"
@@ -67,7 +68,8 @@ func TestDockerSessionReachesItsOwnEngine(t *testing.T) {
 		t.Errorf("engine spec %+v", e)
 	}
 	env := sandbox.spec.Env
-	if env["DOCKER_HOST"] != "unix:///run/daiv-agent/docker.sock" || env["A"] != "1" {
+	if env["DOCKER_HOST"] != "unix:///run/daiv-agent/docker.sock" || env["A"] != "1" ||
+		env["TESTCONTAINERS_HOST_OVERRIDE"] != "localhost" {
 		t.Errorf("sandbox environment %v", env)
 	}
 	if _, ok := sandbox.files["/home/daiv-sandbox/.docker/config.json"]; ok || len(e.Env) != 0 {
@@ -157,6 +159,43 @@ func TestSessionWorksWithoutItsEngine(t *testing.T) {
 	if got := a.run(id, api.RunRequest{Commands: []string{"echo ok"}}); got[0].Output != "ok\n" {
 		t.Fatalf("run = %+v", got)
 	}
+}
+
+func TestCloseFailsWhileTheEngineRuns(t *testing.T) {
+	a := newAPI(t, withEngine(testConfig()))
+	id := a.createSession(api.StartSessionRequest{Docker: true})
+	a.f.set(func(f *fakeDriver) { f.stopEngineErr = unavailable(errors.New("timed out")) })
+	a.expect(503, "DELETE", "/session/"+id+"/", nil)
+	if !a.f.container(a.cid(id)).running {
+		t.Fatal("the sandbox stopped, so nothing would stop its engine")
+	}
+	a.f.set(func(f *fakeDriver) { f.stopEngineErr = nil })
+	a.expect(204, "DELETE", "/session/"+id+"/", nil)
+	if a.f.engineOf(id).running || a.f.container(a.cid(id)).running {
+		t.Fatal("the retry left something running")
+	}
+}
+
+func TestSessionDoesNotWaitForTheEngineImage(t *testing.T) {
+	a := newAPI(t, withEngine(testConfig()))
+	id := a.createSession(api.StartSessionRequest{Docker: true})
+	if err := a.f.RemoveEngine(testCtx(t), a.f.engineOf(id).id); err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	a.f.set(func(f *fakeDriver) { f.pullGate = gate; delete(f.images, testEngineImage) })
+	for range 2 {
+		a.expect(204, "GET", "/session/"+id+"/", nil)
+	}
+	if a.f.engineOf(id) != nil {
+		t.Fatal("an engine without its image")
+	}
+	close(gate)
+	deadline := time.Now().Add(10 * time.Second)
+	for ; a.f.engineOf(id) == nil && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		a.expect(204, "GET", "/session/"+id+"/", nil)
+	}
+	wantPing(t, a.f, a.cid(id), id)
 }
 
 func TestReaperRemovesOrphanEngines(t *testing.T) {

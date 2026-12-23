@@ -73,6 +73,7 @@ type Manager struct {
 	activity      map[string]time.Time
 
 	browserAvailable atomic.Bool
+	enginePulling    atomic.Bool
 
 	drainMu   sync.Mutex
 	draining  atomic.Bool
@@ -322,7 +323,10 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	m.dropTimers(id)
 	m.closeLink(id)
 	if st.Docker {
-		m.stopEngine(ctx, id)
+		// First: once the sandbox is stopped, nothing would stop its engine.
+		if err := m.stopEngine(ctx, id); err != nil {
+			return err
+		}
 	}
 	return notFound(m.d.Stop(ctx, cid, m.cfg.StopTimeout))
 }

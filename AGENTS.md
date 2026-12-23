@@ -58,7 +58,8 @@ make get PKG=<module>@<ver>   # add or bump a Go dependency
 - **The Docker engine** (`internal/node/engine.go`, `internal/driver/docker/engine.go`, `internal/agent/{docker,engine}.go`)
   is a container per session created with `docker: true`: `dockerd` under `daiv-agent init --engine-socket`, with
   `network_mode=none`. The sandbox's agent serves `docker.sock` and the published ports; each stream goes sandbox
-  agent → `sandboxd` → engine agent. Its containers reach the egress proxy at `172.17.0.1:3128`.
+  agent → `sandboxd` → engine agent, inside a `wire.Duplex`, because yamux resets a stream a minute after its
+  half-close. Its containers reach the egress proxy at `172.17.0.1:3128`.
 - **The engine's `runc` is `daiv-agent`** (`internal/agent/runc.go`) when the session has egress: a link first on
   `dockerd`'s `PATH`. It adds the egress CA to each container (`create`), build step (`run`) and `exec`, then runs the
   real `runc`. `sandboxd` prepares the CA files (`containerCAFiles` in `internal/node/engine.go`). It must never stop a

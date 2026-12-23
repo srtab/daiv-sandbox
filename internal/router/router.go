@@ -33,7 +33,7 @@ const (
 	maxAnnounceBody        = 1 << 20
 	maxCreateBody          = 64 << 20
 	noNode                 = "No sandbox node is available"
-	noDockerNode           = "docker requires a node with a Docker engine runtime, and no live node has one"
+	noDockerNode           = "docker requires a node with a Docker engine runtime, and no node has one"
 	sessionNotFound        = "Session not found or already closed"
 	apiKeyHeader           = "X-API-Key"
 	sessionPathPrefix      = "/session/"
@@ -276,7 +276,7 @@ func wantsDocker(w http.ResponseWriter, r *http.Request) (bool, error) {
 
 func (rt *router) proxyToLive(w http.ResponseWriter, r *http.Request, reserve, docker bool) {
 	p := rt.await(r.Context(), func() *httputil.ReverseProxy { return rt.nodes.pick(reserve, docker) })
-	if p == nil && docker && rt.nodes.pick(false, false) != nil {
+	if p == nil && docker && !rt.nodes.warmingUp() && !rt.nodes.knowsDocker() && rt.nodes.pick(false, false) != nil {
 		writeDetail(w, http.StatusBadRequest, noDockerNode)
 		return
 	}

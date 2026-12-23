@@ -60,7 +60,8 @@ var containerCAEnv = map[string]string{
 
 const (
 	javaOptions = "JAVA_TOOL_OPTIONS"
-	javaStore   = "-Djavax.net.ssl.trustStore=" + ContainerCADir + "/" + JavaStoreFile + " -Djavax.net.ssl.trustStoreType=PKCS12"
+	// No trustStoreType: it would also apply to an application's own store, and Java 8's PKCS12 cannot read JKS.
+	javaStore = "-Djavax.net.ssl.trustStore=" + ContainerCADir + "/" + JavaStoreFile
 )
 
 func IsRunc(argv0 string) bool { return filepath.Base(argv0) == runcName }
@@ -103,7 +104,7 @@ func runRunc(bin string, argv []string, caDir string) int {
 	var err error
 	switch call.command {
 	case "create", "run":
-		files, err = trustContainer(call.bundle, caDir)
+		files, err = trustContainer(call.bundle, caDir, call.command == "run")
 	case "exec":
 		err = trustProcess(call.process)
 	}
@@ -204,7 +205,7 @@ func runAndRestore(bin string, argv []string, files []certFile) int {
 	return cmd.ProcessState.ExitCode()
 }
 
-func trustContainer(dir, caDir string) ([]certFile, error) {
+func trustContainer(dir, caDir string, build bool) ([]certFile, error) {
 	path := filepath.Join(dir, "config.json")
 	config, err := readObject(path)
 	if err != nil {
@@ -221,7 +222,7 @@ func trustContainer(dir, caDir string) ([]certFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, trustErr := trustSystem(root.Path, ca)
+	files, trustErr := trustSystem(root.Path, ca, build)
 
 	var mounts []json.RawMessage
 	if err := unmarshalField(config, "mounts", &mounts); err != nil {
@@ -317,13 +318,15 @@ type certFile struct {
 
 // trustSystem adds the CA to the system bundles below root, for clients that read no variable. The image controls
 // these paths, so every access goes through os.Root.
-func trustSystem(root string, ca []byte) ([]certFile, error) {
+func trustSystem(root string, ca []byte, build bool) ([]certFile, error) {
 	r, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, err
 	}
 	defer r.Close()
 	block := slices.Concat([]byte("\n# daiv egress CA\n"), bytes.TrimSpace(ca), []byte("\n# end of daiv egress CA\n"))
+	// apk would take the change for the user's own, and not upgrade the file.
+	edit := !build || !hasApk(r)
 	var files []certFile
 	var errs []error
 	for _, name := range systemCertFiles {
@@ -336,7 +339,7 @@ func trustSystem(root string, ca []byte) ([]certFile, error) {
 		}
 		f := certFile{root: root, name: name, block: block, modTime: st.ModTime()}
 		f.original = bytes.ReplaceAll(content, block, nil)
-		if len(f.original) == len(content) {
+		if edit && len(f.original) == len(content) {
 			if err := writeSystemCerts(r, name, os.O_APPEND, block); err != nil {
 				errs = append(errs, err)
 			}
@@ -344,6 +347,28 @@ func trustSystem(root string, ca []byte) ([]certFile, error) {
 		files = append(files, f)
 	}
 	return files, errors.Join(errs...)
+}
+
+func hasApk(r *os.Root) bool {
+	for _, db := range []string{"lib/apk/db/installed", "usr/lib/apk/db/installed"} {
+		if _, err := r.Stat(db); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// trustOwnSystem is for the engine's own git, which reads only the system bundle.
+func trustOwnSystem(root, caDir string) error {
+	ca, err := os.ReadFile(filepath.Join(caDir, CACertFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = trustSystem(root, ca, false)
+	return err
 }
 
 // restore takes the CA out again, and the file's old time back if the step left it alone, so no layer gets it.

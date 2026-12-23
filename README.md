@@ -298,19 +298,25 @@ answers `400`. The router places these sessions on nodes that have it.
 - **`/workspace` is the same directory in both**, so bind mounts below it work. Other paths of the sandbox do not
   exist in the engine.
 - **Published TCP ports open on the sandbox's `localhost`**, so `-p 5432:5432` is reached at `localhost:5432`, from the
-  session's browser too. UDP ports and those of `--network host` containers are not forwarded.
+  session's browser too. A container whose port a process of the sandbox already uses does not start, as on any Docker
+  host. UDP ports and those of `--network host` containers are not forwarded.
 - **Pulls, builds and containers use the session's egress policy.** Without an `egress` block the engine cannot pull;
-  with `default: deny`, allow the registry's hosts (for Docker Hub `registry-1.docker.io`, `auth.docker.io` and
-  `production.cloudflare.docker.com`). The CLI hands containers and builds the proxy through `HTTP_PROXY`, so HTTP
-  between services by name needs their names in `NO_PROXY`. Java ignores those variables: give it
-  `-Dhttps.proxyHost=172.17.0.1 -Dhttps.proxyPort=3128`, or a proxy in Maven's `settings.xml`.
+  with `default: deny`, allow the registry's hosts (for Docker Hub `registry-1.docker.io`, `auth.docker.io`,
+  `production.cloudfront.docker.com` and `production.cloudflare.docker.com`). The CLI hands containers and builds the
+  proxy through `HTTP_PROXY`, so HTTP between services by name needs their names in `NO_PROXY`. Java ignores those
+  variables: give it `-Dhttps.proxyHost=172.17.0.1 -Dhttps.proxyPort=3128`, or a proxy in Maven's `settings.xml`.
 - **Containers and build steps trust the egress CA**, with no change to the image, the Dockerfile or the command. Each
   one gets the CA files at `/dev/daiv-ca`, the variables that point clients at them (`SSL_CERT_FILE`, `CURL_CA_BUNDLE`,
   `REQUESTS_CA_BUNDLE`, `PIP_CERT`, `GIT_SSL_CAINFO`, `CARGO_HTTP_CAINFO`, `AWS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`,
   `DENO_CERT`, `APT_CONFIG`, `WGETRC`, `JAVA_TOOL_OPTIONS`), and the CA in its system bundle. A variable that the image
   or the command sets is left alone, except that Java's options are put before yours.
   - A build leaves no CA in the image, unless a `RUN` step copies the system bundle elsewhere. `docker commit` and the
-    legacy builder keep the certificate, which is public, in the image's system bundle.
+    legacy builder keep the certificate, which is public, in the image's system bundle. The build steps of an image
+    with `apk` get the CA from the variables only, because `apk upgrade` does not replace a bundle that was changed.
+  - The variables name a copy of the image's bundle from when the container started. A CA that the container adds
+    later with `update-ca-certificates` works for clients that also read `/etc/ssl/certs`, such as OpenSSL's defaults
+    and Go. For the others, set their variable to a bundle of your own with both CAs; the egress CA is
+    `/dev/daiv-ca/egress.pem`.
   - Clients with built-in roots or pinned certificates still fail, and so do the steps of a builder from
     `docker buildx create`. Use `intercept: credentialed` for those: it does not intercept hosts without a secret.
   - Java prints `Picked up JAVA_TOOL_OPTIONS` on stderr, and no longer reads certificates added to the image's own

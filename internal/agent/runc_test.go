@@ -148,6 +148,9 @@ func TestCreatedContainerTrustsTheCA(t *testing.T) {
 		t.Fatalf("runc got %q, exit %d", out, code)
 	}
 	env, mounts := r.config()
+	if strings.Contains(strings.Join(env, " "), "trustStoreType") {
+		t.Error("the store's type would also apply to an application's own JKS store")
+	}
 	if want := []string{"PATH=/bin", "PIP_CERT=/mine", "JAVA_TOOL_OPTIONS=" + javaStore + " -Xmx1g"}; !slices.Equal(env[:3], want) {
 		t.Errorf("the container's own environment became %q", env[:3])
 	}
@@ -234,6 +237,42 @@ func TestBuildStepLeavesNoCA(t *testing.T) {
 			t.Fatalf("exit %d: %s", code, out)
 		}
 	})
+}
+
+func TestBuildStepFindsApksBundleUnchanged(t *testing.T) {
+	for _, db := range []string{"lib/apk/db/installed", "usr/lib/apk/db/installed"} {
+		r := newRuncRig(t)
+		r.write(r.certs(), slices.Concat(r.rootPEM, r.ownPEM))
+		r.write(filepath.Join(r.rootfs, db), nil)
+		r.run(`cp "$ROOTFS/`+debianCerts+`" "$BUNDLE/seen"`, "run", "--bundle", r.bundle, "id")
+		if got := r.read(filepath.Join(r.bundle, "seen")); got != string(r.rootPEM)+string(r.ownPEM) {
+			t.Errorf("%s: the step saw a changed bundle", db)
+		}
+		_, mounts := r.config()
+		if merged := r.read(mounts[ContainerCADir+"/"+CABundleFile]); !strings.Contains(merged, string(r.caPEM)) || !strings.Contains(merged, string(r.ownPEM)) {
+			t.Errorf("%s: the step's own bundle misses a certificate", db)
+		}
+		r.run("true", "create", "--bundle", r.bundle, "id")
+		if !strings.Contains(r.read(r.certs()), "daiv egress CA") {
+			t.Errorf("%s: a container's system bundle does not hold the CA", db)
+		}
+	}
+}
+
+func TestEngineTrustsTheCAItself(t *testing.T) {
+	r := newRuncRig(t)
+	r.write(r.certs(), r.rootPEM)
+	for range 2 {
+		if err := trustOwnSystem(r.rootfs, r.ca); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := r.read(r.certs()); strings.Count(got, string(bytes.TrimSpace(r.caPEM))) != 1 || !strings.HasPrefix(got, string(r.rootPEM)) {
+		t.Errorf("bundle %q", got)
+	}
+	if err := trustOwnSystem(r.rootfs, t.TempDir()); err != nil {
+		t.Errorf("an engine without egress: %v", err)
+	}
 }
 
 func TestBuildStepIsSignalled(t *testing.T) {

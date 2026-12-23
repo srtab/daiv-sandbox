@@ -109,6 +109,9 @@ func (f *fakeDriver) StopEngine(_ context.Context, id string, _ time.Duration) e
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ops = append(f.ops, "StopEngine")
+	if f.stopEngineErr != nil {
+		return f.stopEngineErr
+	}
 	c, err := f.lookupEngine(id)
 	if err != nil {
 		return err

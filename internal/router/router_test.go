@@ -380,6 +380,27 @@ func TestDockerSessionsGoToANodeWithEngines(t *testing.T) {
 	}
 }
 
+func TestDockerSessionIsRetriedWhileItsNodeDrains(t *testing.T) {
+	plain, engines := newFakeNode(t, "a", 0), newFakeNode(t, "b", 0)
+	r := newRouter(t, plain)
+	announce := fmt.Sprintf(`{"name":"b","url":%q,"docker":true,"draining":true}`, engines.URL)
+	if code, body := r.announceRaw(announce, nodeKey); code != http.StatusNoContent {
+		t.Fatalf("announce: %d %s", code, body)
+	}
+	start := func() int {
+		code, _ := do(t, http.MethodPost, r.URL+"/session/", strings.NewReader(`{"base_image":"x","docker":true}`), clientKey)
+		return code
+	}
+	if code := start(); code != http.StatusServiceUnavailable {
+		t.Fatalf("draining: %d", code)
+	}
+	r.clock.Advance(16 * time.Second)
+	r.announce(t, plain)
+	if code := start(); code != http.StatusServiceUnavailable {
+		t.Fatalf("stale: %d", code)
+	}
+}
+
 func TestStaleNodeGetsNoNewSessions(t *testing.T) {
 	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 9)
 	r := newRouter(t, a, b)

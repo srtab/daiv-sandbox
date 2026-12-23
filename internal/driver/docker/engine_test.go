@@ -147,6 +147,9 @@ func TestEngineRunsContainers(t *testing.T) {
 
 	const serve = `/bin/sh -c 'while :; do echo served | nc -l -p 80; done'`
 	r.want(id, "docker run -d --name web -p 8085:80 base "+serve+" >/dev/null; for i in $(seq 50); do nc -w 2 127.0.0.1 8085 </dev/null | grep served && exit; sleep .1; done; exit 1", "served")
+	r.want(id, "for p in 8101 8102 8103 8104 8105; do docker run -d -p $p:80 base /bin/sleep 60 >/dev/null; nc -w 1 127.0.0.1 $p </dev/null || exit 1; done; echo open", "open")
+	r.want(id, "nc -l -p 8200 >/dev/null 2>&1 & docker run --rm -p 8200:80 base /bin/true 2>&1 | grep -o 'address already in use'; docker ps -aq -f name=web -f status=created", "address already in use")
+	r.want(id, "docker network create --internal in1 >/dev/null; docker run -d --name late --network in1 -p 8090:80 base /bin/sleep 60 >/dev/null; docker network connect bridge late; nc -w 1 127.0.0.1 8090 </dev/null && echo open", "open")
 	r.want(id, "docker rm -f web >/dev/null; sleep 1; nc -w 1 127.0.0.1 8085 </dev/null || echo closed", "closed")
 
 	t.Run("service names", func(t *testing.T) {
@@ -239,6 +242,7 @@ chmod 755 probe && sed '/END/q' /etc/ssl/certs/ca-certificates.crt > roots && ta
 	r.want(id, "docker build --progress=plain . 2>&1 | grep -c CACHED", "2")
 	r.want(id, "docker create --name new built /probe >/dev/null && docker cp new:/etc/ssl/certs/ca-certificates.crt - | tar -xO | cmp - /workspace/tmp/b/roots && echo same", "same")
 	r.want(id, "(docker export new | tar -t; docker inspect built; docker history --no-trunc built) > all; grep -q '^done' all && grep -c daiv all || true", "0")
+	r.want(id, `printf 'FROM tls\nADD https://allowed.test/x.git /x\n' | docker build - > git 2>&1; grep -q 'unable to access' git && ! grep -i certificate git && echo verified`, "verified")
 	r.want(id, `printf 'FROM tls\nRUN exit 7\n' | docker build - > failed 2>&1; grep -c 'exit code: 7' failed >/dev/null && echo kept`, "kept")
 }
 

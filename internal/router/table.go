@@ -135,6 +135,19 @@ func (t *table) pick(reserve, docker bool) *httputil.ReverseProxy {
 	return best.proxy
 }
 
+// knowsDocker reports whether a remembered node runs engines, even one that takes no sessions now.
+func (t *table) knowsDocker() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.dropForgotten()
+	for _, n := range t.nodes {
+		if n.docker {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *table) list() []nodeInfo {
 	t.mu.Lock()
 	defer t.mu.Unlock()

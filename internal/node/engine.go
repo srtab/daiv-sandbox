@@ -25,14 +25,16 @@ import (
 const (
 	dockerConfigDir = sandboxHome + "/.docker"
 	// crypto/x509 reads every file of this directory besides the system bundle.
-	engineCAPath      = "/etc/ssl/certs/daiv-egress.crt"
-	engineOpenTimeout = 90 * time.Second
+	engineCAPath        = "/etc/ssl/certs/daiv-egress.crt"
+	engineOpenTimeout   = 90 * time.Second
+	engineReviveTimeout = 20 * time.Second
 )
 
 var (
 	ErrDockerUnavailable = errors.New("docker requires a gVisor runtime for the engine, which is not configured on this deployment")
 
 	errEngineNotRunning = errors.New("node: the session's Docker engine is not running")
+	errEnginePulling    = errors.New("node: the engine image is being pulled")
 )
 
 // CheckEngineRuntime refuses a runtime that would run the engine's root on the host's kernel, or break its DNS.
@@ -70,7 +72,9 @@ func (m *Manager) addDockerClient(s *driver.SandboxSpec, withEgress bool) {
 		"DOCKER_HOST": "unix://" + agentRunDir + "/" + agent.DockerSocketName,
 		// Testcontainers mounts this path of the engine into its own containers.
 		"TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE": "/var/run/docker.sock",
-		"DOCKER_CONFIG":                         dockerConfigDir,
+		// Without it Testcontainers takes the sandbox for a container of the engine, and dials the engine's bridge.
+		"TESTCONTAINERS_HOST_OVERRIDE": "localhost",
+		"DOCKER_CONFIG":                dockerConfigDir,
 	}
 	s.InitFiles = append(s.InitFiles,
 		driver.InitFile{Path: dockerConfigDir, Dir: true, Mode: 0o700, UID: m.cfg.RunUID, GID: m.cfg.RunGID})
@@ -204,24 +208,49 @@ func (m *Manager) reviveEngine(ctx context.Context, id string) {
 		slog.Warn("the session has a Docker engine, but DAIV_SANDBOX_ENGINE_RUNTIME is no longer set", obs.SessionKey, id)
 		return
 	}
-	cid, err := m.resolve(id)
-	if err == nil {
-		err = m.ensureEngine(ctx, id, cid)
-	}
-	if err != nil {
+	ctx, cancel := context.WithTimeout(ctx, engineReviveTimeout)
+	defer cancel()
+	if err := m.tryRevive(ctx, id); err != nil {
 		slog.Error("the session's Docker engine could not be started", obs.SessionKey, id, "error", err)
 	}
 }
 
-func (m *Manager) stopEngine(ctx context.Context, id string) {
+func (m *Manager) tryRevive(ctx context.Context, id string) error {
+	if m.current(engineKey(id)) != nil {
+		return nil
+	}
+	cid, err := m.resolve(id)
+	if err != nil {
+		return err
+	}
+	if _, err := m.d.FindEngine(ctx, m.cfg.Node, id); errors.Is(err, driver.ErrNotFound) {
+		ok, err := m.d.ImagePresent(ctx, m.cfg.EngineImage)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if m.enginePulling.CompareAndSwap(false, true) {
+				obs.Go("pull the engine image", func() {
+					defer m.enginePulling.Store(false)
+					m.PullEngineImage(context.WithoutCancel(ctx))
+				})
+			}
+			return errEnginePulling
+		}
+	}
+	return m.ensureEngine(ctx, id, cid)
+}
+
+func (m *Manager) stopEngine(ctx context.Context, id string) error {
 	m.closeLink(engineKey(id))
 	st, err := m.d.FindEngine(ctx, m.cfg.Node, id)
 	if err == nil && st.Running {
 		err = m.d.StopEngine(ctx, st.ID, m.cfg.StopTimeout)
 	}
-	if err != nil && !errors.Is(err, driver.ErrNotFound) {
-		slog.Warn("stopping the engine failed", obs.SessionKey, id, "error", err)
+	if errors.Is(err, driver.ErrNotFound) {
+		return nil
 	}
+	return err
 }
 
 func (m *Manager) removeEngine(ctx context.Context, id string) error {
@@ -257,17 +286,17 @@ func (m *Manager) engineLink(ctx context.Context, id string) (*link, error) {
 
 // spliceEngine joins a sandbox's stream to its own session's engine; it never starts a stopped one.
 func (m *Manager) spliceEngine(ctx context.Context, id string, req wire.Request, c net.Conn) {
-	op, args := req.Op, any(nil)
-	if op == wire.OpDockerDial {
+	var args any
+	if req.Op == wire.OpDockerDial {
 		var dial wire.DialArgs
 		// The engine's egress listener is for its containers; the sandbox has its own.
 		if err := json.Unmarshal(req.Args, &dial); err != nil || dial.Port < 1 || dial.Port > 65535 || dial.Port == wire.EgressPort {
 			refuse(c, dial.Port)
 			return
 		}
-		op, args = wire.OpDial, dial
+		args = dial
 	}
-	st, err := m.openEngine(ctx, id, op, args)
+	st, err := m.openEngine(ctx, id, req.Op, args)
 	if err != nil {
 		slog.Debug("a stream to the engine was refused", obs.SessionKey, id, "op", req.Op, "error", err)
 		_ = wire.Reply(c, nil, &wire.RemoteError{Code: wire.CodeRefused, Message: "the Docker engine is not reachable"})
@@ -277,7 +306,7 @@ func (m *Manager) spliceEngine(ctx context.Context, id string, req wire.Request,
 		st.Close()
 		return
 	}
-	wire.Splice(c, st)
+	wire.Splice(wire.NewDuplex(c), wire.NewDuplex(st))
 }
 
 func (m *Manager) openEngine(ctx context.Context, id, op string, args any) (*yamux.Stream, error) {

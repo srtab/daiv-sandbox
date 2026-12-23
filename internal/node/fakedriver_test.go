@@ -63,6 +63,8 @@ type fakeDriver struct {
 	afterList     func()
 	beforeInspect func(id string)
 	removeErr     map[string]error
+	stopEngineErr error
+	pullGate      chan struct{}    // PullImage waits for it to close, when set
 	listErr       map[string]error // by method: List, ListBrowsers or ListWorkspaces
 	listHangs     bool
 
@@ -721,6 +723,12 @@ func (f *fakeDriver) ImagePresent(_ context.Context, ref string) (bool, error) {
 }
 
 func (f *fakeDriver) PullImage(_ context.Context, ref string) error {
+	f.mu.Lock()
+	gate := f.pullGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.pullLocked(ref)

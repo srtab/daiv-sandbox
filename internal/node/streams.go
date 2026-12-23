@@ -13,13 +13,14 @@ import (
 
 	"github.com/hashicorp/yamux"
 
+	"github.com/srtab/daiv-sandbox/internal/agent"
 	"github.com/srtab/daiv-sandbox/internal/driver"
 	"github.com/srtab/daiv-sandbox/internal/obs"
 	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
 const (
-	maxAgentStreams     = 256
+	maxAgentStreams     = agent.MaxStreams + 64 // the agent reuses a slot before the node has freed it
 	maxLinkStreams      = 2 * maxAgentStreams
 	maxEgressHeader     = 4 << 10
 	egressHeaderTimeout = 10 * time.Second

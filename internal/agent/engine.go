@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,8 +28,10 @@ const (
 	engineTimeout   = 30 * time.Second
 	maxContainers   = 16 << 20
 
-	listPath   = "/containers/json"
-	eventsPath = "/events?filters=%7B%22type%22%3A%5B%22container%22%5D%2C%22event%22%3A%5B%22start%22%2C%22die%22%5D%7D"
+	listPath = "/containers/json"
+	// {"type":["container","network"],"event":["start","die","connect","disconnect"]}
+	eventsPath = "/events?filters=%7B%22type%22%3A%5B%22container%22%2C%22network%22%5D%2C" +
+		"%22event%22%3A%5B%22start%22%2C%22die%22%2C%22connect%22%2C%22disconnect%22%5D%7D"
 )
 
 // A killed engine leaves these behind, and dockerd refuses to start when the pid is taken again.
@@ -44,6 +47,9 @@ func runEngine(ctx context.Context, argv []string) error {
 	}
 	if err := installRunc(EngineCADir, runcDir); err != nil {
 		log.Printf("the engine's containers will not trust the egress CA: %v", err)
+	}
+	if err := trustOwnSystem("/", EngineCADir); err != nil {
+		log.Printf("git sources of the engine's builds may not trust the egress CA: %v", err)
 	}
 	bin, err := exec.LookPath(argv[0])
 	if err != nil {
@@ -98,38 +104,69 @@ func (a *Agent) engineDocker(_ json.RawMessage, st net.Conn) {
 		c.Close()
 		return
 	}
-	wire.Splice(st, c)
+	wire.Splice(wire.NewDuplex(st), c)
 }
 
-// enginePorts sends the published TCP ports at once and after every change, until the stream ends.
+// enginePorts sends the published TCP ports at once, after every change and on request, until the stream ends.
 func (a *Agent) enginePorts(_ json.RawMessage, st net.Conn) {
 	if err := wire.Reply(st, nil, nil); err != nil {
 		return
 	}
+	d := wire.NewDuplex(st)
+	defer func() { _ = d.SetDeadline(time.Now()) }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() {
-		_, _ = io.Copy(io.Discard, st)
-		cancel()
-	}()
-	var sent []int
-	first := true
-	send := func() error {
-		ports, err := a.publishedPorts(ctx)
-		if err != nil || !first && slices.Equal(ports, sent) {
-			return err
+	wake := make(chan struct{}, 1)
+	notify := func() {
+		select {
+		case wake <- struct{}{}:
+		default:
 		}
-		sent, first = ports, false
-		return wire.WriteMsg(st, wire.DockerPorts{Ports: ports})
 	}
-	for ctx.Err() == nil {
-		_ = a.followContainers(ctx, send)
-		pause(ctx)
+	var asked atomic.Uint64
+	go func() {
+		defer cancel()
+		for {
+			var s wire.DockerPortsSync
+			if err := wire.ReadMsg(d, &s); err != nil {
+				return
+			}
+			asked.Store(s.Seq)
+			notify()
+		}
+	}()
+	go func() {
+		for ctx.Err() == nil {
+			_ = a.followContainers(ctx, notify)
+			pause(ctx)
+		}
+	}()
+	var sent wire.DockerPorts
+	for first := true; ; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+		}
+		u := wire.DockerPorts{Seq: asked.Load()}
+		var err error
+		if u.Ports, err = a.publishedPorts(ctx); err != nil {
+			pause(ctx)
+			notify()
+			continue
+		}
+		if !first && u.Seq == sent.Seq && slices.Equal(u.Ports, sent.Ports) {
+			continue
+		}
+		if err := wire.WriteMsg(d, u); err != nil {
+			return
+		}
+		sent, first = u, false
 	}
 }
 
 // followContainers subscribes before its first call to changed, so no container started in between is missed.
-func (a *Agent) followContainers(ctx context.Context, changed func() error) error {
+func (a *Agent) followContainers(ctx context.Context, changed func()) error {
 	body, done, err := a.engineGet(ctx, eventsPath, 0)
 	if err != nil {
 		return err
@@ -137,9 +174,7 @@ func (a *Agent) followContainers(ctx context.Context, changed func() error) erro
 	defer done()
 	dec := json.NewDecoder(body)
 	for {
-		if err := changed(); err != nil {
-			return err
-		}
+		changed()
 		var event json.RawMessage
 		if err := dec.Decode(&event); err != nil {
 			return err
@@ -189,15 +224,15 @@ func (a *Agent) engineGet(ctx context.Context, path string, timeout time.Duratio
 		_ = c.SetDeadline(time.Now().Add(timeout))
 	}
 	br := bufio.NewReader(c)
-	if err := engineRequest(c, br, path); err != nil {
+	if err := engineRequest(c, br, "GET", path); err != nil {
 		done()
 		return nil, nil, err
 	}
 	return br, done, nil
 }
 
-func engineRequest(c net.Conn, br *bufio.Reader, path string) error {
-	if _, err := fmt.Fprintf(c, "GET %s HTTP/1.0\r\nHost: docker\r\n\r\n", path); err != nil {
+func engineRequest(c io.Writer, br *bufio.Reader, method, path string) error {
+	if _, err := fmt.Fprintf(c, "%s %s HTTP/1.0\r\nHost: docker\r\n\r\n", method, path); err != nil {
 		return err
 	}
 	tp := textproto.NewReader(br)
@@ -205,7 +240,7 @@ func engineRequest(c net.Conn, br *bufio.Reader, path string) error {
 	if err != nil {
 		return err
 	}
-	if f := strings.Fields(line); len(f) < 2 || f[1] != "200" {
+	if f := strings.Fields(line); len(f) < 2 || !strings.HasPrefix(f[1], "2") {
 		return fmt.Errorf("the engine answered %q", line)
 	}
 	_, err = tp.ReadMIMEHeader()
