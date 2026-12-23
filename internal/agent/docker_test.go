@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,30 +23,11 @@ import (
 
 func startDockerAgent(t *testing.T, cfg Config) (*Agent, *yamux.Session) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "ag")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.SocketDir, cfg.WorkspaceRoot, cfg.EgressListen = dir, t.TempDir(), "127.0.0.1:0"
+	base := newAgent(t).cfg
+	cfg.SocketDir, cfg.WorkspaceRoot, cfg.EgressListen = base.SocketDir, base.WorkspaceRoot, base.EgressListen
 	a := New(cfg)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if err := a.Run(ctx); err != nil {
-			t.Errorf("agent: %v", err)
-		}
-	}()
-	t.Cleanup(func() { cancel(); <-done; os.RemoveAll(dir) })
-	<-a.ready
-	nodeEnd, agentEnd := net.Pipe()
-	go func() { _ = a.ServeAttach(agentEnd) }()
-	s, err := wire.ClientSession(nodeEnd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return a, s
+	startAgent(t, a)
+	return a, pipeAttach(t, a)
 }
 
 func freePort(t *testing.T) int {
@@ -85,7 +65,7 @@ func dialReply(port int) string {
 type fakeEngineNode struct {
 	mu      sync.Mutex
 	ports   []int
-	binding int // the host port of every container
+	binding int // the host port of every container, 0 for none
 	starts  int
 	removed int
 	stream  *wire.Duplex
@@ -156,7 +136,11 @@ func (n *fakeEngineNode) serveDocker(d *wire.Duplex) {
 		}
 		n.mu.Lock()
 		if strings.HasSuffix(req.URL.Path, "/json") {
-			fmt.Fprintf(d, "HTTP/1.0 200 OK\r\n\r\n"+`{"State":{"Running":false},"HostConfig":{"AutoRemove":true,"NetworkMode":"bridge","PortBindings":{"80/tcp":[{"HostPort":"%d"}],"53/udp":[{"HostPort":"1"}]}}}`, n.binding)
+			bindings := "{}"
+			if n.binding != 0 {
+				bindings = fmt.Sprintf(`{"80/tcp":[{"HostPort":"%d"}],"53/udp":[{"HostPort":"1"}]}`, n.binding)
+			}
+			fmt.Fprintf(d, "HTTP/1.0 200 OK\r\n\r\n"+`{"State":{"Running":false},"HostConfig":{"AutoRemove":true,"NetworkMode":"bridge","PortBindings":%s}}`, bindings)
 			_ = d.CloseWrite()
 		} else if req.Method == http.MethodDelete {
 			n.removed++
@@ -229,6 +213,21 @@ func TestPortIsOpenWhenAStartReturns(t *testing.T) {
 	}
 }
 
+func TestStartWithoutPortsDoesNotWaitForThem(t *testing.T) {
+	a, s := startDockerAgent(t, Config{Docker: true})
+	n := &fakeEngineNode{}
+	go n.serve(s)
+	eventually(t, "the ports are followed", func() bool { a.ports.mu.Lock(); defer a.ports.mu.Unlock(); return a.ports.stream != nil })
+	if code, body := startContainer(t, dockerClient(a)); code != http.StatusNoContent {
+		t.Fatalf("start = %d %s", code, body)
+	}
+	a.ports.mu.Lock()
+	defer a.ports.mu.Unlock()
+	if a.ports.asked != 0 {
+		t.Error("the start waited for the published ports")
+	}
+}
+
 func TestStartFailsOnAPortTakenInTheSandbox(t *testing.T) {
 	a, s := startDockerAgent(t, Config{Docker: true})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -270,7 +269,6 @@ func TestPortOpensOnceItIsFree(t *testing.T) {
 }
 
 func TestConnectionsWaitForASlot(t *testing.T) {
-	a, _ := startDockerAgent(t, Config{})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +278,7 @@ func TestConnectionsWaitForASlot(t *testing.T) {
 	slots <- struct{}{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go a.accept(ctx, ln, slots, func(c net.Conn) { fmt.Fprint(c, "served"); c.Close() })
+	go accept(ctx, ln, slots, true, func(c net.Conn) { fmt.Fprint(c, "served"); c.Close() })
 	time.AfterFunc(200*time.Millisecond, func() { <-slots })
 	if got := dialReply(ln.Addr().(*net.TCPAddr).Port); got != "served" {
 		t.Fatalf("a connection over the limit got %q", got)
@@ -344,9 +342,7 @@ func TestEngineReportsPublishedPorts(t *testing.T) {
 	d := &fakeDockerd{events: make(chan struct{})}
 	d.serve(t, sock)
 	_, node := startDockerAgent(t, Config{EngineSocket: sock})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	st, err := wire.Open(ctx, node, wire.OpDockerPorts, nil)
+	st, err := wire.Open(ctx10s(t), node, wire.OpDockerPorts, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,10 +374,8 @@ func TestEngineReportsPublishedPorts(t *testing.T) {
 func TestDockerConnectionWaitsForTheEngine(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "d.sock")
 	_, node := startDockerAgent(t, Config{EngineSocket: sock})
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	time.AfterFunc(300*time.Millisecond, func() { (&fakeDockerd{}).serve(t, sock) })
-	st, err := wire.Open(ctx, node, wire.OpDocker, nil)
+	st, err := wire.Open(ctx10s(t), node, wire.OpDocker, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

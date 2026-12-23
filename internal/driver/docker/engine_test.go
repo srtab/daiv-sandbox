@@ -24,9 +24,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-
 	"github.com/srtab/daiv-sandbox/internal/api"
 	"github.com/srtab/daiv-sandbox/internal/driver"
 	"github.com/srtab/daiv-sandbox/internal/egress"
@@ -70,9 +67,9 @@ func engineConfig(runtime string) node.Config {
 	}
 }
 
-func newEngineRig(t *testing.T, m *node.Manager, cfg node.Config) *engineRig {
+func newEngineRig(t *testing.T, cfg node.Config, store *egress.Store, proxy *egress.Proxy) *engineRig {
 	t.Helper()
-	srv := httptest.NewServer(node.NewHandler(m, cfg))
+	srv := httptest.NewServer(node.NewHandler(node.NewManager(cfg, testDriver, store, proxy), cfg))
 	t.Cleanup(srv.Close)
 	return &engineRig{t: t, url: srv.URL}
 }
@@ -133,8 +130,7 @@ func (r *engineRig) want(id, command, output string) {
 
 func TestEngineRunsContainers(t *testing.T) {
 	runtime, dns := engineRuntime(t)
-	cfg := engineConfig(runtime)
-	r := newEngineRig(t, node.NewManager(cfg, testDriver, nil, nil), cfg)
+	r := newEngineRig(t, engineConfig(runtime), nil, nil)
 	id := r.start(nil)
 
 	r.want(id, "id -u; docker info -f '{{.ServerVersion}}' | cut -d. -f1", "29")
@@ -162,8 +158,7 @@ func TestEngineRunsContainers(t *testing.T) {
 
 func TestEngineSurvivesASessionRestart(t *testing.T) {
 	runtime, _ := engineRuntime(t)
-	cfg := engineConfig(runtime)
-	r := newEngineRig(t, node.NewManager(cfg, testDriver, nil, nil), cfg)
+	r := newEngineRig(t, engineConfig(runtime), nil, nil)
 	id := r.start(nil)
 	r.want(id, baseImage, "ok")
 	if code := r.do(testCtx(t), "DELETE", "/session/"+id+"/", nil, nil); code != 204 {
@@ -203,7 +198,7 @@ func newEgressEngineRig(t *testing.T) *engineRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return newEngineRig(t, node.NewManager(cfg, testDriver, store, proxy), cfg)
+	return newEngineRig(t, cfg, store, proxy)
 }
 
 func TestEngineEgressFollowsThePolicy(t *testing.T) {
@@ -271,8 +266,7 @@ func testCA(t *testing.T) (certPEM, keyPEM []byte) {
 
 func TestEngineIsIsolatedAndRemoved(t *testing.T) {
 	runtime, _ := engineRuntime(t)
-	cfg := engineConfig(runtime)
-	r := newEngineRig(t, node.NewManager(cfg, testDriver, nil, nil), cfg)
+	r := newEngineRig(t, engineConfig(runtime), nil, nil)
 	id := r.start(nil)
 	ctx := testCtx(t)
 	st, err := testDriver.FindEngine(ctx, testNode, id)
@@ -314,9 +308,8 @@ func TestEngineIsIsolatedAndRemoved(t *testing.T) {
 }
 
 func sweepEngines(ctx context.Context) {
-	cs, _ := testDriver.c.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(
-		filters.Arg("label", labelKind+"="+kindEngine), filters.Arg("label", labelNode+"="+testNode))})
-	for _, c := range cs {
-		_ = testDriver.RemoveEngine(ctx, c.ID)
+	refs, _ := testDriver.ListEngines(ctx, testNode)
+	for _, e := range refs {
+		_ = testDriver.RemoveEngine(ctx, e.ID)
 	}
 }

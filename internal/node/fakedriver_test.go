@@ -771,16 +771,16 @@ func (f *fakeDriver) journal() []string {
 	return slices.Clone(f.ops)
 }
 
-func (f *fakeDriver) ListBrowsers(_ context.Context, node string) ([]driver.BrowserRef, error) {
+func (f *fakeDriver) ListBrowsers(_ context.Context, node string) ([]driver.OwnedRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.listErr["ListBrowsers"]; err != nil {
 		return nil, err
 	}
-	var out []driver.BrowserRef
+	var out []driver.OwnedRef
 	for _, c := range f.containers {
 		if b := c.browser; b != nil && b.Node == node {
-			out = append(out, driver.BrowserRef{ID: c.id, SessionID: b.SessionID})
+			out = append(out, driver.OwnedRef{ID: c.id, SessionID: b.SessionID})
 		}
 	}
 	return out, nil

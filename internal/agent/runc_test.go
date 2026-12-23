@@ -282,14 +282,10 @@ func TestBuildStepIsSignalled(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(r.bundle, "started")); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the step did not start")
-		}
-	}
+	eventually(t, "the step starts", func() bool {
+		_, err := os.Stat(filepath.Join(r.bundle, "started"))
+		return err == nil
+	})
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	_ = cmd.Wait()
 	if code := cmd.ProcessState.ExitCode(); code != 9 || r.read(r.certs()) != string(r.rootPEM) {

@@ -61,9 +61,9 @@ type Driver interface {
 	StartEngine(ctx context.Context, id string) error
 	StopEngine(ctx context.Context, id string, timeout time.Duration) error
 	RemoveEngine(ctx context.Context, id string) error
-	ListEngines(ctx context.Context, node string) ([]EngineRef, error)
+	ListEngines(ctx context.Context, node string) ([]OwnedRef, error)
 
-	ListBrowsers(ctx context.Context, node string) ([]BrowserRef, error)
+	ListBrowsers(ctx context.Context, node string) ([]OwnedRef, error)
 	ListWorkspaces(ctx context.Context, node string) ([]Workspace, error)
 	RemoveWorkspace(ctx context.Context, name string) error
 
@@ -83,7 +83,8 @@ type NodeService struct {
 	Started        time.Time
 }
 
-type BrowserRef struct {
+// OwnedRef is a session's browser or engine.
+type OwnedRef struct {
 	ID, SessionID string
 }
 
@@ -100,10 +101,6 @@ type EngineSpec struct {
 type EngineState struct {
 	ID                 string
 	Running, OOMKilled bool
-}
-
-type EngineRef struct {
-	ID, SessionID string
 }
 
 type Workspace struct {
@@ -148,7 +145,7 @@ type InitFile struct {
 type State struct {
 	ID, Node        string
 	Running, Paused bool
-	Docker          bool
+	Docker          bool      // only Inspect fills it
 	FinishedAt      time.Time // zero when unknown; only Inspect fills it
 	Created         time.Time // zero when unknown
 	Workspace       string

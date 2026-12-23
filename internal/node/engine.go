@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"path"
@@ -83,9 +84,7 @@ func (m *Manager) addDockerClient(s *driver.SandboxSpec, withEgress bool) {
 			driver.InitFile{Path: dockerConfigDir + "/config.json", Mode: 0o600, UID: m.cfg.RunUID, GID: m.cfg.RunGID,
 				Content: dockerClientConfig()})
 	}
-	for k, v := range s.Env {
-		env[k] = v
-	}
+	maps.Copy(env, s.Env)
 	s.Env = env
 }
 
@@ -102,53 +101,42 @@ func dockerClientConfig() []byte {
 	return b
 }
 
-// ensureEngine creates and starts the session's engine as needed; the caller holds the session's lock. It does not
-// wait for dockerd: the engine's agent holds the first Docker connections until it listens.
-func (m *Manager) ensureEngine(ctx context.Context, id, cid string) error {
-	key := engineKey(id)
-	if m.current(key) != nil {
-		return nil
-	}
-	st, err := m.d.FindEngine(ctx, m.cfg.Node, id)
-	if errors.Is(err, driver.ErrNotFound) {
-		st, err = m.createEngine(ctx, id, cid)
-	}
+// launchEngine creates and starts a session's engine, which it does not have yet.
+func (m *Manager) launchEngine(ctx context.Context, id string) error {
+	eid, err := m.createEngine(ctx, id)
 	if err != nil {
 		return err
 	}
-	if st.Running {
-		_, err := m.engineLink(ctx, id)
-		return err
-	}
-	if st.OOMKilled {
-		slog.Warn("the engine had been killed for memory; restarting it", obs.SessionKey, id)
-	}
-	if err := m.d.StartEngine(ctx, st.ID); err != nil {
-		return err
-	}
-	return m.waitLink(ctx, key, st.ID, m.sandboxEgress(id), errEngineNotRunning)
+	return m.startEngine(ctx, id, eid)
 }
 
-func (m *Manager) createEngine(ctx context.Context, id, cid string) (driver.EngineState, error) {
+// startEngine does not wait for dockerd: the engine's agent holds the first Docker connections until it listens. The
+// caller holds the session's lock, as for launchEngine.
+func (m *Manager) startEngine(ctx context.Context, id, eid string) error {
+	if err := m.d.StartEngine(ctx, eid); err != nil {
+		return err
+	}
+	return m.waitLink(ctx, engineKey(id), eid, m.sandboxEgress(id), errEngineNotRunning)
+}
+
+func (m *Manager) createEngine(ctx context.Context, id string) (string, error) {
+	cid, err := m.resolve(id)
+	if err != nil {
+		return "", err
+	}
 	sandbox, err := m.inspect(ctx, cid)
 	if err != nil {
-		return driver.EngineState{}, err
+		return "", err
 	}
 	spec := driver.EngineSpec{
 		Image: m.cfg.EngineImage, Node: m.cfg.Node, Runtime: m.cfg.EngineRuntime, SessionID: id, Workspace: sandbox.Workspace,
 		MemoryBytes: m.cfg.EngineMemoryBytes, NanoCPUs: nanoCPUs(m.cfg.EngineCpus), PidsLimit: m.cfg.EnginePidsLimit,
 	}
-	if m.cfg.AgentDelivery == DeliveryVolume {
-		spec.AgentVolume = m.cfg.AgentVolume
-	} else {
-		spec.InitFiles = append(spec.InitFiles,
-			driver.InitFile{Path: driver.AgentDir, Dir: true, Mode: 0o755},
-			driver.InitFile{Path: driver.AgentPath, Mode: 0o555, Content: m.cfg.AgentBinary})
-	}
+	spec.AgentVolume, spec.InitFiles = m.ownedAgent(driver.AgentDir, driver.AgentPath)
 	if m.hasEgress(id) {
-		pem, err := os.ReadFile(m.cfg.CACertFile)
+		pem, err := m.egressCA()
 		if err != nil {
-			return driver.EngineState{}, fmt.Errorf("node: egress CA: %w", err)
+			return "", err
 		}
 		spec.Env = egress.ProxyEnv()
 		spec.InitFiles = append(spec.InitFiles, driver.InitFile{Path: engineCAPath, Mode: 0o644, Content: pem})
@@ -161,9 +149,9 @@ func (m *Manager) createEngine(ctx context.Context, id, cid string) (driver.Engi
 	eid, err := m.d.CreateEngine(ctx, spec)
 	if errors.Is(err, driver.ErrImageUnavailable) {
 		slog.Error("creating the engine failed: image unavailable", obs.SessionKey, id, "image", spec.Image, "error", err)
-		return driver.EngineState{}, unavailable(err)
+		return "", unavailable(err)
 	}
-	return driver.EngineState{ID: eid}, err
+	return eid, err
 }
 
 // containerCAFiles is what the engine's agent mounts into containers and build steps (internal/agent/runc.go).
@@ -194,14 +182,6 @@ func containerCAFiles(ca []byte) ([]driver.InitFile, error) {
 	return files, nil
 }
 
-func (m *Manager) hasEgress(id string) bool {
-	if m.store == nil {
-		return false
-	}
-	_, ok := m.store.Get(id)
-	return ok
-}
-
 // reviveEngine never fails the caller: without its engine a session still runs commands and file operations.
 func (m *Manager) reviveEngine(ctx context.Context, id string) {
 	if !m.EngineAvailable() {
@@ -216,29 +196,42 @@ func (m *Manager) reviveEngine(ctx context.Context, id string) {
 }
 
 func (m *Manager) tryRevive(ctx context.Context, id string) error {
-	if m.current(engineKey(id)) != nil {
+	key := engineKey(id)
+	if m.current(key) != nil {
 		return nil
 	}
-	cid, err := m.resolve(id)
-	if err != nil {
-		return err
-	}
-	if _, err := m.d.FindEngine(ctx, m.cfg.Node, id); errors.Is(err, driver.ErrNotFound) {
-		ok, err := m.d.ImagePresent(ctx, m.cfg.EngineImage)
-		if err != nil {
+	st, err := m.d.FindEngine(ctx, m.cfg.Node, id)
+	switch {
+	case errors.Is(err, driver.ErrNotFound):
+		if err := m.requireEngineImage(ctx); err != nil {
 			return err
 		}
-		if !ok {
-			if m.enginePulling.CompareAndSwap(false, true) {
-				obs.Go("pull the engine image", func() {
-					defer m.enginePulling.Store(false)
-					m.PullEngineImage(context.WithoutCancel(ctx))
-				})
-			}
-			return errEnginePulling
-		}
+		return m.launchEngine(ctx, id)
+	case err != nil:
+		return err
+	case st.Running:
+		_, err := m.attach(ctx, key, st.ID, m.sandboxEgress(id), errEngineNotRunning)
+		return err
 	}
-	return m.ensureEngine(ctx, id, cid)
+	if st.OOMKilled {
+		slog.Warn("the engine had been killed for memory; restarting it", obs.SessionKey, id)
+	}
+	return m.startEngine(ctx, id, st.ID)
+}
+
+// requireEngineImage fails while the image is missing, and pulls it in the background.
+func (m *Manager) requireEngineImage(ctx context.Context) error {
+	ok, err := m.d.ImagePresent(ctx, m.cfg.EngineImage)
+	if err != nil || ok {
+		return err
+	}
+	if m.enginePulling.CompareAndSwap(false, true) {
+		obs.Go("pull the engine image", func() {
+			defer m.enginePulling.Store(false)
+			m.PullEngineImage(context.WithoutCancel(ctx))
+		})
+	}
+	return errEnginePulling
 }
 
 func (m *Manager) stopEngine(ctx context.Context, id string) error {
@@ -288,9 +281,8 @@ func (m *Manager) engineLink(ctx context.Context, id string) (*link, error) {
 func (m *Manager) spliceEngine(ctx context.Context, id string, req wire.Request, c net.Conn) {
 	var args any
 	if req.Op == wire.OpDockerDial {
-		var dial wire.DialArgs
-		// The engine's egress listener is for its containers; the sandbox has its own.
-		if err := json.Unmarshal(req.Args, &dial); err != nil || dial.Port < 1 || dial.Port > 65535 || dial.Port == wire.EgressPort {
+		dial, ok := dialArgs(req.Args)
+		if !ok {
 			refuse(c, dial.Port)
 			return
 		}

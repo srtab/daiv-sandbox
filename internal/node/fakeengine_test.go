@@ -136,16 +136,16 @@ func (f *fakeDriver) RemoveEngine(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeDriver) ListEngines(_ context.Context, node string) ([]driver.EngineRef, error) {
+func (f *fakeDriver) ListEngines(_ context.Context, node string) ([]driver.OwnedRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.listErr["ListEngines"]; err != nil {
 		return nil, err
 	}
-	var out []driver.EngineRef
+	var out []driver.OwnedRef
 	for _, c := range f.containers {
 		if c.engine != nil && c.engine.Node == node {
-			out = append(out, driver.EngineRef{ID: c.id, SessionID: c.engine.SessionID})
+			out = append(out, driver.OwnedRef{ID: c.id, SessionID: c.engine.SessionID})
 		}
 	}
 	return out, nil

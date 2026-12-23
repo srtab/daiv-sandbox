@@ -191,10 +191,10 @@ func TestSessionDoesNotWaitForTheEngineImage(t *testing.T) {
 		t.Fatal("an engine without its image")
 	}
 	close(gate)
-	deadline := time.Now().Add(10 * time.Second)
-	for ; a.f.engineOf(id) == nil && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	waitFor(t, 10*time.Second, func() bool {
 		a.expect(204, "GET", "/session/"+id+"/", nil)
-	}
+		return a.f.engineOf(id) != nil
+	})
 	wantPing(t, a.f, a.cid(id), id)
 }
 

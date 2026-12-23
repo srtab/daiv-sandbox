@@ -223,35 +223,38 @@ func trustContainer(dir, caDir string, build bool) ([]certFile, error) {
 		return nil, err
 	}
 	files, trustErr := trustSystem(root.Path, ca, build)
+	return files, errors.Join(trustErr, mountCA(path, caDir, config, files))
+}
 
+// mountCA writes config to path with the CA's files mounted and its variables set.
+func mountCA(path, caDir string, config map[string]json.RawMessage, files []certFile) error {
 	var mounts []json.RawMessage
 	if err := unmarshalField(config, "mounts", &mounts); err != nil {
-		return files, err
+		return err
 	}
 	mounts = append(mounts, bindMount(caDir, ContainerCADir))
 	own, err := bundleWithImageCerts(filepath.Join(caDir, CABundleFile), files)
 	if err != nil {
-		return files, errors.Join(trustErr, err)
+		return err
 	}
 	if own != nil {
-		src, err := filepath.Abs(filepath.Join(dir, "daiv-ca.pem"))
+		src, err := filepath.Abs(filepath.Join(filepath.Dir(path), "daiv-ca.pem"))
 		if err != nil {
-			return files, errors.Join(trustErr, err)
+			return err
 		}
 		if err := os.WriteFile(src, own, 0o644); err != nil {
-			return files, errors.Join(trustErr, err)
+			return err
 		}
 		mounts = append(mounts, bindMount(src, ContainerCADir+"/"+CABundleFile))
 	}
 	var process map[string]json.RawMessage
 	if err := unmarshalField(config, "process", &process); err != nil {
-		return files, errors.Join(trustErr, err)
+		return err
 	}
-	err = errors.Join(addCAEnv(process), setField(config, "process", process), setField(config, "mounts", mounts))
-	if err == nil {
-		err = writeObject(path, config)
+	if err := errors.Join(addCAEnv(process), setField(config, "process", process), setField(config, "mounts", mounts)); err != nil {
+		return err
 	}
-	return files, errors.Join(trustErr, err)
+	return writeObject(path, config)
 }
 
 func trustProcess(path string) error {

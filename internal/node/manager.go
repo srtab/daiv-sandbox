@@ -162,9 +162,9 @@ func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (stri
 		if err := cfg.Validate(); err != nil {
 			return "", egressError{err}
 		}
-		pem, err := os.ReadFile(m.cfg.CACertFile)
+		pem, err := m.egressCA()
 		if err != nil {
-			return "", fmt.Errorf("node: egress CA: %w", err)
+			return "", err
 		}
 		policy, caCert = &cfg, pem
 	}
@@ -175,10 +175,10 @@ func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (stri
 	id := sessionid.Format(m.cfg.Node, cid)
 	err = m.bootstrap(ctx, id, cid, policy)
 	if err == nil && req.Docker {
-		err = m.ensureEngine(ctx, id, cid)
+		err = m.launchEngine(ctx, id)
 	}
 	if err != nil {
-		m.discard(ctx, id, cid)
+		m.discard(ctx, id, cid, req.Docker)
 		return "", err
 	}
 	m.adopt(id)
@@ -252,12 +252,12 @@ func (m *Manager) bootstrap(ctx context.Context, id, cid string, policy *api.Egr
 	return m.waitAgent(ctx, id, cid)
 }
 
-func (m *Manager) discard(ctx context.Context, id, cid string) {
+func (m *Manager) discard(ctx context.Context, id, cid string, docker bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	m.dropTimers(id)
 	m.forget(id)
-	if m.EngineAvailable() {
+	if docker {
 		if err := m.removeEngine(ctx, id); err != nil {
 			slog.Error("removing the engine of a failed sandbox failed", obs.SessionKey, id, "error", err)
 		}
@@ -277,37 +277,38 @@ func (m *Manager) discard(ctx context.Context, id, cid string) {
 
 // Ensure resumes a paused sandbox and starts a stopped one; its init files persist across restarts.
 func (m *Manager) Ensure(ctx context.Context, id string) error {
-	docker, err := m.ensure(ctx, id)
+	st, err := m.ensure(ctx, id)
 	if err != nil {
 		return err
 	}
-	if docker {
+	if st.Docker {
 		m.reviveEngine(ctx, id)
 	}
 	m.adopt(id)
 	return nil
 }
 
-func (m *Manager) ensure(ctx context.Context, id string) (docker bool, err error) {
+// ensure returns the sandbox's state from before it was resumed or started.
+func (m *Manager) ensure(ctx context.Context, id string) (driver.State, error) {
 	cid, err := m.resolve(id)
 	if err != nil {
-		return false, err
+		return driver.State{}, err
 	}
 	st, err := m.inspect(ctx, cid)
 	switch {
 	case err != nil:
-		return false, err
+		return st, err
 	case st.Paused:
-		return st.Docker, notFound(m.d.Unpause(ctx, cid))
+		return st, notFound(m.d.Unpause(ctx, cid))
 	case st.Running:
-		return st.Docker, nil
+		return st, nil
 	}
 	m.dropTimers(id)
 	m.closeLink(id)
 	if err := m.d.Start(ctx, cid); err != nil {
-		return false, notFound(err)
+		return st, notFound(err)
 	}
-	return st.Docker, m.waitAgent(ctx, id, cid)
+	return st, m.waitAgent(ctx, id, cid)
 }
 
 func (m *Manager) Stop(ctx context.Context, id string) error {
@@ -373,10 +374,7 @@ func (m *Manager) SetEgress(ctx context.Context, id string, cfg api.EgressConfig
 	if _, err := m.inspect(ctx, cid); err != nil {
 		return err
 	}
-	if m.store == nil {
-		return ErrNoEgress
-	}
-	if _, ok := m.store.Get(id); !ok {
+	if !m.hasEgress(id) {
 		return ErrNoEgress
 	}
 	return m.store.Set(id, cfg)
@@ -395,13 +393,37 @@ func (m *Manager) Count(ctx context.Context) (int, error) {
 
 // ExecEnv is the proxy environment for commands of a session with egress, nil otherwise.
 func (m *Manager) ExecEnv(id string) map[string]string {
-	if m.store == nil {
-		return nil
-	}
-	if _, ok := m.store.Get(id); !ok {
+	if !m.hasEgress(id) {
 		return nil
 	}
 	return egress.ExecEnv(caBundlePath)
+}
+
+func (m *Manager) hasEgress(id string) bool {
+	if m.store == nil {
+		return false
+	}
+	_, ok := m.store.Get(id)
+	return ok
+}
+
+func (m *Manager) egressCA() ([]byte, error) {
+	pem, err := os.ReadFile(m.cfg.CACertFile)
+	if err != nil {
+		return nil, fmt.Errorf("node: egress CA: %w", err)
+	}
+	return pem, nil
+}
+
+// ownedAgent is how a session's browser or engine gets its agent at path in dir: from a volume, or as files.
+func (m *Manager) ownedAgent(dir, path string) (volume string, files []driver.InitFile) {
+	if m.cfg.AgentDelivery == DeliveryVolume {
+		return m.cfg.AgentVolume, nil
+	}
+	return "", []driver.InitFile{
+		{Path: dir, Dir: true, Mode: 0o755},
+		{Path: path, Mode: 0o555, Content: m.cfg.AgentBinary},
+	}
 }
 
 // Call runs op on the session's agent; exec.get takes wire.ExecGetArgs and *api.ExecStatus.

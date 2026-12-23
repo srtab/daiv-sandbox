@@ -168,8 +168,10 @@ func (rt *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && path == "/-/health/":
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	case r.Method == http.MethodGet && (path == "/-/version/" || path == "/-/capabilities/"):
-		rt.anyNode(w, r)
+	case r.Method == http.MethodGet && path == "/-/version/":
+		rt.proxyToLive(w, r, false, false)
+	case r.Method == http.MethodGet && path == "/-/capabilities/":
+		rt.capabilities(w, r)
 	case r.Method == http.MethodPost && path == api.AnnouncePath:
 		rt.announce(w, r)
 	case r.Method == http.MethodGet && path == nodesPath:
@@ -237,12 +239,11 @@ func checkKey(w http.ResponseWriter, r *http.Request, want string) bool {
 	return false
 }
 
-func (rt *router) anyNode(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/-/capabilities/" {
-		if p := rt.nodes.pick(false, true); p != nil {
-			p.ServeHTTP(w, r)
-			return
-		}
+// capabilities asks a node that runs engines first: the router places sessions with docker there.
+func (rt *router) capabilities(w http.ResponseWriter, r *http.Request) {
+	if p := rt.nodes.pick(false, true); p != nil {
+		p.ServeHTTP(w, r)
+		return
 	}
 	rt.proxyToLive(w, r, false, false)
 }

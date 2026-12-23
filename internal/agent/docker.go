@@ -1,17 +1,13 @@
 package agent
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -36,50 +32,10 @@ const (
 
 var loopbackHosts = []string{"127.0.0.1", "::1"}
 
-func listenDocker(dir string) (net.Listener, error) {
-	sock := filepath.Join(dir, DockerSocketName)
-	if err := os.Remove(sock); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(sock, 0o600); err != nil {
-		ln.Close()
-		return nil, err
-	}
-	return ln, nil
-}
-
 func (a *Agent) acceptDocker(ctx context.Context, ln net.Listener) {
-	a.accept(ctx, ln, a.dockerSlots, func(c net.Conn) {
+	accept(ctx, ln, a.dockerSlots, true, func(c net.Conn) {
 		a.forward(ctx, &dockerConn{Conn: c, ctx: ctx, a: a}, wire.OpDocker, nil)
 	})
-}
-
-// accept serves each connection in a slot, until ln closes; without a free slot connections wait.
-func (a *Agent) accept(ctx context.Context, ln net.Listener, slots chan struct{}, serve func(net.Conn)) {
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				return
-			}
-			log.Printf("accept on %s: %v", ln.Addr(), err)
-			pause(ctx)
-			continue
-		}
-		select {
-		case slots <- struct{}{}:
-			go func() {
-				defer func() { <-slots }()
-				serve(c)
-			}()
-		case <-ctx.Done():
-			c.Close()
-		}
-	}
 }
 
 // forward joins c to a stream the node serves.
@@ -122,9 +78,13 @@ func (c *dockerConn) Read(p []byte) (int, error) {
 		return n, err
 	}
 	if string(req[2]) == "start" {
-		if conflict := c.a.portConflict(c.ctx, string(req[1])); conflict != nil {
+		publishes, conflict := c.a.checkPorts(c.ctx, string(req[1]))
+		if conflict != nil {
 			c.refuse(conflict)
 			return 0, io.EOF
+		}
+		if !publishes {
+			return n, err
 		}
 	}
 	c.hold.Store(true)
@@ -149,18 +109,19 @@ func (c *dockerConn) refuse(err error) {
 type containerInfo struct {
 	State      struct{ Running bool }
 	HostConfig struct {
-		AutoRemove   bool
-		NetworkMode  string
-		PortBindings map[string][]struct{ HostPort string }
+		AutoRemove      bool
+		NetworkMode     string
+		PublishAllPorts bool
+		PortBindings    map[string][]struct{ HostPort string }
 	}
 }
 
-// portConflict returns why a port that the container asks for cannot open on localhost, or nil when it can or when the
-// engine does not say.
-func (a *Agent) portConflict(ctx context.Context, container string) error {
+// checkPorts reports whether the container may publish ports, and why one that it asks for cannot open on localhost.
+// When the engine does not say, it may.
+func (a *Agent) checkPorts(ctx context.Context, container string) (publishes bool, conflict error) {
 	var c containerInfo
 	if err := a.askEngine(ctx, "GET", container+"/json", &c); err != nil {
-		return nil
+		return true, nil
 	}
 	for _, port := range c.wantedPorts() {
 		if err := a.portTaken(port); err != nil {
@@ -168,10 +129,10 @@ func (a *Agent) portConflict(ctx context.Context, container string) error {
 				// As dockerd does when a start fails: the docker CLI waits for it.
 				_ = a.askEngine(ctx, "DELETE", container, nil)
 			}
-			return err
+			return true, err
 		}
 	}
-	return nil
+	return c.HostConfig.PublishAllPorts || len(c.HostConfig.PortBindings) > 0, nil
 }
 
 func (a *Agent) portTaken(port string) error {
@@ -219,12 +180,7 @@ func (a *Agent) askEngine(ctx context.Context, method, path string, out any) err
 	}
 	defer st.Close()
 	defer context.AfterFunc(ctx, func() { _ = st.SetDeadline(time.Now()) })()
-	d := wire.NewDuplex(st)
-	br := bufio.NewReader(d)
-	if err := engineRequest(d, br, method, path); err != nil || out == nil {
-		return err
-	}
-	return json.NewDecoder(io.LimitReader(br, maxContainers)).Decode(out)
+	return engineCall(wire.NewDuplex(st), method, path, out)
 }
 
 // forwardPorts listens on localhost for every port the engine's containers publish.
@@ -236,12 +192,7 @@ func (a *Agent) forwardPorts(ctx context.Context) {
 		if sess := a.newestAttach(); sess != nil && f.follow(ctx, sess) {
 			delay = portsRetryMin
 		}
-		t := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-		case <-t.C:
-		}
+		sleep(ctx, delay)
 	}
 }
 
@@ -367,11 +318,7 @@ func (f *portForwards) listen(ctx context.Context) {
 			delete(f.open, addr)
 		}
 	}
-	for addr := range f.failed {
-		if want[addr] == 0 {
-			delete(f.failed, addr)
-		}
-	}
+	failed := map[string]bool{}
 	for addr, port := range want {
 		if f.open[addr] != nil {
 			continue
@@ -381,13 +328,13 @@ func (f *portForwards) listen(ctx context.Context) {
 			if !f.failed[addr] {
 				log.Printf("a published port is not reachable on localhost: %v", err)
 			}
-			f.failed[addr] = true
+			failed[addr] = true
 			continue
 		}
-		delete(f.failed, addr)
 		f.open[addr] = ln
-		go f.a.accept(ctx, ln, f.a.portSlots, func(c net.Conn) {
+		go accept(ctx, ln, f.a.portSlots, true, func(c net.Conn) {
 			f.a.forward(ctx, c, wire.OpDockerDial, wire.DialArgs{Port: port})
 		})
 	}
+	f.failed = failed
 }

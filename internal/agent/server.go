@@ -133,18 +133,11 @@ func (a *Agent) Run(ctx context.Context) error {
 	if err := os.Chmod(a.cfg.SocketDir, 0o700); err != nil {
 		return err
 	}
-	sock := filepath.Join(a.cfg.SocketDir, SocketName)
-	if err := os.Remove(sock); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	ln, err := net.Listen("unix", sock)
+	ln, err := listenUnix(filepath.Join(a.cfg.SocketDir, SocketName))
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	if err := os.Chmod(sock, 0o600); err != nil {
-		return err
-	}
 	proxyAddr := a.cfg.EgressListen
 	if a.cfg.Browser {
 		proxyAddr = a.cfg.SocksListen
@@ -156,7 +149,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer eln.Close()
 	var dln net.Listener
 	if a.cfg.Docker {
-		if dln, err = listenDocker(a.cfg.SocketDir); err != nil {
+		if dln, err = listenUnix(filepath.Join(a.cfg.SocketDir, DockerSocketName)); err != nil {
 			return err
 		}
 		defer dln.Close()
@@ -181,18 +174,17 @@ func (a *Agent) Run(ctx context.Context) error {
 		<-ctx.Done()
 		ln.Close()
 		eln.Close()
+		if dln != nil {
+			dln.Close()
+		}
 		a.closeAttaches()
 	}()
+	serveProxy := a.forwardEgress
 	if a.cfg.Browser {
-		go a.acceptSocks(ctx, eln)
-	} else {
-		go a.acceptEgress(ctx, eln)
+		serveProxy = a.serveSocks
 	}
+	go accept(ctx, eln, a.egressSlots, false, serveProxy)
 	if dln != nil {
-		go func() {
-			<-ctx.Done()
-			dln.Close()
-		}()
 		go a.acceptDocker(ctx, dln)
 		go a.forwardPorts(ctx)
 	}
@@ -226,8 +218,65 @@ func (a *Agent) acceptAttaches(ctx context.Context, ln net.Listener) error {
 	}
 }
 
-func pause(ctx context.Context) {
-	t := time.NewTimer(100 * time.Millisecond)
+func listenUnix(sock string) (net.Listener, error) {
+	if err := os.Remove(sock); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(sock, 0o600); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+// accept serves each connection in a slot, until ln closes. Without a free slot a connection waits, or is closed.
+func accept(ctx context.Context, ln net.Listener, slots chan struct{}, wait bool, serve func(net.Conn)) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			log.Printf("accept on %s: %v", ln.Addr(), err)
+			pause(ctx)
+			continue
+		}
+		if !takeSlot(ctx, slots, wait) {
+			c.Close()
+			continue
+		}
+		go func() {
+			defer func() { <-slots }()
+			serve(c)
+		}()
+	}
+}
+
+func takeSlot(ctx context.Context, slots chan struct{}, wait bool) bool {
+	select {
+	case slots <- struct{}{}:
+		return true
+	default:
+	}
+	if !wait {
+		return false
+	}
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func pause(ctx context.Context) { sleep(ctx, 100*time.Millisecond) }
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-ctx.Done():

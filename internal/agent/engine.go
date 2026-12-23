@@ -10,11 +10,9 @@ import (
 	"io/fs"
 	"log"
 	"net"
-	"net/textproto"
 	"os"
 	"os/exec"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -24,7 +22,6 @@ import (
 
 const (
 	engineStartWait = 60 * time.Second
-	engineRetry     = 100 * time.Millisecond
 	engineTimeout   = 30 * time.Second
 	maxContainers   = 16 << 20
 
@@ -84,12 +81,8 @@ func (a *Agent) dialEngine(ctx context.Context) (net.Conn, error) {
 		if err == nil || !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
 			return c, err
 		}
-		t := time.NewTimer(engineRetry)
-		select {
-		case <-ctx.Done():
-			t.Stop()
+		if pause(ctx); ctx.Err() != nil {
 			return nil, err
-		case <-t.C:
 		}
 	}
 }
@@ -167,12 +160,17 @@ func (a *Agent) enginePorts(_ json.RawMessage, st net.Conn) {
 
 // followContainers subscribes before its first call to changed, so no container started in between is missed.
 func (a *Agent) followContainers(ctx context.Context, changed func()) error {
-	body, done, err := a.engineGet(ctx, eventsPath, 0)
+	c, err := a.dialEngine(ctx)
 	if err != nil {
 		return err
 	}
-	defer done()
-	dec := json.NewDecoder(body)
+	defer c.Close()
+	defer context.AfterFunc(ctx, func() { c.Close() })()
+	br := bufio.NewReader(c)
+	if err := engineRequest(c, br, "GET", eventsPath); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(br)
 	for {
 		changed()
 		var event json.RawMessage
@@ -183,18 +181,20 @@ func (a *Agent) followContainers(ctx context.Context, changed func()) error {
 }
 
 func (a *Agent) publishedPorts(ctx context.Context) ([]int, error) {
-	body, done, err := a.engineGet(ctx, listPath, engineTimeout)
+	conn, err := a.dialEngine(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer done()
+	defer conn.Close()
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	_ = conn.SetDeadline(time.Now().Add(engineTimeout))
 	var containers []struct {
 		Ports []struct {
 			PublicPort int
 			Type       string
 		}
 	}
-	if err := json.NewDecoder(io.LimitReader(body, maxContainers)).Decode(&containers); err != nil {
+	if err := engineCall(conn, "GET", listPath, &containers); err != nil {
 		return nil, err
 	}
 	ports := []int{}
@@ -209,40 +209,22 @@ func (a *Agent) publishedPorts(ctx context.Context) ([]int, error) {
 	return slices.Compact(ports), nil
 }
 
-// engineGet speaks HTTP/1.0, whose bodies are never chunked. Not net/http: it would bloat the agent binary.
-func (a *Agent) engineGet(ctx context.Context, path string, timeout time.Duration) (io.Reader, func(), error) {
-	c, err := a.dialEngine(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	stop := context.AfterFunc(ctx, func() { c.Close() })
-	done := func() {
-		stop()
-		c.Close()
-	}
-	if timeout > 0 {
-		_ = c.SetDeadline(time.Now().Add(timeout))
-	}
+func engineCall(c io.ReadWriter, method, path string, out any) error {
 	br := bufio.NewReader(c)
-	if err := engineRequest(c, br, "GET", path); err != nil {
-		done()
-		return nil, nil, err
+	if err := engineRequest(c, br, method, path); err != nil || out == nil {
+		return err
 	}
-	return br, done, nil
+	return json.NewDecoder(io.LimitReader(br, maxContainers)).Decode(out)
 }
 
+// engineRequest speaks HTTP/1.0, whose bodies are never chunked, and leaves the reply's body in br.
 func engineRequest(c io.Writer, br *bufio.Reader, method, path string) error {
 	if _, err := fmt.Fprintf(c, "%s %s HTTP/1.0\r\nHost: docker\r\n\r\n", method, path); err != nil {
 		return err
 	}
-	tp := textproto.NewReader(br)
-	line, err := tp.ReadLine()
-	if err != nil {
-		return err
+	code, err := readReplyHead(br)
+	if err == nil && code/100 != 2 {
+		err = fmt.Errorf("the engine answered %s %s with status %d", method, path, code)
 	}
-	if f := strings.Fields(line); len(f) < 2 || !strings.HasPrefix(f[1], "2") {
-		return fmt.Errorf("the engine answered %q", line)
-	}
-	_, err = tp.ReadMIMEHeader()
 	return err
 }

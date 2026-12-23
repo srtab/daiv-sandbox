@@ -550,7 +550,6 @@ func (d *Driver) List(ctx context.Context, node string) ([]driver.State, error) 
 			Running:   c.State == container.StateRunning || paused,
 			Paused:    paused,
 			Workspace: c.Labels[labelWorkspace],
-			Docker:    c.Labels[labelDocker] == "true",
 			Created:   time.Unix(c.Created, 0),
 		})
 	}
@@ -924,21 +923,6 @@ func randomHex(n int) string {
 }
 
 func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (string, error) {
-	archive, err := initArchive(s.InitFiles)
-	if err != nil {
-		return "", err
-	}
-	ok, err := d.ImagePresent(ctx, s.Image)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		if err := d.PullImage(ctx, s.Image); err != nil {
-			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
-		}
-	}
-	ctx, cancel := d.callCtx(ctx)
-	defer cancel()
 	var mounts []mount.Mount
 	if s.AgentVolume != "" {
 		mounts = append(mounts, mount.Mount{
@@ -952,7 +936,7 @@ func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (strin
 		res.PidsLimit = &s.PidsLimit
 	}
 	dockerInit := false
-	resp, err := d.c.ContainerCreate(ctx,
+	return d.createOwned(ctx, s.InitFiles,
 		&container.Config{
 			Image:      s.Image,
 			User:       defaultUser,
@@ -967,7 +951,27 @@ func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (strin
 			Runtime:     s.Runtime,
 			Resources:   res,
 			Mounts:      mounts,
-		}, nil, nil, "")
+		})
+}
+
+// createOwned creates a session's browser or engine with files in it, and pulls its image when that is missing.
+func (d *Driver) createOwned(ctx context.Context, files []driver.InitFile, cfg *container.Config, host *container.HostConfig) (string, error) {
+	archive, err := initArchive(files)
+	if err != nil {
+		return "", err
+	}
+	ok, err := d.ImagePresent(ctx, cfg.Image)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		if err := d.PullImage(ctx, cfg.Image); err != nil {
+			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
+		}
+	}
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	resp, err := d.c.ContainerCreate(ctx, cfg, host, nil, nil, "")
 	if err != nil {
 		return "", unavailable(err)
 	}
@@ -1020,16 +1024,20 @@ func (d *Driver) listKind(ctx context.Context, kind, node string, extra ...filte
 	return cs, nil
 }
 
-func (d *Driver) ListBrowsers(ctx context.Context, node string) ([]driver.BrowserRef, error) {
-	cs, err := d.listKind(ctx, kindBrowser, node)
+func (d *Driver) listOwned(ctx context.Context, kind, node string) ([]driver.OwnedRef, error) {
+	cs, err := d.listKind(ctx, kind, node)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]driver.BrowserRef, 0, len(cs))
+	out := make([]driver.OwnedRef, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, driver.BrowserRef{ID: c.ID, SessionID: c.Labels[labelOwner]})
+		out = append(out, driver.OwnedRef{ID: c.ID, SessionID: c.Labels[labelOwner]})
 	}
 	return out, nil
+}
+
+func (d *Driver) ListBrowsers(ctx context.Context, node string) ([]driver.OwnedRef, error) {
+	return d.listOwned(ctx, kindBrowser, node)
 }
 
 func (d *Driver) ListWorkspaces(ctx context.Context, node string) ([]driver.Workspace, error) {

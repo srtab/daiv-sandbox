@@ -2,7 +2,6 @@ package docker
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
@@ -34,21 +33,6 @@ func engineEntrypoint() []string {
 
 // CreateEngine must only be given a gVisor runtime: root with these capabilities on runc is root on the host.
 func (d *Driver) CreateEngine(ctx context.Context, s driver.EngineSpec) (string, error) {
-	archive, err := initArchive(s.InitFiles)
-	if err != nil {
-		return "", err
-	}
-	ok, err := d.ImagePresent(ctx, s.Image)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		if err := d.PullImage(ctx, s.Image); err != nil {
-			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
-		}
-	}
-	ctx, cancel := d.callCtx(ctx)
-	defer cancel()
 	mounts := []mount.Mount{
 		{Type: mount.TypeVolume, Target: engineDataDir},
 		{Type: mount.TypeVolume, Source: s.Workspace, Target: workspaceDir},
@@ -64,7 +48,7 @@ func (d *Driver) CreateEngine(ctx context.Context, s driver.EngineSpec) (string,
 		res.PidsLimit = &hostPids
 	}
 	dockerInit := false
-	resp, err := d.c.ContainerCreate(ctx,
+	return d.createOwned(ctx, s.InitFiles,
 		&container.Config{
 			Image:      s.Image,
 			User:       "0:0",
@@ -82,17 +66,7 @@ func (d *Driver) CreateEngine(ctx context.Context, s driver.EngineSpec) (string,
 			Runtime:     s.Runtime,
 			Resources:   res,
 			Mounts:      mounts,
-		}, nil, nil, "")
-	if err != nil {
-		return "", unavailable(err)
-	}
-	if archive != nil {
-		if err := d.c.CopyToContainer(ctx, resp.ID, "/", archive, container.CopyToContainerOptions{}); err != nil {
-			d.forceRemove(ctx, resp.ID)
-			return "", unavailable(err)
-		}
-	}
-	return resp.ID, nil
+		})
 }
 
 func (d *Driver) FindEngine(ctx context.Context, node, sessionID string) (driver.EngineState, error) {
@@ -107,16 +81,8 @@ func (d *Driver) FindEngine(ctx context.Context, node, sessionID string) (driver
 	return st, nil
 }
 
-func (d *Driver) ListEngines(ctx context.Context, node string) ([]driver.EngineRef, error) {
-	cs, err := d.listKind(ctx, kindEngine, node)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]driver.EngineRef, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, driver.EngineRef{ID: c.ID, SessionID: c.Labels[labelOwner]})
-	}
-	return out, nil
+func (d *Driver) ListEngines(ctx context.Context, node string) ([]driver.OwnedRef, error) {
+	return d.listOwned(ctx, kindEngine, node)
 }
 
 func (d *Driver) StartEngine(ctx context.Context, id string) error {
