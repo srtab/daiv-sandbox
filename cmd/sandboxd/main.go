@@ -138,6 +138,9 @@ func run(cfg node.Config) error {
 		if err := node.CheckEngineRuntime(cfg.EngineRuntime, command, args); err != nil {
 			return err
 		}
+		if err := d.CheckEngineDaemon(ctx); err != nil {
+			return err
+		}
 		if warning := node.EngineRuntimeWarning(cfg.EngineRuntime, args); warning != "" {
 			slog.Warn("engine runtime warning", "detail", warning)
 		}

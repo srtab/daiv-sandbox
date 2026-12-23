@@ -74,7 +74,7 @@ func (f *fakeDriver) FindEngine(_ context.Context, node, sessionID string) (driv
 	if c := f.engineOf(sessionID); c != nil && c.engine.Node == node {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		return driver.EngineState{ID: c.id, Running: c.running}, nil
+		return driver.EngineState{ID: c.id, Running: c.running, WorkspaceShared: !c.old}, nil
 	}
 	return driver.EngineState{}, fmt.Errorf("%w: no engine for session %s", driver.ErrNotFound, sessionID)
 }

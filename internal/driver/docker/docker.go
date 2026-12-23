@@ -298,14 +298,14 @@ func (d *Driver) Create(ctx context.Context, s driver.SandboxSpec) (string, erro
 	ctx, cancel := d.callCtx(ctx)
 	defer cancel()
 	ws := workspacePrefix + randomHex(16)
-	_, err = d.c.VolumeCreate(ctx, volume.CreateOptions{
+	vol, err := d.c.VolumeCreate(ctx, volume.CreateOptions{
 		Name:   ws,
 		Labels: map[string]string{labelNode: s.Node, labelKind: kindWorkspace},
 	})
 	if err != nil {
 		return "", unavailable(err)
 	}
-	id, err := d.createSandbox(ctx, s, ws)
+	id, err := d.createSandbox(ctx, s, vol)
 	if err == nil && archive != nil {
 		err = d.c.CopyToContainer(ctx, id, "/", archive, container.CopyToContainerOptions{})
 	}
@@ -321,12 +321,12 @@ func (d *Driver) Create(ctx context.Context, s driver.SandboxSpec) (string, erro
 	return id, nil
 }
 
-func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws string) (string, error) {
+func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws volume.Volume) (string, error) {
 	user := s.User
 	if user == "" {
 		user = defaultUser
 	}
-	mounts := []mount.Mount{{Type: mount.TypeVolume, Source: ws, Target: workspaceDir}}
+	mounts := []mount.Mount{{Type: mount.TypeVolume, Source: ws.Name, Target: workspaceDir}}
 	if s.AgentVolume != "" {
 		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: s.AgentVolume, Target: driver.AgentDir, ReadOnly: true})
 	}
@@ -339,7 +339,7 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 		}
 		res.PidsLimit = &hostPids
 	}
-	labels := map[string]string{labelNode: s.Node, labelKind: kindSandbox, labelWorkspace: ws}
+	labels := map[string]string{labelNode: s.Node, labelKind: kindSandbox, labelWorkspace: ws.Name}
 	if s.Docker {
 		labels[labelDocker] = "true"
 	}
@@ -358,6 +358,7 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 			CapDrop:     []string{"ALL"},
 			SecurityOpt: []string{"no-new-privileges"},
 			Runtime:     s.Runtime,
+			Annotations: sharedMount(ws.Mountpoint),
 			Resources:   res,
 			Mounts:      mounts,
 		}, nil, nil, "")

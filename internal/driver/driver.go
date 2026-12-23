@@ -101,6 +101,7 @@ type EngineSpec struct {
 type EngineState struct {
 	ID                 string
 	Running, OOMKilled bool
+	WorkspaceShared    bool // false: its runtime may cache the workspace as if nothing else changed it
 }
 
 type Workspace struct {

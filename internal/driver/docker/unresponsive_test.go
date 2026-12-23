@@ -98,6 +98,34 @@ func pullDaemon(t *testing.T, delay time.Duration) *client.Client {
 	return c
 }
 
+func TestCheckEngineDaemon(t *testing.T) {
+	for api, ok := range map[string]bool{"1.42": false, "1.43": true, "1.52": true} {
+		sock := filepath.Join(t.TempDir(), "docker.sock")
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Api-Version", api)
+			_, _ = w.Write([]byte("{}"))
+		})}
+		go func() { _ = srv.Serve(ln) }()
+		t.Cleanup(func() { srv.Close() })
+		c, err := client.NewClientWithOpts(client.WithHost("unix://"+sock), client.WithAPIVersionNegotiation())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		if err := (&Driver{c: c}).CheckEngineDaemon(context.Background()); (err == nil) != ok {
+			t.Errorf("API %s: %v", api, err)
+		}
+	}
+	d := &Driver{c: unresponsiveDaemon(t), callTimeout: 100 * time.Millisecond}
+	if err := d.CheckEngineDaemon(context.Background()); !errors.Is(err, driver.ErrUnavailable) {
+		t.Errorf("a daemon that never answers: %v", err)
+	}
+}
+
 func TestPullUsesPullTimeout(t *testing.T) {
 	d := &Driver{c: pullDaemon(t, 300*time.Millisecond), apiTimeout: time.Second, callTimeout: 50 * time.Millisecond, pullTimeout: 2 * time.Second}
 	if err := d.PullImage(context.Background(), "img:latest"); err != nil {

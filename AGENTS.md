@@ -83,8 +83,8 @@ make get PKG=<module>@<ver>   # add or bump a Go dependency
 - **The Docker engine is the one root container, and only on gVisor.** `CheckEngineRuntime` refuses any other runtime;
   never relax it: with these capabilities on `runc` it is root on the host. Remove it before its sandbox, because it
   holds the workspace volume. Its tests skip DNS unless `ENGINE_RUNTIME` names a runtime with `--net-raw`.
-  Its runtime should have `--file-access-mounts=exclusive`, so any volume it shares with another container needs
-  `sharedMount`'s annotations, or the engine reads stale files.
+  Its runtime should have `--file-access-mounts=exclusive`, so `/workspace` carries `sharedMount`'s annotations in both
+  the engine and the sandbox; without them they read stale files.
 - **`cmd/daiv-agent` must not import `internal/obs` or Sentry**: it runs inside untrusted sandboxes. `make lint`
   checks `go list -deps`.
 - **Labels and names are 1.0's own; never reuse 0.6.1's.** Container labels `daiv.sandbox.{node,kind,workspace,owner,network}`,

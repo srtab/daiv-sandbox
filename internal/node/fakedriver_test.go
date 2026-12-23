@@ -99,6 +99,7 @@ type fakeContainer struct {
 	spec    driver.SandboxSpec
 	browser *driver.BrowserSpec
 	engine  *driver.EngineSpec
+	old     bool // an engine from before the workspace was marked as shared
 	dockerd *http.Server
 	files   map[string]driver.InitFile
 	copied  []driver.InitFile

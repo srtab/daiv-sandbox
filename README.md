@@ -291,10 +291,10 @@ Testcontainers work from its commands. It is off by default, and needs gVisor re
 ```
 
 `--file-access-mounts=exclusive` makes the engine unpack images about 2.7 times faster, by not checking its own files
-against the host. Use it only in this second runtime, never in the sandboxes' own.
+against the host. `/workspace`, which the sandbox changes too, stays checked.
 
-Restart Docker and set `DAIV_SANDBOX_ENGINE_RUNTIME=runsc-docker`. `sandboxd` refuses to start when that runtime is
-not gVisor or lacks `--net-raw`. `GET /-/capabilities/` then answers `"docker": true`; without it such a session
+Restart Docker, which must be version 24 or later, and set `DAIV_SANDBOX_ENGINE_RUNTIME=runsc-docker`. `sandboxd`
+refuses to start when Docker is older, or when that runtime is not gVisor or lacks `--net-raw`. `GET /-/capabilities/` then answers `"docker": true`; without it such a session
 answers `400`. The router places these sessions on nodes that have it.
 
 - **The sandbox image brings the `docker` CLI**, with the Compose and Buildx plugins if you want them. `DOCKER_HOST`

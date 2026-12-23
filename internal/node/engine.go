@@ -218,6 +218,8 @@ func (m *Manager) tryRevive(ctx context.Context, id string) error {
 		return m.launchEngine(ctx, id)
 	case err != nil:
 		return err
+	case !st.Running && !st.WorkspaceShared:
+		return m.replaceEngine(ctx, id)
 	case st.Running:
 		_, err := m.attach(ctx, key, st.ID, m.sandboxEgress(id), errEngineNotRunning)
 		return err
@@ -226,6 +228,18 @@ func (m *Manager) tryRevive(ctx context.Context, id string) error {
 		slog.Warn("the engine had been killed for memory; restarting it", obs.SessionKey, id)
 	}
 	return m.startEngine(ctx, id, st.ID)
+}
+
+// replaceEngine is for an engine that could read stale workspace files; the new one starts without the old one's images.
+func (m *Manager) replaceEngine(ctx context.Context, id string) error {
+	if err := m.requireEngineImage(ctx); err != nil {
+		return err
+	}
+	slog.Warn("replacing an engine from an older version, with its images, containers and volumes", obs.SessionKey, id)
+	if err := m.removeEngine(ctx, id); err != nil {
+		return err
+	}
+	return m.launchEngine(ctx, id)
 }
 
 // requireEngineImage fails while the image is missing, and pulls it in the background.

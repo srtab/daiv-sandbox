@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -331,6 +332,9 @@ func TestSandboxSettings(t *testing.T) {
 	vol, err := testDriver.c.VolumeInspect(ctx, ws)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := ins.HostConfig.Annotations; !maps.Equal(got, sharedMount(vol.Mountpoint)) || vol.Mountpoint == "" {
+		t.Errorf("annotations %v do not mark %s as shared", got, vol.Mountpoint)
 	}
 	if vol.Labels[labelNode] != testNode || vol.Labels[labelKind] != "workspace" {
 		t.Errorf("workspace volume labels %v", vol.Labels)

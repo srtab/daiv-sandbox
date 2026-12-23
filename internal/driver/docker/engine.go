@@ -2,10 +2,12 @@ package docker
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/api/types/versions"
 
 	"github.com/srtab/daiv-sandbox/internal/driver"
 )
@@ -13,6 +15,9 @@ import (
 const (
 	engineSocket  = "/var/run/docker.sock"
 	engineDataDir = "/var/lib/docker"
+	workspaceHint = "dev.gvisor.spec.mount.workspace."
+	// The first Docker API with HostConfig.Annotations.
+	annotationsAPI = "1.43"
 	// gVisor has no nftables, so the engine needs the image's legacy iptables first on PATH for its DNS rules.
 	enginePath = "/usr/local/sbin/.iptables-legacy:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
@@ -26,8 +31,23 @@ var engineCaps = []string{
 // sharedMount keeps a volume coherent with its other containers under a runtime with --file-access-mounts=exclusive.
 // gVisor finds the mount by its source on the host.
 func sharedMount(source string) map[string]string {
-	const hint = "dev.gvisor.spec.mount.workspace."
-	return map[string]string{hint + "source": source, hint + "type": "bind", hint + "share": "shared", hint + "options": "rw"}
+	return map[string]string{
+		workspaceHint + "source": source, workspaceHint + "type": "bind", workspaceHint + "share": "shared",
+		workspaceHint + "options": "rw",
+	}
+}
+
+// CheckEngineDaemon refuses a daemon that drops sharedMount's annotations without an error.
+func (d *Driver) CheckEngineDaemon(ctx context.Context) error {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	if _, err := d.c.Info(ctx); err != nil {
+		return unavailable(err)
+	}
+	if v := d.c.ClientVersion(); versions.LessThan(v, annotationsAPI) {
+		return fmt.Errorf("DAIV_SANDBOX_ENGINE_RUNTIME needs Docker 24 or later (API %s), but the API in use is %s", annotationsAPI, v)
+	}
+	return nil
 }
 
 func engineEntrypoint() []string {
@@ -99,6 +119,9 @@ func (d *Driver) FindEngine(ctx context.Context, node, sessionID string) (driver
 	st := driver.EngineState{ID: c.ID}
 	if c.State != nil {
 		st.Running, st.OOMKilled = c.State.Running, c.State.OOMKilled
+	}
+	if c.HostConfig != nil {
+		st.WorkspaceShared = c.HostConfig.Annotations[workspaceHint+"share"] == "shared"
 	}
 	return st, nil
 }

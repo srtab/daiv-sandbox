@@ -149,6 +149,31 @@ func TestCrashedEngineIsRestartedOnTheNextRequest(t *testing.T) {
 	wantPing(t, a.f, a.cid(id), id)
 }
 
+func TestStoppedEngineWithoutASharedWorkspaceIsReplaced(t *testing.T) {
+	a := newAPI(t, withEngine(testConfig()))
+	id := a.createSession(api.StartSessionRequest{Docker: true})
+	old := a.f.engineOf(id)
+	a.f.set(func(*fakeDriver) { old.old = true })
+	a.expect(204, "GET", "/session/"+id+"/", nil)
+	if e := a.f.engineOf(id); e != old {
+		t.Fatal("a running engine was replaced")
+	}
+
+	a.expect(204, "DELETE", "/session/"+id+"/", nil)
+	a.f.set(func(f *fakeDriver) { f.pullErr = errors.New("registry down"); delete(f.images, testEngineImage) })
+	a.expect(204, "GET", "/session/"+id+"/", nil)
+	if e := a.f.engineOf(id); e != old || e.running {
+		t.Fatal("the old engine was started, or removed with no image for a new one")
+	}
+
+	a.f.set(func(f *fakeDriver) { f.pullErr = nil; f.images[testEngineImage] = true })
+	a.expect(204, "GET", "/session/"+id+"/", nil)
+	if e := a.f.engineOf(id); e == nil || e == old {
+		t.Fatal("the old engine was not replaced")
+	}
+	wantPing(t, a.f, a.cid(id), id)
+}
+
 func TestSessionWorksWithoutItsEngine(t *testing.T) {
 	a := newAPI(t, withEngine(testConfig()))
 	id := a.createSession(api.StartSessionRequest{Docker: true})
