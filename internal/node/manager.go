@@ -148,6 +148,9 @@ func (m *Manager) forgetActivity(id string) {
 }
 
 func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (string, error) {
+	if req.Docker && !m.EngineAvailable() {
+		return "", ErrDockerUnavailable
+	}
 	var policy *api.EgressConfigRequest
 	var caCert []byte
 	if req.Egress != nil {
@@ -169,7 +172,11 @@ func (m *Manager) Create(ctx context.Context, req api.StartSessionRequest) (stri
 		return "", err
 	}
 	id := sessionid.Format(m.cfg.Node, cid)
-	if err := m.bootstrap(ctx, id, cid, policy); err != nil {
+	err = m.bootstrap(ctx, id, cid, policy)
+	if err == nil && req.Docker {
+		err = m.ensureEngine(ctx, id, cid)
+	}
+	if err != nil {
 		m.discard(ctx, id, cid)
 		return "", err
 	}
@@ -182,6 +189,10 @@ func (m *Manager) spec(req api.StartSessionRequest, caCert []byte) driver.Sandbo
 		Image: req.BaseImage, Node: m.cfg.Node, Runtime: m.cfg.Runtime,
 		User: fmt.Sprintf("%d:%d", m.cfg.RunUID, m.cfg.RunGID), Env: req.Environment,
 		PidsLimit: m.cfg.PidsLimit, InitFiles: m.initFiles(caCert), PruneDirs: m.cfg.FsPruneDirs,
+		Docker: req.Docker,
+	}
+	if req.Docker {
+		m.addDockerClient(&s, req.Egress != nil)
 	}
 	if req.MemoryBytes != nil {
 		s.MemoryBytes = *req.MemoryBytes
@@ -245,6 +256,11 @@ func (m *Manager) discard(ctx context.Context, id, cid string) {
 	defer cancel()
 	m.dropTimers(id)
 	m.forget(id)
+	if m.EngineAvailable() {
+		if err := m.removeEngine(ctx, id); err != nil {
+			slog.Error("removing the engine of a failed sandbox failed", obs.SessionKey, id, "error", err)
+		}
+	}
 	switch err := m.d.Remove(ctx, cid, true); {
 	case errors.Is(err, driver.ErrNotFound):
 		slog.Info("the failed sandbox was already gone", obs.SessionKey, id)
@@ -260,33 +276,37 @@ func (m *Manager) discard(ctx context.Context, id, cid string) {
 
 // Ensure resumes a paused sandbox and starts a stopped one; its init files persist across restarts.
 func (m *Manager) Ensure(ctx context.Context, id string) error {
-	if err := m.ensure(ctx, id); err != nil {
+	docker, err := m.ensure(ctx, id)
+	if err != nil {
 		return err
+	}
+	if docker {
+		m.reviveEngine(ctx, id)
 	}
 	m.adopt(id)
 	return nil
 }
 
-func (m *Manager) ensure(ctx context.Context, id string) error {
+func (m *Manager) ensure(ctx context.Context, id string) (docker bool, err error) {
 	cid, err := m.resolve(id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	st, err := m.inspect(ctx, cid)
 	switch {
 	case err != nil:
-		return err
+		return false, err
 	case st.Paused:
-		return notFound(m.d.Unpause(ctx, cid))
+		return st.Docker, notFound(m.d.Unpause(ctx, cid))
 	case st.Running:
-		return nil
+		return st.Docker, nil
 	}
 	m.dropTimers(id)
 	m.closeLink(id)
 	if err := m.d.Start(ctx, cid); err != nil {
-		return notFound(err)
+		return false, notFound(err)
 	}
-	return m.waitAgent(ctx, id, cid)
+	return st.Docker, m.waitAgent(ctx, id, cid)
 }
 
 func (m *Manager) Stop(ctx context.Context, id string) error {
@@ -295,11 +315,15 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := m.inspect(ctx, cid); err != nil {
+	st, err := m.inspect(ctx, cid)
+	if err != nil {
 		return err
 	}
 	m.dropTimers(id)
 	m.closeLink(id)
+	if st.Docker {
+		m.stopEngine(ctx, id)
+	}
 	return notFound(m.d.Stop(ctx, cid, m.cfg.StopTimeout))
 }
 
@@ -309,11 +333,18 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := m.inspect(ctx, cid); err != nil {
+	st, err := m.inspect(ctx, cid)
+	if err != nil {
 		return err
 	}
 	m.dropTimers(id)
 	m.forget(id)
+	if st.Docker {
+		// First: the engine mounts the workspace volume, which Remove deletes.
+		if err := m.removeEngine(ctx, id); err != nil {
+			return err
+		}
+	}
 	if err := m.d.Remove(ctx, cid, true); err != nil {
 		return notFound(err)
 	}

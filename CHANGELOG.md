@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Docker in a session: `"docker": true` on `POST /session/` gives the session its own Docker engine, under gVisor and
+  without a network, so `docker run`, `docker build`, Compose and Testcontainers work from its commands. Published TCP
+  ports open on the sandbox's `localhost`, `/workspace` is shared, and pulls, builds and containers follow the
+  session's egress policy and trust the egress CA without changes to images or Dockerfiles. Off unless
+  `DAIV_SANDBOX_ENGINE_RUNTIME` names a gVisor runtime registered with `--net-raw`; also new are
+  `DAIV_SANDBOX_ENGINE_IMAGE`, `DAIV_SANDBOX_ENGINE_MEMORY_BYTES`, `DAIV_SANDBOX_ENGINE_CPUS` and
+  `DAIV_SANDBOX_ENGINE_PIDS_LIMIT`. `GET /-/capabilities/` answers `docker`, and the router places these sessions on
+  nodes that have it.
+
 ### Changed
 
 - Bumped the Go toolchain to 1.27 (`go.mod`, the `golang:1.27-trixie` build images). Go 1.27's `encoding/json` writes

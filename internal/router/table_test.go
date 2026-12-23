@@ -124,12 +124,12 @@ func TestTableAnnounceClearsReservations(t *testing.T) {
 	tb := newTestTable(clock)
 	announceTo(t, tb, "a", 0, false)
 	announceTo(t, tb, "b", 0, false)
-	tb.pick(true)
-	tb.pick(true)
-	tb.pick(true)
+	tb.pick(true, false)
+	tb.pick(true, false)
+	tb.pick(true, false)
 	announceTo(t, tb, "a", 0, false)
 	announceTo(t, tb, "b", 1, false)
-	if p, want := tb.pick(true), tb.nodes["a"].proxy; p != want {
+	if p, want := tb.pick(true, false), tb.nodes["a"].proxy; p != want {
 		t.Fatal("after the announce a (0) should beat b (1): reservations were not cleared")
 	}
 }
@@ -141,11 +141,11 @@ func TestTableTiesBreakByNameAndReserveSpreads(t *testing.T) {
 		announceTo(t, tb, name, 2, false)
 	}
 	for _, want := range []string{"a", "b", "c", "a"} {
-		if p := tb.pick(true); p != tb.nodes[want].proxy {
+		if p := tb.pick(true, false); p != tb.nodes[want].proxy {
 			t.Fatalf("want %s", want)
 		}
 	}
-	if p := tb.pick(false); p != tb.nodes["b"].proxy {
+	if p := tb.pick(false, false); p != tb.nodes["b"].proxy {
 		t.Fatal("pick without reserve must not change counts: want b (b and c tie at 3, a has 4)")
 	}
 }
@@ -165,7 +165,7 @@ func TestTableConcurrentAnnouncePickList(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range 200 {
-				tb.pick(true)
+				tb.pick(true, false)
 				tb.proxyFor("n0")
 				tb.warmingUp()
 				tb.nextAnnounce()

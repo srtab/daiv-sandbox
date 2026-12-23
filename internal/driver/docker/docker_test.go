@@ -88,6 +88,7 @@ func buildAgent() ([]byte, error) {
 func sweep() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	sweepEngines(ctx)
 	states, _ := testDriver.List(ctx, testNode)
 	for _, st := range states {
 		_ = testDriver.Remove(ctx, st.ID, true)

@@ -302,6 +302,8 @@ func (h *handler) createSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, api.StartSessionResponse{SessionID: id})
 	case errors.Is(err, ErrEgressUnavailable):
 		writeDetail(w, http.StatusBadRequest, ErrEgressUnavailable.Error())
+	case errors.Is(err, ErrDockerUnavailable):
+		writeDetail(w, http.StatusBadRequest, ErrDockerUnavailable.Error())
 	case errors.Is(err, driver.ErrUnavailable) && r.Context().Err() == nil:
 		slog.Warn("sandbox could not be started", "error", err)
 		writeDetail(w, http.StatusServiceUnavailable, "Sandbox could not be started")
@@ -463,7 +465,7 @@ func (h *handler) version(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *handler) capabilities(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, api.Capabilities{Browser: h.m.BrowserAvailable()})
+	writeJSON(w, http.StatusOK, api.Capabilities{Browser: h.m.BrowserAvailable(), Docker: h.m.EngineAvailable()})
 }
 
 func (h *handler) nodeStatus(w http.ResponseWriter, r *http.Request) {

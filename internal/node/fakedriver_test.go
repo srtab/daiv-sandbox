@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -95,6 +96,8 @@ type fakeContainer struct {
 	id      string
 	spec    driver.SandboxSpec
 	browser *driver.BrowserSpec
+	engine  *driver.EngineSpec
+	dockerd *http.Server
 	files   map[string]driver.InitFile
 	copied  []driver.InitFile
 	memory  int64
@@ -210,7 +213,7 @@ func (f *fakeDriver) lookupAny(id string) (*fakeContainer, error) {
 
 func (f *fakeDriver) lookup(id string) (*fakeContainer, error) {
 	c, err := f.lookupAny(id)
-	if err == nil && c.browser != nil {
+	if err == nil && (c.browser != nil || c.engine != nil) {
 		return nil, fmt.Errorf("%w: %s is not a sandbox", driver.ErrNotFound, id)
 	}
 	return c, err
@@ -254,6 +257,11 @@ func (f *fakeDriver) runAgent(c *fakeContainer, id string) {
 	if c.browser != nil {
 		cfg = agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, Browser: true, SocksListen: c.egress}
 	}
+	if c.engine != nil {
+		cfg = agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, EgressListen: c.egress, EngineSocket: filepath.Join(c.run, "engine.sock")}
+		c.serveDocker(f.t, cfg.EngineSocket)
+	}
+	cfg.Docker = c.spec.Docker
 	c.agent = agent.New(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -269,6 +277,10 @@ func (f *fakeDriver) runAgent(c *fakeContainer, id string) {
 }
 
 func (f *fakeDriver) stopLocked(c *fakeContainer) {
+	if c.dockerd != nil {
+		c.dockerd.Close()
+		c.dockerd = nil
+	}
 	if c.stop != nil {
 		c.stop()
 		c.stop = nil
@@ -334,7 +346,7 @@ func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error)
 		return driver.State{}, err
 	}
 	return driver.State{
-		ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused,
+		ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused, Docker: c.spec.Docker,
 		FinishedAt: c.finishedAt, Workspace: c.workspace, Created: c.created,
 	}, nil
 }

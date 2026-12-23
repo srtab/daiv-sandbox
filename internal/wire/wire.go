@@ -40,6 +40,10 @@ const (
 	OpEgress    = "egress"
 	OpDial      = "dial"
 	OpLoopback  = "loopback"
+
+	OpDocker      = "docker"
+	OpDockerPorts = "docker.ports"
+	OpDockerDial  = "docker.dial"
 )
 
 const (
@@ -87,6 +91,10 @@ type ExecKillArgs struct {
 
 type DialArgs struct {
 	Port int `json:"port"`
+}
+
+type DockerPorts struct {
+	Ports []int `json:"ports"`
 }
 
 type SeedArgs struct {

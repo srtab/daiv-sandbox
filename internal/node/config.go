@@ -43,6 +43,10 @@ type Config struct {
 	BrowserStartTimeout time.Duration
 	BrowserPidsLimit    int64
 
+	EngineRuntime, EngineImage         string
+	EngineMemoryBytes, EnginePidsLimit int64
+	EngineCpus                         float64
+
 	DockerTimeout, ImagePullTimeout, StopTimeout time.Duration
 	DockerConfig                                 string
 
@@ -111,6 +115,12 @@ func LoadConfigUsed() (Config, []string, error) {
 		BrowserStartTimeout: r.PositiveSeconds("DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS", 20),
 		// docs/rewrite/evidence/round2/browser-pids.json
 		BrowserPidsLimit: r.Int("DAIV_SANDBOX_BROWSER_PIDS_LIMIT", 576, 1, math.MaxInt64),
+
+		EngineRuntime:     r.Str("DAIV_SANDBOX_ENGINE_RUNTIME", ""),
+		EngineImage:       r.Str("DAIV_SANDBOX_ENGINE_IMAGE", "docker:29-dind"),
+		EngineMemoryBytes: r.Int("DAIV_SANDBOX_ENGINE_MEMORY_BYTES", 4<<30, 512<<20, math.MaxInt64),
+		EngineCpus:        r.NonNegativeFloat("DAIV_SANDBOX_ENGINE_CPUS", 2),
+		EnginePidsLimit:   r.Int("DAIV_SANDBOX_ENGINE_PIDS_LIMIT", 2048, 1, math.MaxInt32),
 
 		DockerTimeout:    r.PositiveSeconds("DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS", 60),
 		ImagePullTimeout: r.PositiveSeconds("DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS", 900),

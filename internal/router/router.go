@@ -1,10 +1,13 @@
 package router
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,7 +31,9 @@ const (
 	envProduction          = "production"
 	nodesPath              = "/-/nodes/"
 	maxAnnounceBody        = 1 << 20
+	maxCreateBody          = 64 << 20
 	noNode                 = "No sandbox node is available"
+	noDockerNode           = "docker requires a node with a Docker engine runtime, and no live node has one"
 	sessionNotFound        = "Session not found or already closed"
 	apiKeyHeader           = "X-API-Key"
 	sessionPathPrefix      = "/session/"
@@ -233,15 +238,48 @@ func checkKey(w http.ResponseWriter, r *http.Request, want string) bool {
 }
 
 func (rt *router) anyNode(w http.ResponseWriter, r *http.Request) {
-	rt.proxyToLive(w, r, false)
+	if r.URL.Path == "/-/capabilities/" {
+		if p := rt.nodes.pick(false, true); p != nil {
+			p.ServeHTTP(w, r)
+			return
+		}
+	}
+	rt.proxyToLive(w, r, false, false)
 }
 
 func (rt *router) create(w http.ResponseWriter, r *http.Request) {
-	rt.proxyToLive(w, r, true)
+	docker, err := wantsDocker(w, r)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeDetail(w, http.StatusRequestEntityTooLarge, "Request body too large")
+			return
+		}
+		writeDetail(w, http.StatusBadRequest, "The request body could not be read")
+		return
+	}
+	rt.proxyToLive(w, r, true, docker)
 }
 
-func (rt *router) proxyToLive(w http.ResponseWriter, r *http.Request, reserve bool) {
-	p := rt.await(r.Context(), func() *httputil.ReverseProxy { return rt.nodes.pick(reserve) })
+// wantsDocker reads the body and puts it back; the node answers for one that is not valid.
+func wantsDocker(w http.ResponseWriter, r *http.Request) (bool, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCreateBody))
+	if err != nil {
+		return false, err
+	}
+	r.Body, r.ContentLength, r.TransferEncoding = io.NopCloser(bytes.NewReader(body)), int64(len(body)), nil
+	var req struct {
+		Docker bool `json:"docker"`
+	}
+	return json.Unmarshal(body, &req) == nil && req.Docker, nil
+}
+
+func (rt *router) proxyToLive(w http.ResponseWriter, r *http.Request, reserve, docker bool) {
+	p := rt.await(r.Context(), func() *httputil.ReverseProxy { return rt.nodes.pick(reserve, docker) })
+	if p == nil && docker && rt.nodes.pick(false, false) != nil {
+		writeDetail(w, http.StatusBadRequest, noDockerNode)
+		return
+	}
 	if p == nil {
 		writeDetail(w, http.StatusServiceUnavailable, noNode)
 		return

@@ -26,6 +26,7 @@ import (
 const (
 	SocketName     = "agent.sock"
 	maxEgressConns = 256
+	maxDockerConns = 128
 )
 
 type Config struct {
@@ -35,6 +36,11 @@ type Config struct {
 	Browser       bool
 	SocksListen   string
 	Prune         []string
+
+	Docker bool // serve the session engine's Docker API and published ports
+
+	EngineSocket  string // engine mode: where dockerd listens
+	EngineCommand []string
 }
 
 type Agent struct {
@@ -45,6 +51,7 @@ type Agent struct {
 
 	seedMu      sync.Mutex
 	egressSlots chan struct{}
+	dockerSlots chan struct{}
 	ready       chan struct{}
 	egressAddr  net.Addr
 
@@ -73,7 +80,17 @@ func New(cfg Config) *Agent {
 		ws:          &Workspace{Root: cfg.WorkspaceRoot, Prune: prune},
 		execs:       NewExecs(os.Environ(), cfg.WorkspaceRoot),
 		egressSlots: make(chan struct{}, maxEgressConns),
+		dockerSlots: make(chan struct{}, maxDockerConns),
 		ready:       make(chan struct{}),
+	}
+	if cfg.EngineSocket != "" {
+		a.ops = map[string]op{
+			wire.OpPing:        {fn: pingOp},
+			wire.OpDial:        {stream: dialOp},
+			wire.OpDocker:      {stream: a.engineDocker},
+			wire.OpDockerPorts: {stream: a.enginePorts},
+		}
+		return a
 	}
 	if cfg.Browser {
 		a.ops = map[string]op{
@@ -130,12 +147,27 @@ func (a *Agent) Run(ctx context.Context) error {
 		return err
 	}
 	defer eln.Close()
+	var dln net.Listener
+	if a.cfg.Docker {
+		if dln, err = listenDocker(a.cfg.SocketDir); err != nil {
+			return err
+		}
+		defer dln.Close()
+	}
 	a.egressAddr = eln.Addr()
 	close(a.ready)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if os.Getpid() == 1 {
+	var engineDone chan error
+	switch {
+	case len(a.cfg.EngineCommand) > 0:
+		engineDone = make(chan error, 1)
+		go func() {
+			engineDone <- runEngine(ctx, a.cfg.EngineCommand)
+			cancel()
+		}()
+	case os.Getpid() == 1:
 		go a.execs.RunReaper(ctx)
 	}
 	go func() {
@@ -149,7 +181,20 @@ func (a *Agent) Run(ctx context.Context) error {
 	} else {
 		go a.acceptEgress(ctx, eln)
 	}
-	return a.acceptAttaches(ctx, ln)
+	if dln != nil {
+		go func() {
+			<-ctx.Done()
+			dln.Close()
+		}()
+		go a.acceptDocker(ctx, dln)
+		go a.forwardPorts(ctx)
+	}
+	err = a.acceptAttaches(ctx, ln)
+	if engineDone != nil {
+		cancel()
+		return errors.Join(err, <-engineDone)
+	}
+	return err
 }
 
 func (a *Agent) acceptAttaches(ctx context.Context, ln net.Listener) error {
