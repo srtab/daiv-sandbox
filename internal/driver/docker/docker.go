@@ -56,6 +56,7 @@ const (
 	helperPrefix      = "daiv-sandbox-agent-fill-"
 	helperImage       = "alpine:latest"
 	workspaceDir      = "/workspace"
+	workspaceHint     = "dev.gvisor.spec.mount.workspace."
 	defaultUser       = "1000:1000"
 
 	execOutputCap    = 1 << 20
@@ -321,12 +322,22 @@ func (d *Driver) Create(ctx context.Context, s driver.SandboxSpec) (string, erro
 	return id, nil
 }
 
+// workspaceMount comes with the annotations that keep the volume coherent between the sandbox and its engine under a
+// runtime with --file-access-mounts=exclusive. gVisor finds the mount by its source on the host.
+func workspaceMount(v volume.Volume) (mount.Mount, map[string]string) {
+	return mount.Mount{Type: mount.TypeVolume, Source: v.Name, Target: workspaceDir}, map[string]string{
+		workspaceHint + "source": v.Mountpoint, workspaceHint + "type": "bind", workspaceHint + "share": "shared",
+		workspaceHint + "options": "rw",
+	}
+}
+
 func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws volume.Volume) (string, error) {
 	user := s.User
 	if user == "" {
 		user = defaultUser
 	}
-	mounts := []mount.Mount{{Type: mount.TypeVolume, Source: ws.Name, Target: workspaceDir}}
+	wsMount, shared := workspaceMount(ws)
+	mounts := []mount.Mount{wsMount}
 	if s.AgentVolume != "" {
 		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: s.AgentVolume, Target: driver.AgentDir, ReadOnly: true})
 	}
@@ -358,7 +369,7 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws vol
 			CapDrop:     []string{"ALL"},
 			SecurityOpt: []string{"no-new-privileges"},
 			Runtime:     s.Runtime,
-			Annotations: sharedMount(ws.Mountpoint),
+			Annotations: shared,
 			Resources:   res,
 			Mounts:      mounts,
 		}, nil, nil, "")

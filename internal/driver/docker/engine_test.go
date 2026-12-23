@@ -50,7 +50,8 @@ func engineRuntime(t *testing.T) (name string, dns bool) {
 	if command == "" {
 		t.Skipf("runtime %s is not registered", name)
 	}
-	return name, node.CheckEngineRuntime(name, command, args) == nil
+	_, err = node.CheckEngineRuntime(name, command, args)
+	return name, err == nil
 }
 
 type engineRig struct {

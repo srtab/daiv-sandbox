@@ -333,7 +333,8 @@ func TestSandboxSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ins.HostConfig.Annotations; !maps.Equal(got, sharedMount(vol.Mountpoint)) || vol.Mountpoint == "" {
+	_, shared := workspaceMount(vol)
+	if got := ins.HostConfig.Annotations; !maps.Equal(got, shared) || vol.Mountpoint == "" {
 		t.Errorf("annotations %v do not mark %s as shared", got, vol.Mountpoint)
 	}
 	if vol.Labels[labelNode] != testNode || vol.Labels[labelKind] != "workspace" {

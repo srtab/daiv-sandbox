@@ -39,25 +39,19 @@ var (
 )
 
 // CheckEngineRuntime refuses a runtime that would run the engine's root on the host's kernel, or break its DNS.
-func CheckEngineRuntime(name, command string, args []string) error {
+func CheckEngineRuntime(name, command string, args []string) (warning string, err error) {
 	switch {
 	case command == "":
-		return fmt.Errorf("DAIV_SANDBOX_ENGINE_RUNTIME=%s is not registered with Docker by path", name)
+		return "", fmt.Errorf("DAIV_SANDBOX_ENGINE_RUNTIME=%s is not registered with Docker by path", name)
 	case path.Base(command) != "runsc":
-		return fmt.Errorf("DAIV_SANDBOX_ENGINE_RUNTIME=%s must be gVisor (runsc), not %s", name, command)
+		return "", fmt.Errorf("DAIV_SANDBOX_ENGINE_RUNTIME=%s must be gVisor (runsc), not %s", name, command)
 	case !slices.Contains(args, "--net-raw") && !slices.Contains(args, "--net-raw=true"):
-		return fmt.Errorf("DAIV_SANDBOX_ENGINE_RUNTIME=%s must be registered with --net-raw in its runtimeArgs", name)
+		return "", fmt.Errorf("DAIV_SANDBOX_ENGINE_RUNTIME=%s must be registered with --net-raw in its runtimeArgs", name)
+	case !slices.Contains(args, "--file-access-mounts=exclusive"):
+		return fmt.Sprintf("DAIV_SANDBOX_ENGINE_RUNTIME=%s is registered without --file-access-mounts=exclusive in its runtimeArgs, "+
+			"so the sessions' Docker engines unpack images slowly", name), nil
 	}
-	return nil
-}
-
-// EngineRuntimeWarning is for a runtime that works but unpacks images slowly.
-func EngineRuntimeWarning(name string, args []string) string {
-	if slices.Contains(args, "--file-access-mounts=exclusive") {
-		return ""
-	}
-	return fmt.Sprintf("DAIV_SANDBOX_ENGINE_RUNTIME=%s is registered without --file-access-mounts=exclusive in its runtimeArgs, "+
-		"so the sessions' Docker engines unpack images slowly", name)
+	return "", nil
 }
 
 func (m *Manager) EngineAvailable() bool { return m.cfg.EngineRuntime != "" }
@@ -218,11 +212,11 @@ func (m *Manager) tryRevive(ctx context.Context, id string) error {
 		return m.launchEngine(ctx, id)
 	case err != nil:
 		return err
-	case !st.Running && !st.WorkspaceShared:
-		return m.replaceEngine(ctx, id)
 	case st.Running:
 		_, err := m.attach(ctx, key, st.ID, m.sandboxEgress(id), errEngineNotRunning)
 		return err
+	case !st.WorkspaceShared:
+		return m.replaceEngine(ctx, id)
 	}
 	if st.OOMKilled {
 		slog.Warn("the engine had been killed for memory; restarting it", obs.SessionKey, id)

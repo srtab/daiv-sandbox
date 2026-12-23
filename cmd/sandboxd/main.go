@@ -135,13 +135,14 @@ func run(cfg node.Config) error {
 		if err != nil {
 			return err
 		}
-		if err := node.CheckEngineRuntime(cfg.EngineRuntime, command, args); err != nil {
+		warning, err := node.CheckEngineRuntime(cfg.EngineRuntime, command, args)
+		if err != nil {
 			return err
 		}
 		if err := d.CheckEngineDaemon(ctx); err != nil {
 			return err
 		}
-		if warning := node.EngineRuntimeWarning(cfg.EngineRuntime, args); warning != "" {
+		if warning != "" {
 			slog.Warn("engine runtime warning", "detail", warning)
 		}
 		slog.Info("docker engines enabled", "runtime", cfg.EngineRuntime, "image", cfg.EngineImage)

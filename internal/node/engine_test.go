@@ -240,33 +240,23 @@ func TestReaperRemovesOrphanEngines(t *testing.T) {
 }
 
 func TestCheckEngineRuntime(t *testing.T) {
+	const fast = "--file-access-mounts=exclusive"
 	for name, tc := range map[string]struct {
-		command string
-		args    []string
-		ok      bool
+		command  string
+		args     []string
+		ok, warn bool
 	}{
-		"gvisor":         {"/usr/bin/runsc", []string{"--overlay2=none", "--net-raw"}, true},
-		"gvisor =true":   {"/usr/bin/runsc", []string{"--net-raw=true"}, true},
-		"no raw sockets": {"/usr/bin/runsc", nil, false},
-		"raw sockets off": {
-			"/usr/bin/runsc", []string{"--net-raw=false"}, false,
-		},
-		"runc":           {"runc", []string{"--net-raw"}, false},
-		"not registered": {"", nil, false},
+		"gvisor":          {"/usr/bin/runsc", []string{"--overlay2=none", "--net-raw", fast}, true, false},
+		"gvisor =true":    {"/usr/bin/runsc", []string{"--net-raw=true", fast}, true, false},
+		"slow":            {"/usr/bin/runsc", []string{"--net-raw"}, true, true},
+		"slow, explicit":  {"/usr/bin/runsc", []string{"--net-raw", "--file-access-mounts=shared"}, true, true},
+		"no raw sockets":  {"/usr/bin/runsc", nil, false, false},
+		"raw sockets off": {"/usr/bin/runsc", []string{"--net-raw=false"}, false, false},
+		"runc":            {"runc", []string{"--net-raw"}, false, false},
+		"not registered":  {"", nil, false, false},
 	} {
-		if err := CheckEngineRuntime("r", tc.command, tc.args); (err == nil) != tc.ok {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
-func TestEngineRuntimeWarning(t *testing.T) {
-	if w := EngineRuntimeWarning("r", []string{"--net-raw", "--file-access-mounts=exclusive"}); w != "" {
-		t.Errorf("warned about a fast runtime: %s", w)
-	}
-	for _, args := range [][]string{nil, {"--net-raw"}, {"--file-access-mounts=shared"}} {
-		if EngineRuntimeWarning("r", args) == "" {
-			t.Errorf("%v: no warning", args)
+		if warning, err := CheckEngineRuntime("r", tc.command, tc.args); (err == nil) != tc.ok || (warning != "") != tc.warn {
+			t.Errorf("%s: %q, %v", name, warning, err)
 		}
 	}
 }

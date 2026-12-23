@@ -27,7 +27,9 @@ func startDockerAgent(t *testing.T, cfg Config) (*Agent, *yamux.Session) {
 	cfg.SocketDir, cfg.WorkspaceRoot, cfg.EgressListen = base.SocketDir, base.WorkspaceRoot, base.EgressListen
 	a := New(cfg)
 	startAgent(t, a)
-	return a, pipeAttach(t, a)
+	s := pipeAttach(t, a)
+	eventually(t, "the link is attached", func() bool { return a.newestAttach() != nil })
+	return a, s
 }
 
 func freePort(t *testing.T) int {
