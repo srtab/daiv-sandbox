@@ -23,6 +23,13 @@ var engineCaps = []string{
 	"NET_RAW", "SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_ADMIN", "SYS_CHROOT", "SYS_PTRACE",
 }
 
+// sharedMount keeps a volume coherent with its other containers under a runtime with --file-access-mounts=exclusive.
+// gVisor finds the mount by its source on the host.
+func sharedMount(source string) map[string]string {
+	const hint = "dev.gvisor.spec.mount.workspace."
+	return map[string]string{hint + "source": source, hint + "type": "bind", hint + "share": "shared", hint + "options": "rw"}
+}
+
 func engineEntrypoint() []string {
 	return []string{
 		driver.AgentPath, "init", "--engine-socket", engineSocket, "--egress-listen", driver.EngineEgressListen, "--",
@@ -33,6 +40,10 @@ func engineEntrypoint() []string {
 
 // CreateEngine must only be given a gVisor runtime: root with these capabilities on runc is root on the host.
 func (d *Driver) CreateEngine(ctx context.Context, s driver.EngineSpec) (string, error) {
+	workspace, err := d.volumePath(ctx, s.Workspace)
+	if err != nil {
+		return "", err
+	}
 	mounts := []mount.Mount{
 		{Type: mount.TypeVolume, Target: engineDataDir},
 		{Type: mount.TypeVolume, Source: s.Workspace, Target: workspaceDir},
@@ -64,9 +75,20 @@ func (d *Driver) CreateEngine(ctx context.Context, s driver.EngineSpec) (string,
 			// gVisor applies this profile to the engine's own syscalls; Docker's default denies runc its mounts.
 			SecurityOpt: []string{"seccomp=unconfined"},
 			Runtime:     s.Runtime,
+			Annotations: sharedMount(workspace),
 			Resources:   res,
 			Mounts:      mounts,
 		})
+}
+
+func (d *Driver) volumePath(ctx context.Context, name string) (string, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	v, err := d.c.VolumeInspect(ctx, name)
+	if err != nil {
+		return "", unavailable(err)
+	}
+	return v.Mountpoint, nil
 }
 
 func (d *Driver) FindEngine(ctx context.Context, node, sessionID string) (driver.EngineState, error) {

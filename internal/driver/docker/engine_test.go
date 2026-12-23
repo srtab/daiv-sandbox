@@ -156,6 +156,20 @@ func TestEngineRunsContainers(t *testing.T) {
 	})
 }
 
+// TestEngineSeesWorkspaceChanges has the engine cache each file before the sandbox changes it.
+func TestEngineSeesWorkspaceChanges(t *testing.T) {
+	runtime, _ := engineRuntime(t)
+	r := newEngineRig(t, engineConfig(runtime), nil, nil)
+	id := r.start(nil)
+	r.want(id, baseImage, "ok")
+	const inEngine = "docker run --rm -v /workspace/repo:/r base /bin/sh -c "
+
+	r.want(id, "cd /workspace/repo; mkdir d; echo old >f; echo x >gone; echo m >moved; "+inEngine+"'cd /r; cat f gone moved; ls . d; cat new; true'", "")
+	r.want(id, "cd /workspace/repo; echo longer-than-before >f; rm gone; mv moved d/; echo n >new; echo n >d/n; "+
+		inEngine+"'cd /r; cat f new; echo $(ls) / $(ls d)' | tr '\\n' ' '", "longer-than-before n d f new / moved n")
+	r.want(id, inEngine+"'echo engine >/r/f'; cat /workspace/repo/f", "engine")
+}
+
 func TestEngineSurvivesASessionRestart(t *testing.T) {
 	runtime, _ := engineRuntime(t)
 	r := newEngineRig(t, engineConfig(runtime), nil, nil)

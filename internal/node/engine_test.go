@@ -235,6 +235,17 @@ func TestCheckEngineRuntime(t *testing.T) {
 	}
 }
 
+func TestEngineRuntimeWarning(t *testing.T) {
+	if w := EngineRuntimeWarning("r", []string{"--net-raw", "--file-access-mounts=exclusive"}); w != "" {
+		t.Errorf("warned about a fast runtime: %s", w)
+	}
+	for _, args := range [][]string{nil, {"--net-raw"}, {"--file-access-mounts=shared"}} {
+		if EngineRuntimeWarning("r", args) == "" {
+			t.Errorf("%v: no warning", args)
+		}
+	}
+}
+
 func TestDockerWithEgressUsesTheProxy(t *testing.T) {
 	r := newEgressRig(t, "127.0.0.1:1")
 	r.m.cfg = withEngine(r.m.cfg)

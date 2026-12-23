@@ -51,6 +51,15 @@ func CheckEngineRuntime(name, command string, args []string) error {
 	return nil
 }
 
+// EngineRuntimeWarning is for a runtime that works but unpacks images slowly.
+func EngineRuntimeWarning(name string, args []string) string {
+	if slices.Contains(args, "--file-access-mounts=exclusive") {
+		return ""
+	}
+	return fmt.Sprintf("DAIV_SANDBOX_ENGINE_RUNTIME=%s is registered without --file-access-mounts=exclusive in its runtimeArgs, "+
+		"so the sessions' Docker engines unpack images slowly", name)
+}
+
 func (m *Manager) EngineAvailable() bool { return m.cfg.EngineRuntime != "" }
 
 // PullEngineImage saves the first Docker session the wait.

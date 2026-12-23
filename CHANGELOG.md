@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DAIV_SANDBOX_ENGINE_RUNTIME` names a gVisor runtime registered with `--net-raw`; also new are
   `DAIV_SANDBOX_ENGINE_IMAGE`, `DAIV_SANDBOX_ENGINE_MEMORY_BYTES`, `DAIV_SANDBOX_ENGINE_CPUS` and
   `DAIV_SANDBOX_ENGINE_PIDS_LIMIT`. `GET /-/capabilities/` answers `docker`, and the router places these sessions on
-  nodes that have it.
+  nodes that have it. Register that runtime with `--file-access-mounts=exclusive` too, or the engine unpacks images
+  about 2.7 times slower; `sandboxd` warns about it at start.
 
 ### Changed
 
