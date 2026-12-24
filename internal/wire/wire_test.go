@@ -287,21 +287,24 @@ func serve(srv *yamux.Session, handle func(st net.Conn, req Request)) {
 	}()
 }
 
-func TestReplyFallsBackToInternalError(t *testing.T) {
-	cases := map[string]any{
-		"unencodable": func() {},
-		"oversized":   strings.Repeat("x", MaxMsgBytes),
+func TestReplyFallsBackToAnError(t *testing.T) {
+	cases := map[string]struct {
+		result any
+		code   string
+	}{
+		"unencodable": {func() {}, CodeInternal},
+		"oversized":   {strings.Repeat("x", MaxMsgBytes), CodeTooLarge},
 	}
-	for name, result := range cases {
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			cli, srv := sessionPair(t)
 			replyErr := make(chan error, 1)
-			serve(srv, func(st net.Conn, _ Request) { replyErr <- Reply(st, result, nil) })
+			serve(srv, func(st net.Conn, _ Request) { replyErr <- Reply(st, c.result, nil) })
 
 			err := Call(context.Background(), cli, OpPing, nil, nil)
 			var re *RemoteError
-			if !errors.As(err, &re) || re.Code != CodeInternal {
-				t.Fatalf("got %v, want RemoteError code %q", err, CodeInternal)
+			if !errors.As(err, &re) || re.Code != c.code {
+				t.Fatalf("got %v, want RemoteError code %q", err, c.code)
 			}
 			if err := <-replyErr; err == nil {
 				t.Fatal("Reply reported success for a reply it could not send")

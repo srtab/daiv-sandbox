@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
+- `fs/grep` returns the matches it found when some files cannot be read, with an `exec_failed` error that counts them and names one, instead of dropping every match.
+- `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
+- `fs/edit` answers `too_large` when `old` and `new` together exceed 4 MiB, instead of `500`.
+- `fs/ls` and `fs/glob` answer `too_large` when their result exceeds 4 MiB, instead of `500`.
 
 ### Changed
 

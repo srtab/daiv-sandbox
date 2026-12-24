@@ -4,21 +4,18 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/srtab/daiv-sandbox/internal/api"
 )
 
 const binarySniffBytes = 32 * 1024
-
-var (
-	errGrepRead = errors.New("unreadable file")
-	errGrepFull = errors.New("match cap reached")
-)
 
 func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	resp := api.FsGrepResponse{Matches: []api.FsGrepMatch{}}
@@ -45,7 +42,8 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	} else {
 		f.Close()
 	}
-	re, err := regexp.Compile(gnuWordBoundaries(req.Pattern))
+	// Only a match's start is used, and (?U) finds the same one without reading on for the longest match.
+	re, err := regexp.Compile("(?U)" + gnuWordBoundaries(req.Pattern))
 	if err != nil {
 		resp.Error = fsErr(api.FsInvalidPattern, "invalid regular expression: %s", pyRepr(req.Pattern))
 		return resp
@@ -55,13 +53,15 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 		globRe = fnmatchRegexp(*req.Glob)
 	}
 
+	var unreadable []string
 	search := func(realFile, logical, base string) error {
 		if globRe != nil && !globRe.MatchString(base) {
 			return nil
 		}
 		f, err := os.Open(realFile)
 		if err != nil {
-			return errGrepRead
+			unreadable = append(unreadable, logical)
+			return nil
 		}
 		defer f.Close()
 		r := bufio.NewReaderSize(f, 64*1024)
@@ -74,40 +74,57 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 			if len(line) > 0 {
 				line = bytes.TrimSuffix(line, []byte("\n"))
 				line = bytes.TrimSuffix(line, []byte("\r"))
-				if re.Match(line) {
+				if loc := re.FindIndex(line); loc != nil {
 					if len(resp.Matches) >= grepMatchCap {
 						resp.Truncated = true
-						return errGrepFull
+						return fs.SkipAll
 					}
-					resp.Matches = append(resp.Matches, api.FsGrepMatch{Path: sanitize(logical), Line: n, Text: sanitize(string(line))})
+					resp.Matches = append(resp.Matches, api.FsGrepMatch{Path: sanitize(logical), Line: n, Text: clipLine(line, loc[0])})
 				}
 			}
 			if rerr != nil {
-				if rerr == io.EOF {
-					return nil
+				if rerr != io.EOF {
+					unreadable = append(unreadable, logical)
 				}
-				return errGrepRead
+				return nil
 			}
 		}
 	}
 
-	var serr error
 	if info.IsDir() {
-		serr = w.walk(real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
+		_ = w.walk(real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
 			if !d.Type().IsRegular() {
 				return nil
 			}
 			return search(realJoin(real, rel), joinLogical(canonical, rel), d.Name())
 		})
 	} else {
-		serr = search(real, canonical, baseName(canonical))
+		_ = search(real, canonical, baseName(canonical))
 	}
-	if serr != nil && !errors.Is(serr, errGrepFull) {
-		resp.Matches = []api.FsGrepMatch{}
-		resp.Truncated = false
-		resp.Error = fsErr(api.FsExecFailed, "grep failed for %s: a file could not be read", req.Path)
+	if n := len(unreadable); n > 0 {
+		resp.Error = fsErr(api.FsExecFailed, "skipped %d file(s) that could not be read, such as %s", n, sanitize(unreadable[0]))
+		if len(resp.Matches) == 0 {
+			resp.Error.Message += "; no other file matches"
+		}
 	}
 	return resp
+}
+
+func clipLine(line []byte, at int) string {
+	if utf8.RuneCount(line) <= grepLineMax {
+		return sanitize(string(line))
+	}
+	chars := []rune(string(line))
+	start := max(0, min(utf8.RuneCount(line[:at])-grepLineWindow/2, len(chars)-grepLineWindow))
+	end := start + grepLineWindow
+	text := string(chars[start:end])
+	if start > 0 {
+		text = fmt.Sprintf("[%d chars clipped] %s", start, text)
+	}
+	if n := len(chars) - end; n > 0 {
+		text = fmt.Sprintf("%s [%d chars clipped]", text, n)
+	}
+	return text
 }
 
 func gnuWordBoundaries(pattern string) string {

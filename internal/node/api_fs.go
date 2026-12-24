@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/srtab/daiv-sandbox/internal/api"
@@ -19,15 +20,20 @@ const (
 
 func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"ls": fsHandler(h, wire.OpFsLs, api.FsLsRequest{}, []string{"path"}, nil,
+		"ls": fsHandler(h, wire.OpFsLs, api.FsLsRequest{}, []string{"path"},
+			func(err error, r *api.FsLsResponse) error {
+				return listingTooLarge(err, &r.Error, "List a subdirectory")
+			},
 			func(r *api.FsLsResponse) { r.Entries = nonNil(r.Entries) }),
 		"read": h.fsRead,
 		"grep": fsHandler(h, wire.OpFsGrep, api.FsGrepRequest{}, []string{"pattern", "path"}, nil,
 			func(r *api.FsGrepResponse) { r.Matches = nonNil(r.Matches) }),
-		"glob": fsHandler(h, wire.OpFsGlob, api.FsGlobRequest{}, []string{"pattern", "path"}, nil,
+		"glob": fsHandler(h, wire.OpFsGlob, api.FsGlobRequest{}, []string{"pattern", "path"},
+			func(err error, r *api.FsGlobResponse) error {
+				return listingTooLarge(err, &r.Error, "Use a narrower pattern or path")
+			},
 			func(r *api.FsGlobResponse) { r.Matches = nonNil(r.Matches) }),
-		"edit": fsHandler[api.FsEditRequest, api.FsEditResponse](h, wire.OpFsEdit, api.FsEditRequest{},
-			[]string{"path", "old", "new"}, nil, nil),
+		"edit": fsHandler(h, wire.OpFsEdit, api.FsEditRequest{}, []string{"path", "old", "new"}, editTooLarge, nil),
 		"delete": fsHandler[api.FsDeleteRequest, api.FsDeleteResponse](h, wire.OpFsDelete, api.FsDeleteRequest{},
 			[]string{"path"}, nil, nil),
 		"write": h.fsWrite,
@@ -35,20 +41,20 @@ func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 }
 
 // Per-op fs outcomes stay in the 200 body, as today.
-func fsHandler[Req, Resp any](h *handler, op string, defaults Req, required []string, check func(Req) error, normalize func(*Resp)) http.HandlerFunc {
+func fsHandler[Req, Resp any](h *handler, op string, defaults Req, required []string, onError func(error, *Resp) error, normalize func(*Resp)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		req := defaults
-		err := decodeBody(w, r, &req, required...)
-		if err == nil && check != nil {
-			err = check(req)
-		}
-		if err != nil {
+		if err := decodeBody(w, r, &req, required...); err != nil {
 			h.fail(w, r, "", "", err)
 			return
 		}
 		h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
 			var resp Resp
-			if err := h.m.Call(ctx, id, op, req, &resp); err != nil {
+			err := h.m.Call(ctx, id, op, req, &resp)
+			if err != nil && onError != nil {
+				err = onError(err, &resp)
+			}
+			if err != nil {
 				return err
 			}
 			if normalize != nil {
@@ -88,6 +94,26 @@ func (h *handler) fsRead(w http.ResponseWriter, r *http.Request) {
 		writeFsRead(w, resp, body)
 		return nil
 	})
+}
+
+func listingTooLarge(err error, field **api.FsError, advice string) error {
+	if remoteCode(err) != wire.CodeTooLarge {
+		return err
+	}
+	*field = &api.FsError{Code: api.FsTooLarge, Message: fmt.Sprintf(
+		"the result has too many entries to return (over %d MiB). %s, or count and filter the entries with a command.",
+		wire.MaxMsgBytes>>20, advice)}
+	return nil
+}
+
+func editTooLarge(err error, resp *api.FsEditResponse) error {
+	if !errors.Is(err, wire.ErrTooLarge) {
+		return err
+	}
+	resp.Error = &api.FsError{Code: api.FsTooLarge, Message: fmt.Sprintf(
+		"old_string and new_string together are over the %d MiB limit of one edit. "+
+			"Make several smaller edits, or change the file with a command.", wire.MaxMsgBytes>>20)}
+	return nil
 }
 
 type fsWriteBody struct {

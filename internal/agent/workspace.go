@@ -18,6 +18,10 @@ const (
 	ReadMaxBytes     = 512_000
 	readDefaultLimit = 2000
 	grepMatchCap     = 200
+	// At 2000, a full reply fits wire.MaxMsgBytes (JSON: up to 6 bytes a character), and DAIV leaves the lines
+	// alone: it cuts longer ones around the literal pattern. The window leaves room for the clip notes.
+	grepLineMax    = 2000
+	grepLineWindow = grepLineMax - 100
 )
 
 var DefaultPrune = []string{
