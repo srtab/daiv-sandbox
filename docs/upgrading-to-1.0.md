@@ -254,6 +254,8 @@ cases answer differently. DAIV's own traffic does not reach them.
 - **Unreadable files in grep.** Searches run as the sandbox user, not root. A file it cannot read is skipped: the
   answer holds the other files' matches and an `exec_failed` error that counts the skipped files.
 - **Long lines in grep.** A matching line over 2000 characters is cut to a window around the match.
+- **Very large listings.** `ls` and `glob` answer `too_large` when their result exceeds 4 MiB, which takes tens of
+  thousands of entries.
 - **Binary files in grep.** Files with a NUL in the first 32 KiB are skipped. 0.6.1 with GNU grep 3.5+ turns a
   matching binary file into `exec_failed` for the whole grep.
 - **Paths containing `:`** are returned by grep. 0.6.1 drops them.

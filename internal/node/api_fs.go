@@ -20,12 +20,18 @@ const (
 
 func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"ls": fsHandler(h, wire.OpFsLs, api.FsLsRequest{}, []string{"path"}, nil,
+		"ls": fsHandler(h, wire.OpFsLs, api.FsLsRequest{}, []string{"path"},
+			func(err error, r *api.FsLsResponse) error {
+				return listingTooLarge(err, &r.Error, "List a subdirectory")
+			},
 			func(r *api.FsLsResponse) { r.Entries = nonNil(r.Entries) }),
 		"read": h.fsRead,
 		"grep": fsHandler(h, wire.OpFsGrep, api.FsGrepRequest{}, []string{"pattern", "path"}, nil,
 			func(r *api.FsGrepResponse) { r.Matches = nonNil(r.Matches) }),
-		"glob": fsHandler(h, wire.OpFsGlob, api.FsGlobRequest{}, []string{"pattern", "path"}, nil,
+		"glob": fsHandler(h, wire.OpFsGlob, api.FsGlobRequest{}, []string{"pattern", "path"},
+			func(err error, r *api.FsGlobResponse) error {
+				return listingTooLarge(err, &r.Error, "Use a narrower pattern or path")
+			},
 			func(r *api.FsGlobResponse) { r.Matches = nonNil(r.Matches) }),
 		"edit": fsHandler(h, wire.OpFsEdit, api.FsEditRequest{}, []string{"path", "old", "new"}, editTooLarge, nil),
 		"delete": fsHandler[api.FsDeleteRequest, api.FsDeleteResponse](h, wire.OpFsDelete, api.FsDeleteRequest{},
@@ -88,6 +94,16 @@ func (h *handler) fsRead(w http.ResponseWriter, r *http.Request) {
 		writeFsRead(w, resp, body)
 		return nil
 	})
+}
+
+func listingTooLarge(err error, field **api.FsError, advice string) error {
+	if remoteCode(err) != wire.CodeTooLarge {
+		return err
+	}
+	*field = &api.FsError{Code: api.FsTooLarge, Message: fmt.Sprintf(
+		"the result has too many entries to return (over %d MiB). %s, or count and filter the entries with a command.",
+		wire.MaxMsgBytes>>20, advice)}
+	return nil
 }
 
 func editTooLarge(err error, resp *api.FsEditResponse) error {
