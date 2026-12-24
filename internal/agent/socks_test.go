@@ -41,7 +41,7 @@ func TestReadConnectReply(t *testing.T) {
 		{"SSH-2.0 200 x\r\n\r\n", 0},
 		{"HTTP/1.1 200 OK\r\n", 0},
 	} {
-		code, err := readConnectReply(bufio.NewReader(strings.NewReader(tc.reply)))
+		code, err := readReplyHead(bufio.NewReader(strings.NewReader(tc.reply)))
 		if tc.code == 0 {
 			if err == nil {
 				t.Errorf("%q: got code %d, want an error", tc.reply, code)
@@ -62,7 +62,7 @@ func startSocks(t *testing.T, a *Agent) string {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() { cancel(); ln.Close() })
-	go a.acceptSocks(ctx, ln)
+	go accept(ctx, ln, a.egressSlots, false, a.serveSocks)
 	return ln.Addr().String()
 }
 

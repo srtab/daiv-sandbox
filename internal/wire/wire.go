@@ -40,6 +40,10 @@ const (
 	OpEgress    = "egress"
 	OpDial      = "dial"
 	OpLoopback  = "loopback"
+
+	OpDocker      = "docker"
+	OpDockerPorts = "docker.ports"
+	OpDockerDial  = "docker.dial"
 )
 
 const (
@@ -88,6 +92,16 @@ type ExecKillArgs struct {
 
 type DialArgs struct {
 	Port int `json:"port"`
+}
+
+// DockerPorts is the published ports after every change and after a DockerPortsSync, whose Seq it then repeats.
+type DockerPorts struct {
+	Ports []int  `json:"ports"`
+	Seq   uint64 `json:"seq,omitempty"`
+}
+
+type DockerPortsSync struct {
+	Seq uint64 `json:"seq"`
 }
 
 type SeedArgs struct {

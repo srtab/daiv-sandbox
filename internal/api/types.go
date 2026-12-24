@@ -8,6 +8,7 @@ type StartSessionRequest struct {
 	Environment map[string]string    `json:"environment"`
 	MemoryBytes *int64               `json:"memory_bytes"`
 	Cpus        *float64             `json:"cpus"`
+	Docker      bool                 `json:"docker"`
 }
 
 type StartSessionResponse struct {
@@ -198,6 +199,7 @@ type NodeStatus struct {
 
 type Capabilities struct {
 	Browser bool `json:"browser"`
+	Docker  bool `json:"docker"`
 }
 
 type BrowserStartRequest struct {
@@ -248,5 +250,6 @@ type NodeAnnouncement struct {
 	Sessions     int    `json:"sessions"`
 	Version      string `json:"version"`
 	Draining     bool   `json:"draining"`
+	Docker       bool   `json:"docker,omitempty"`
 	ClockWarning string `json:"clock_warning,omitempty"`
 }

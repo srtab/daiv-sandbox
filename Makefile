@@ -6,7 +6,7 @@ GO = $(GO_RUN) $(GO_IMAGE)
 GOFMT = $(if $(shell command -v gofmt 2>/dev/null),gofmt,$(GO) gofmt)
 DOCKER_SOCK = /var/run/docker.sock
 GO_DOCKER = $(GO_RUN) -v $(DOCKER_SOCK):$(DOCKER_SOCK) --group-add $(shell stat -c %g $(DOCKER_SOCK)) \
-	-e TEST_RUNTIME $(GO_IMAGE)
+	-e TEST_RUNTIME -e ENGINE_RUNTIME $(GO_IMAGE)
 
 FUZZ ?= FuzzReadMsg
 FUZZTIME ?= 10m

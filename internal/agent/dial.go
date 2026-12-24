@@ -8,7 +8,11 @@ import (
 	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
-func dialOp(raw json.RawMessage, st net.Conn) {
+func dialOp(raw json.RawMessage, st net.Conn) { dialPort(raw, st, st) }
+
+func dockerDialOp(raw json.RawMessage, st net.Conn) { dialPort(raw, st, wire.NewDuplex(st)) }
+
+func dialPort(raw json.RawMessage, st, data net.Conn) {
 	args, err := decode[wire.DialArgs](raw)
 	if err == nil && (args.Port < 1 || args.Port > 65535) {
 		err = &wire.RemoteError{Code: wire.CodeBadRequest, Message: "port out of range"}
@@ -26,7 +30,7 @@ func dialOp(raw json.RawMessage, st net.Conn) {
 		c.Close()
 		return
 	}
-	wire.Splice(st, c)
+	wire.Splice(data, c)
 }
 
 func dialLoopback(port int) (net.Conn, error) {

@@ -55,10 +55,20 @@ make get PKG=<module>@<ver>   # add or bump a Go dependency
 - **The browser** (`browser/`) is a container per session with `network_mode=none` and its own `daiv-agent` at
   `/opt/daiv-agent` as Chromium's proxy: `localhost` goes to the sandbox's agent, the rest to the egress proxy.
   `browser/*.py` run under the image's Python 3.13.
+- **The Docker engine** (`internal/node/engine.go`, `internal/driver/docker/engine.go`, `internal/agent/{docker,engine}.go`)
+  is a container per session created with `docker: true`: `dockerd` under `daiv-agent init --engine-socket`, with
+  `network_mode=none`. The sandbox's agent serves `docker.sock` and the published ports; each stream goes sandbox
+  agent → `sandboxd` → engine agent, inside a `wire.Duplex`, because yamux resets a stream a minute after its
+  half-close. Its containers reach the egress proxy at `172.17.0.1:3128`.
+- **The engine's `runc` is `daiv-agent`** (`internal/agent/runc.go`) when the session has egress: a link first on
+  `dockerd`'s `PATH`. It adds the egress CA to each container (`create`), build step (`run`) and `exec`, then runs the
+  real `runc`. `sandboxd` prepares the CA files (`containerCAFiles` in `internal/node/engine.go`). It must never stop a
+  container from starting, and must take the CA out of the root filesystem after `run`, because BuildKit commits it.
 - **The router** (`cmd/router`, `internal/router`) is stateless: nodes announce themselves (`DAIV_SANDBOX_ROUTERS`); it
   places a session on the live node with the fewest sessions, routes by the id's node, and swaps the client key for
   the node key.
-- **Wire schemas are frozen** in `internal/api/schemas.dump.json` (the Python service's), and a Go test fails on drift.
+- **Wire schemas are frozen** in `internal/api/schemas.dump.json` (the Python service's, plus the optional
+  `docker` fields), and a Go test fails on drift.
   `/openapi.json`, `/docs` and `/redoc` are built from it.
 
 ## Invariants / footguns
@@ -70,6 +80,11 @@ make get PKG=<module>@<ver>   # add or bump a Go dependency
   CPU quota, `network_mode=none` (`internal/driver/docker`). Docker's init is off: PID 1 is `daiv-agent init`, which
   reaps (`internal/agent/reaper_linux.go`). Don't add root execs or a network. The fs code defends a container trust
   boundary, not a path prefix.
+- **The Docker engine is the one root container, and only on gVisor.** `CheckEngineRuntime` refuses any other runtime;
+  never relax it: with these capabilities on `runc` it is root on the host. Remove it before its sandbox, because it
+  holds the workspace volume. Its tests skip DNS unless `ENGINE_RUNTIME` names a runtime with `--net-raw`.
+  Its runtime should have `--file-access-mounts=exclusive`, so `/workspace` carries `workspaceMount`'s annotations in
+  both the engine and the sandbox; without them they read stale files.
 - **`cmd/daiv-agent` must not import `internal/obs` or Sentry**: it runs inside untrusted sandboxes. `make lint`
   checks `go list -deps`.
 - **Labels and names are 1.0's own; never reuse 0.6.1's.** Container labels `daiv.sandbox.{node,kind,workspace,owner,network}`,

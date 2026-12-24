@@ -41,8 +41,10 @@ const (
 	labelComponent = "daiv.sandbox.component"
 	labelWorkspace = "daiv.sandbox.workspace"
 	labelOwner     = "daiv.sandbox.owner"
+	labelDocker    = "daiv.sandbox.docker"
 	kindSandbox    = "sandbox"
 	kindBrowser    = "browser"
+	kindEngine     = "engine"
 	kindWorkspace  = "workspace"
 	kindAgent      = "agent"
 
@@ -54,6 +56,7 @@ const (
 	helperPrefix      = "daiv-sandbox-agent-fill-"
 	helperImage       = "alpine:latest"
 	workspaceDir      = "/workspace"
+	workspaceHint     = "dev.gvisor.spec.mount.workspace."
 	defaultUser       = "1000:1000"
 
 	execOutputCap    = 1 << 20
@@ -129,6 +132,17 @@ func (d *Driver) Runtimes(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("docker: reading registered runtimes: %w", err)
 	}
 	return slices.Sorted(maps.Keys(info.Runtimes)), nil
+}
+
+func (d *Driver) RuntimeCommand(ctx context.Context, name string) (string, []string, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	info, err := d.c.Info(ctx)
+	if err != nil {
+		return "", nil, fmt.Errorf("docker: reading registered runtimes: %w", err)
+	}
+	r := info.Runtimes[name]
+	return r.Path, r.Args, nil
 }
 
 func (d *Driver) DaemonName(ctx context.Context) (string, error) {
@@ -285,14 +299,14 @@ func (d *Driver) Create(ctx context.Context, s driver.SandboxSpec) (string, erro
 	ctx, cancel := d.callCtx(ctx)
 	defer cancel()
 	ws := workspacePrefix + randomHex(16)
-	_, err = d.c.VolumeCreate(ctx, volume.CreateOptions{
+	vol, err := d.c.VolumeCreate(ctx, volume.CreateOptions{
 		Name:   ws,
 		Labels: map[string]string{labelNode: s.Node, labelKind: kindWorkspace},
 	})
 	if err != nil {
 		return "", unavailable(err)
 	}
-	id, err := d.createSandbox(ctx, s, ws)
+	id, err := d.createSandbox(ctx, s, vol)
 	if err == nil && archive != nil {
 		err = d.c.CopyToContainer(ctx, id, "/", archive, container.CopyToContainerOptions{})
 	}
@@ -308,12 +322,22 @@ func (d *Driver) Create(ctx context.Context, s driver.SandboxSpec) (string, erro
 	return id, nil
 }
 
-func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws string) (string, error) {
+// workspaceMount comes with the annotations that keep the volume coherent between the sandbox and its engine under a
+// runtime with --file-access-mounts=exclusive. gVisor finds the mount by its source on the host.
+func workspaceMount(v volume.Volume) (mount.Mount, map[string]string) {
+	return mount.Mount{Type: mount.TypeVolume, Source: v.Name, Target: workspaceDir}, map[string]string{
+		workspaceHint + "source": v.Mountpoint, workspaceHint + "type": "bind", workspaceHint + "share": "shared",
+		workspaceHint + "options": "rw",
+	}
+}
+
+func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws volume.Volume) (string, error) {
 	user := s.User
 	if user == "" {
 		user = defaultUser
 	}
-	mounts := []mount.Mount{{Type: mount.TypeVolume, Source: ws, Target: workspaceDir}}
+	wsMount, shared := workspaceMount(ws)
+	mounts := []mount.Mount{wsMount}
 	if s.AgentVolume != "" {
 		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: s.AgentVolume, Target: driver.AgentDir, ReadOnly: true})
 	}
@@ -321,10 +345,14 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 	if s.PidsLimit > 0 {
 		hostPids := s.PidsLimit
 		if s.Runtime == "runsc" {
-			hostPids = s.PidsLimit*runscHostPidsPerProcess + runscHostPidsBase
+			hostPids = runscHostPids(s.PidsLimit)
 			res.Ulimits = []*container.Ulimit{{Name: "nproc", Soft: s.PidsLimit, Hard: s.PidsLimit}}
 		}
 		res.PidsLimit = &hostPids
+	}
+	labels := map[string]string{labelNode: s.Node, labelKind: kindSandbox, labelWorkspace: ws.Name}
+	if s.Docker {
+		labels[labelDocker] = "true"
 	}
 	dockerInit := false
 	resp, err := d.c.ContainerCreate(ctx,
@@ -333,7 +361,7 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 			User:       user,
 			Env:        envList(s.Env),
 			Entrypoint: sandboxEntrypoint(s),
-			Labels:     map[string]string{labelNode: s.Node, labelKind: kindSandbox, labelWorkspace: ws},
+			Labels:     labels,
 		},
 		&container.HostConfig{
 			NetworkMode: "none",
@@ -341,6 +369,7 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 			CapDrop:     []string{"ALL"},
 			SecurityOpt: []string{"no-new-privileges"},
 			Runtime:     s.Runtime,
+			Annotations: shared,
 			Resources:   res,
 			Mounts:      mounts,
 		}, nil, nil, "")
@@ -349,6 +378,8 @@ func (d *Driver) createSandbox(ctx context.Context, s driver.SandboxSpec, ws str
 	}
 	return resp.ID, nil
 }
+
+func runscHostPids(limit int64) int64 { return limit*runscHostPidsPerProcess + runscHostPidsBase }
 
 func (d *Driver) ensureImage(ctx context.Context, ref string) error {
 	ok, err := d.ImagePresent(ctx, ref)
@@ -497,6 +528,7 @@ func (d *Driver) Inspect(ctx context.Context, id string) (driver.State, error) {
 		st.FinishedAt = parseDockerTime(c.State.FinishedAt)
 	}
 	st.Workspace = c.Config.Labels[labelWorkspace]
+	st.Docker = c.Config.Labels[labelDocker] == "true"
 	return st, nil
 }
 
@@ -776,7 +808,7 @@ func (d *Driver) container(ctx context.Context, id, kind string) (container.Insp
 	if c.Config != nil {
 		got = c.Config.Labels[labelKind]
 	}
-	if ok := (kind != "" && got == kind) || (kind == "" && (got == kindSandbox || got == kindBrowser)); !ok {
+	if ok := (kind != "" && got == kind) || (kind == "" && (got == kindSandbox || got == kindBrowser || got == kindEngine)); !ok {
 		return container.InspectResponse{}, fmt.Errorf("%w: container %s is not a %s", driver.ErrNotFound, id, kindName(kind))
 	}
 	return c, nil
@@ -784,7 +816,7 @@ func (d *Driver) container(ctx context.Context, id, kind string) (container.Insp
 
 func kindName(kind string) string {
 	if kind == "" {
-		return "sandbox or browser"
+		return "sandbox, browser or engine"
 	}
 	return kind
 }
@@ -903,21 +935,6 @@ func randomHex(n int) string {
 }
 
 func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (string, error) {
-	archive, err := initArchive(s.InitFiles)
-	if err != nil {
-		return "", err
-	}
-	ok, err := d.ImagePresent(ctx, s.Image)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		if err := d.PullImage(ctx, s.Image); err != nil {
-			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
-		}
-	}
-	ctx, cancel := d.callCtx(ctx)
-	defer cancel()
 	var mounts []mount.Mount
 	if s.AgentVolume != "" {
 		mounts = append(mounts, mount.Mount{
@@ -931,7 +948,7 @@ func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (strin
 		res.PidsLimit = &s.PidsLimit
 	}
 	dockerInit := false
-	resp, err := d.c.ContainerCreate(ctx,
+	return d.createOwned(ctx, s.InitFiles,
 		&container.Config{
 			Image:      s.Image,
 			User:       defaultUser,
@@ -946,7 +963,27 @@ func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (strin
 			Runtime:     s.Runtime,
 			Resources:   res,
 			Mounts:      mounts,
-		}, nil, nil, "")
+		})
+}
+
+// createOwned creates a session's browser or engine with files in it, and pulls its image when that is missing.
+func (d *Driver) createOwned(ctx context.Context, files []driver.InitFile, cfg *container.Config, host *container.HostConfig) (string, error) {
+	archive, err := initArchive(files)
+	if err != nil {
+		return "", err
+	}
+	ok, err := d.ImagePresent(ctx, cfg.Image)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		if err := d.PullImage(ctx, cfg.Image); err != nil {
+			return "", fmt.Errorf("%w: %w", driver.ErrImageUnavailable, err)
+		}
+	}
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	resp, err := d.c.ContainerCreate(ctx, cfg, host, nil, nil, "")
 	if err != nil {
 		return "", unavailable(err)
 	}
@@ -960,23 +997,7 @@ func (d *Driver) CreateBrowser(ctx context.Context, s driver.BrowserSpec) (strin
 }
 
 func (d *Driver) FindBrowser(ctx context.Context, node, sessionID string) (driver.BrowserState, error) {
-	lctx, cancel := context.WithTimeout(ctx, d.apiTimeout)
-	defer cancel()
-	cs, err := d.c.ContainerList(lctx, container.ListOptions{
-		All: true,
-		Filters: filters.NewArgs(
-			filters.Arg("label", labelKind+"="+kindBrowser),
-			filters.Arg("label", labelNode+"="+node),
-			filters.Arg("label", labelOwner+"="+sessionID),
-		),
-	})
-	if err != nil {
-		return driver.BrowserState{}, unavailable(err)
-	}
-	if len(cs) == 0 {
-		return driver.BrowserState{}, fmt.Errorf("%w: no browser for session %s", driver.ErrNotFound, sessionID)
-	}
-	c, err := d.container(ctx, cs[0].ID, kindBrowser)
+	c, err := d.findOwned(ctx, kindBrowser, node, sessionID)
 	if err != nil {
 		return driver.BrowserState{}, err
 	}
@@ -990,24 +1011,45 @@ func (d *Driver) FindBrowser(ctx context.Context, node, sessionID string) (drive
 	return st, nil
 }
 
-func (d *Driver) ListBrowsers(ctx context.Context, node string) ([]driver.BrowserRef, error) {
+func (d *Driver) findOwned(ctx context.Context, kind, node, sessionID string) (container.InspectResponse, error) {
+	cs, err := d.listKind(ctx, kind, node, filters.Arg("label", labelOwner+"="+sessionID))
+	if err != nil {
+		return container.InspectResponse{}, err
+	}
+	if len(cs) == 0 {
+		return container.InspectResponse{}, fmt.Errorf("%w: no %s for session %s", driver.ErrNotFound, kind, sessionID)
+	}
+	return d.container(ctx, cs[0].ID, kind)
+}
+
+func (d *Driver) listKind(ctx context.Context, kind, node string, extra ...filters.KeyValuePair) ([]container.Summary, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.apiTimeout)
 	defer cancel()
-	cs, err := d.c.ContainerList(ctx, container.ListOptions{
-		All: true,
-		Filters: filters.NewArgs(
-			filters.Arg("label", labelKind+"="+kindBrowser),
-			filters.Arg("label", labelNode+"="+node),
-		),
-	})
+	args := append([]filters.KeyValuePair{
+		filters.Arg("label", labelKind+"="+kind),
+		filters.Arg("label", labelNode+"="+node),
+	}, extra...)
+	cs, err := d.c.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(args...)})
 	if err != nil {
 		return nil, unavailable(err)
 	}
-	out := make([]driver.BrowserRef, 0, len(cs))
+	return cs, nil
+}
+
+func (d *Driver) listOwned(ctx context.Context, kind, node string) ([]driver.OwnedRef, error) {
+	cs, err := d.listKind(ctx, kind, node)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]driver.OwnedRef, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, driver.BrowserRef{ID: c.ID, SessionID: c.Labels[labelOwner]})
+		out = append(out, driver.OwnedRef{ID: c.ID, SessionID: c.Labels[labelOwner]})
 	}
 	return out, nil
+}
+
+func (d *Driver) ListBrowsers(ctx context.Context, node string) ([]driver.OwnedRef, error) {
+	return d.listOwned(ctx, kindBrowser, node)
 }
 
 func (d *Driver) ListWorkspaces(ctx context.Context, node string) ([]driver.Workspace, error) {
@@ -1038,19 +1080,31 @@ func (d *Driver) RemoveWorkspace(ctx context.Context, name string) error {
 }
 
 func (d *Driver) StartBrowser(ctx context.Context, id string) error {
+	return d.startKind(ctx, id, kindBrowser)
+}
+
+func (d *Driver) StopBrowser(ctx context.Context, id string, timeout time.Duration) error {
+	return d.stopKind(ctx, id, kindBrowser, timeout)
+}
+
+func (d *Driver) RemoveBrowser(ctx context.Context, id string) error {
+	return d.removeKind(ctx, id, kindBrowser)
+}
+
+func (d *Driver) startKind(ctx context.Context, id, kind string) error {
 	ctx, cancel := d.callCtx(ctx)
 	defer cancel()
-	c, err := d.container(ctx, id, kindBrowser)
+	c, err := d.container(ctx, id, kind)
 	if err != nil {
 		return err
 	}
 	return wrap(d.c.ContainerStart(ctx, c.ID, container.StartOptions{}))
 }
 
-func (d *Driver) StopBrowser(ctx context.Context, id string, timeout time.Duration) error {
+func (d *Driver) stopKind(ctx context.Context, id, kind string, timeout time.Duration) error {
 	ctx, cancel := d.callCtx(ctx)
 	defer cancel()
-	c, err := d.container(ctx, id, kindBrowser)
+	c, err := d.container(ctx, id, kind)
 	if err != nil {
 		return err
 	}
@@ -1058,10 +1112,10 @@ func (d *Driver) StopBrowser(ctx context.Context, id string, timeout time.Durati
 	return wrap(d.c.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &secs}))
 }
 
-func (d *Driver) RemoveBrowser(ctx context.Context, id string) error {
+func (d *Driver) removeKind(ctx context.Context, id, kind string) error {
 	ctx, cancel := d.callCtx(ctx)
 	defer cancel()
-	c, err := d.container(ctx, id, kindBrowser)
+	c, err := d.container(ctx, id, kind)
 	if err != nil {
 		return err
 	}
@@ -1141,6 +1195,9 @@ func (d *Driver) warnHelperOnly(ref string) {
 
 func sandboxEntrypoint(s driver.SandboxSpec) []string {
 	args := []string{driver.AgentPath, "init"}
+	if s.Docker {
+		args = append(args, "--docker")
+	}
 	if len(s.PruneDirs) > 0 {
 		args = append(args, "--prune-dirs", strings.Join(s.PruneDirs, ","))
 	}

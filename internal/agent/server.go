@@ -26,6 +26,10 @@ import (
 const (
 	SocketName     = "agent.sock"
 	maxEgressConns = 256
+	maxDockerConns = 128
+	maxPortConns   = 256
+	// MaxStreams is how many streams an agent opens to the node at once: these, and the one that follows the ports.
+	MaxStreams = maxEgressConns + maxDockerConns + maxPortConns + 1
 )
 
 type Config struct {
@@ -35,6 +39,11 @@ type Config struct {
 	Browser       bool
 	SocksListen   string
 	Prune         []string
+
+	Docker bool // serve the session engine's Docker API and published ports
+
+	EngineSocket  string // engine mode: where dockerd listens
+	EngineCommand []string
 }
 
 type Agent struct {
@@ -45,6 +54,9 @@ type Agent struct {
 
 	seedMu      sync.Mutex
 	egressSlots chan struct{}
+	dockerSlots chan struct{}
+	portSlots   chan struct{}
+	ports       *portForwards
 	ready       chan struct{}
 	egressAddr  net.Addr
 
@@ -73,7 +85,19 @@ func New(cfg Config) *Agent {
 		ws:          &Workspace{Root: cfg.WorkspaceRoot, Prune: prune},
 		execs:       NewExecs(os.Environ(), cfg.WorkspaceRoot),
 		egressSlots: make(chan struct{}, maxEgressConns),
+		dockerSlots: make(chan struct{}, maxDockerConns),
+		portSlots:   make(chan struct{}, maxPortConns),
 		ready:       make(chan struct{}),
+	}
+	a.ports = &portForwards{a: a, open: map[string]net.Listener{}, failed: map[string]bool{}, changed: make(chan struct{})}
+	if cfg.EngineSocket != "" {
+		a.ops = map[string]op{
+			wire.OpPing:        {fn: pingOp},
+			wire.OpDockerDial:  {stream: dockerDialOp},
+			wire.OpDocker:      {stream: a.engineDocker},
+			wire.OpDockerPorts: {stream: a.enginePorts},
+		}
+		return a
 	}
 	if cfg.Browser {
 		a.ops = map[string]op{
@@ -109,18 +133,11 @@ func (a *Agent) Run(ctx context.Context) error {
 	if err := os.Chmod(a.cfg.SocketDir, 0o700); err != nil {
 		return err
 	}
-	sock := filepath.Join(a.cfg.SocketDir, SocketName)
-	if err := os.Remove(sock); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	ln, err := net.Listen("unix", sock)
+	ln, err := listenUnix(filepath.Join(a.cfg.SocketDir, SocketName))
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
-	if err := os.Chmod(sock, 0o600); err != nil {
-		return err
-	}
 	proxyAddr := a.cfg.EgressListen
 	if a.cfg.Browser {
 		proxyAddr = a.cfg.SocksListen
@@ -130,26 +147,53 @@ func (a *Agent) Run(ctx context.Context) error {
 		return err
 	}
 	defer eln.Close()
+	var dln net.Listener
+	if a.cfg.Docker {
+		if dln, err = listenUnix(filepath.Join(a.cfg.SocketDir, DockerSocketName)); err != nil {
+			return err
+		}
+		defer dln.Close()
+	}
 	a.egressAddr = eln.Addr()
 	close(a.ready)
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if os.Getpid() == 1 {
+	var engineDone chan error
+	switch {
+	case len(a.cfg.EngineCommand) > 0:
+		engineDone = make(chan error, 1)
+		go func() {
+			engineDone <- runEngine(ctx, a.cfg.EngineCommand)
+			cancel()
+		}()
+	case os.Getpid() == 1:
 		go a.execs.RunReaper(ctx)
 	}
 	go func() {
 		<-ctx.Done()
 		ln.Close()
 		eln.Close()
+		if dln != nil {
+			dln.Close()
+		}
 		a.closeAttaches()
 	}()
+	serveProxy := a.forwardEgress
 	if a.cfg.Browser {
-		go a.acceptSocks(ctx, eln)
-	} else {
-		go a.acceptEgress(ctx, eln)
+		serveProxy = a.serveSocks
 	}
-	return a.acceptAttaches(ctx, ln)
+	go accept(ctx, eln, a.egressSlots, false, serveProxy)
+	if dln != nil {
+		go a.acceptDocker(ctx, dln)
+		go a.forwardPorts(ctx)
+	}
+	err = a.acceptAttaches(ctx, ln)
+	if engineDone != nil {
+		cancel()
+		return errors.Join(err, <-engineDone)
+	}
+	return err
 }
 
 func (a *Agent) acceptAttaches(ctx context.Context, ln net.Listener) error {
@@ -174,8 +218,65 @@ func (a *Agent) acceptAttaches(ctx context.Context, ln net.Listener) error {
 	}
 }
 
-func pause(ctx context.Context) {
-	t := time.NewTimer(100 * time.Millisecond)
+func listenUnix(sock string) (net.Listener, error) {
+	if err := os.Remove(sock); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(sock, 0o600); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+// accept serves each connection in a slot, until ln closes. Without a free slot a connection waits, or is closed.
+func accept(ctx context.Context, ln net.Listener, slots chan struct{}, wait bool, serve func(net.Conn)) {
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			log.Printf("accept on %s: %v", ln.Addr(), err)
+			pause(ctx)
+			continue
+		}
+		if !takeSlot(ctx, slots, wait) {
+			c.Close()
+			continue
+		}
+		go func() {
+			defer func() { <-slots }()
+			serve(c)
+		}()
+	}
+}
+
+func takeSlot(ctx context.Context, slots chan struct{}, wait bool) bool {
+	select {
+	case slots <- struct{}{}:
+		return true
+	default:
+	}
+	if !wait {
+		return false
+	}
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func pause(ctx context.Context) { sleep(ctx, 100*time.Millisecond) }
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-ctx.Done():

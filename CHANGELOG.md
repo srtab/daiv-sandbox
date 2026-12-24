@@ -7,13 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
-- `fs/grep` returns the matches it found when some files cannot be read, with an `exec_failed` error that counts them and names one, instead of dropping every match.
-- `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
-- `fs/edit` answers `too_large` when `old` and `new` together exceed 4 MiB, instead of `500`.
-- `fs/ls` and `fs/glob` answer `too_large` when their result exceeds 4 MiB, instead of `500`.
+- Docker in a session: `"docker": true` on `POST /session/` gives the session its own Docker engine, under gVisor and
+  without a network, so `docker run`, `docker build`, Compose and Testcontainers work from its commands. Published TCP
+  ports open on the sandbox's `localhost`, `/workspace` is shared, and pulls, builds and containers follow the
+  session's egress policy and trust the egress CA without changes to images or Dockerfiles. Off unless
+  `DAIV_SANDBOX_ENGINE_RUNTIME` names a gVisor runtime registered with `--net-raw`; also new are
+  `DAIV_SANDBOX_ENGINE_IMAGE`, `DAIV_SANDBOX_ENGINE_MEMORY_BYTES`, `DAIV_SANDBOX_ENGINE_CPUS` and
+  `DAIV_SANDBOX_ENGINE_PIDS_LIMIT`. `GET /-/capabilities/` answers `docker`, and the router places these sessions on
+  nodes that have it. Register that runtime with `--file-access-mounts=exclusive` too, or the engine unpacks images
+  about 2.7 times slower; `sandboxd` warns about it at start. Needs Docker 24 or later.
 
 ### Changed
 
@@ -25,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.31.6 and `prek` to 0.6.2, with the `ruff-pre-commit` and `pyproject-fmt` hooks on the harness's versions. The
   workflow pins `setup-uv` to v10.4.2, which it requires since it stopped publishing major tags, and `actions/cache`
   to v6.
+
+### Fixed
+
+- `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
+- `fs/grep` returns the matches it found when some files cannot be read, with an `exec_failed` error that counts them and names one, instead of dropping every match.
+- `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
+- `fs/edit` answers `too_large` when `old` and `new` together exceed 4 MiB, instead of `500`.
+- `fs/ls` and `fs/glob` answer `too_large` when their result exceeds 4 MiB, instead of `500`.
 
 ## [1.0.0] - 2026-12-10
 

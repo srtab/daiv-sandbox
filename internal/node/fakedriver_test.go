@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -62,6 +63,8 @@ type fakeDriver struct {
 	afterList     func()
 	beforeInspect func(id string)
 	removeErr     map[string]error
+	stopEngineErr error
+	pullGate      chan struct{}    // PullImage waits for it to close, when set
 	listErr       map[string]error // by method: List, ListBrowsers or ListWorkspaces
 	listHangs     bool
 
@@ -95,6 +98,9 @@ type fakeContainer struct {
 	id      string
 	spec    driver.SandboxSpec
 	browser *driver.BrowserSpec
+	engine  *driver.EngineSpec
+	old     bool // an engine from before the workspace was marked as shared
+	dockerd *http.Server
 	files   map[string]driver.InitFile
 	copied  []driver.InitFile
 	memory  int64
@@ -210,7 +216,7 @@ func (f *fakeDriver) lookupAny(id string) (*fakeContainer, error) {
 
 func (f *fakeDriver) lookup(id string) (*fakeContainer, error) {
 	c, err := f.lookupAny(id)
-	if err == nil && c.browser != nil {
+	if err == nil && (c.browser != nil || c.engine != nil) {
 		return nil, fmt.Errorf("%w: %s is not a sandbox", driver.ErrNotFound, id)
 	}
 	return c, err
@@ -254,6 +260,11 @@ func (f *fakeDriver) runAgent(c *fakeContainer, id string) {
 	if c.browser != nil {
 		cfg = agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, Browser: true, SocksListen: c.egress}
 	}
+	if c.engine != nil {
+		cfg = agent.Config{SocketDir: c.run, WorkspaceRoot: c.root, EgressListen: c.egress, EngineSocket: filepath.Join(c.run, "engine.sock")}
+		c.serveDocker(f.t, cfg.EngineSocket)
+	}
+	cfg.Docker = c.spec.Docker
 	c.agent = agent.New(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -269,6 +280,10 @@ func (f *fakeDriver) runAgent(c *fakeContainer, id string) {
 }
 
 func (f *fakeDriver) stopLocked(c *fakeContainer) {
+	if c.dockerd != nil {
+		c.dockerd.Close()
+		c.dockerd = nil
+	}
 	if c.stop != nil {
 		c.stop()
 		c.stop = nil
@@ -334,7 +349,7 @@ func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error)
 		return driver.State{}, err
 	}
 	return driver.State{
-		ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused,
+		ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused, Docker: c.spec.Docker,
 		FinishedAt: c.finishedAt, Workspace: c.workspace, Created: c.created,
 	}, nil
 }
@@ -710,6 +725,12 @@ func (f *fakeDriver) ImagePresent(_ context.Context, ref string) (bool, error) {
 
 func (f *fakeDriver) PullImage(_ context.Context, ref string) error {
 	f.mu.Lock()
+	gate := f.pullGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.pullLocked(ref)
 }
@@ -751,16 +772,16 @@ func (f *fakeDriver) journal() []string {
 	return slices.Clone(f.ops)
 }
 
-func (f *fakeDriver) ListBrowsers(_ context.Context, node string) ([]driver.BrowserRef, error) {
+func (f *fakeDriver) ListBrowsers(_ context.Context, node string) ([]driver.OwnedRef, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.listErr["ListBrowsers"]; err != nil {
 		return nil, err
 	}
-	var out []driver.BrowserRef
+	var out []driver.OwnedRef
 	for _, c := range f.containers {
 		if b := c.browser; b != nil && b.Node == node {
-			out = append(out, driver.BrowserRef{ID: c.id, SessionID: b.SessionID})
+			out = append(out, driver.OwnedRef{ID: c.id, SessionID: b.SessionID})
 		}
 	}
 	return out, nil

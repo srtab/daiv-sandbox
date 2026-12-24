@@ -678,7 +678,7 @@ func TestNodeStatus(t *testing.T) {
 	for path, want := range map[string]string{
 		"/-/health/":       `{"status":"ok"}`,
 		"/-/version/":      `{"version":"dev"}`,
-		"/-/capabilities/": `{"browser":false}`,
+		"/-/capabilities/": `{"browser":false,"docker":false}`,
 	} {
 		if raw := a.expect(200, "GET", path, nil, withKey("")); strings.TrimSpace(string(raw)) != want {
 			t.Errorf("%s = %s, want %s", path, raw, want)

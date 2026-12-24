@@ -351,6 +351,56 @@ func TestPlacementReservesBetweenAnnouncements(t *testing.T) {
 	}
 }
 
+func TestDockerSessionsGoToANodeWithEngines(t *testing.T) {
+	plain, engines := newFakeNode(t, "a", 0), newFakeNode(t, "b", 9)
+	r := newRouter(t, plain)
+	start := func(body string) (int, string) {
+		return do(t, http.MethodPost, r.URL+"/session/", strings.NewReader(body), clientKey)
+	}
+	r.clock.Advance(time.Hour)
+	r.announce(t, plain)
+	if code, body := start(`{"base_image":"x","docker":true}`); code != http.StatusBadRequest || !strings.Contains(body, "docker") {
+		t.Fatalf("no node runs engines: %d %s", code, body)
+	}
+	announce := fmt.Sprintf(`{"name":"b","url":%q,"sessions":9,"docker":true}`, engines.URL)
+	if code, body := r.announceRaw(announce, nodeKey); code != http.StatusNoContent {
+		t.Fatalf("announce: %d %s", code, body)
+	}
+	if code, body := start(`{"base_image":"x","docker":true}`); code != http.StatusOK || engines.creates.Load() != 1 {
+		t.Fatalf("docker session: %d %s", code, body)
+	}
+	if code, body := start(`{"base_image":"x"}`); code != http.StatusOK || plain.creates.Load() != 1 {
+		t.Fatalf("plain session: %d %s", code, body)
+	}
+	if code, body := start(`not json`); code != http.StatusOK || plain.creates.Load() != 2 {
+		t.Fatalf("an invalid body did not reach a node: %d %s", code, body)
+	}
+	if _, body := do(t, http.MethodGet, r.URL+"/-/capabilities/", nil, ""); !strings.Contains(body, `"node":"b"`) {
+		t.Fatalf("capabilities came from %s", body)
+	}
+}
+
+func TestDockerSessionIsRetriedWhileItsNodeDrains(t *testing.T) {
+	plain, engines := newFakeNode(t, "a", 0), newFakeNode(t, "b", 0)
+	r := newRouter(t, plain)
+	announce := fmt.Sprintf(`{"name":"b","url":%q,"docker":true,"draining":true}`, engines.URL)
+	if code, body := r.announceRaw(announce, nodeKey); code != http.StatusNoContent {
+		t.Fatalf("announce: %d %s", code, body)
+	}
+	start := func() int {
+		code, _ := do(t, http.MethodPost, r.URL+"/session/", strings.NewReader(`{"base_image":"x","docker":true}`), clientKey)
+		return code
+	}
+	if code := start(); code != http.StatusServiceUnavailable {
+		t.Fatalf("draining: %d", code)
+	}
+	r.clock.Advance(16 * time.Second)
+	r.announce(t, plain)
+	if code := start(); code != http.StatusServiceUnavailable {
+		t.Fatalf("stale: %d", code)
+	}
+}
+
 func TestStaleNodeGetsNoNewSessions(t *testing.T) {
 	a, b := newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 9)
 	r := newRouter(t, a, b)

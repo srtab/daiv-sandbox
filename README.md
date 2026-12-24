@@ -121,6 +121,11 @@ given. [`deploy/env.example`](deploy/env.example) lists the same settings.
 | `DAIV_SANDBOX_BROWSER_IMAGE`                    |                         | Browser image. Default: the browser image of the same build.                                                                                                                  |
 | `DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS`    | `20`                    | How long a browser start waits for Chromium's DevTools port.                                                                                                                  |
 | `DAIV_SANDBOX_BROWSER_PIDS_LIMIT`               | `576`                   | Floor of a browser's pids limit, which is 1 per MiB of its memory.                                                                                                            |
+| `DAIV_SANDBOX_ENGINE_RUNTIME`                   |                         | gVisor runtime of the Docker engines, registered with `--net-raw`. Empty: sessions cannot ask for `docker`. See [Docker in a session](#docker-in-a-session).                  |
+| `DAIV_SANDBOX_ENGINE_IMAGE`                     | `docker:29-dind`        | Docker engine image.                                                                                                                                                          |
+| `DAIV_SANDBOX_ENGINE_MEMORY_BYTES`              | `4294967296`            | Memory limit of an engine with all its containers, at least 512 MiB.                                                                                                          |
+| `DAIV_SANDBOX_ENGINE_CPUS`                      | `2`                     | CPU quota of an engine with all its containers, `0` for none.                                                                                                                 |
+| `DAIV_SANDBOX_ENGINE_PIDS_LIMIT`                | `2048`                  | pids limit of an engine with all its containers.                                                                                                                              |
 | `DAIV_SANDBOX_DOCKER_TIMEOUT_SECONDS`           | `60`                    | Timeout of a Docker API call.                                                                                                                                                 |
 | `DAIV_SANDBOX_IMAGE_PULL_TIMEOUT_SECONDS`       | `900`                   | Timeout of an image pull.                                                                                                                                                     |
 | `DAIV_SANDBOX_STOP_TIMEOUT_SECONDS`             | `2`                     | Grace before `SIGKILL` when stopping a session.                                                                                                                               |
@@ -244,7 +249,7 @@ HTTP `CONNECT` to `127.0.0.1:3128`) get out; SSH-based git and other protocols t
 ## The browser
 
 A session can have a headless Chromium, for DAIV's browser tools, in a container of its own from
-`ghcr.io/srtab/daiv-sandbox-browser`. `GET /-/capabilities/` answers `{"browser": true}` once that image is present;
+`ghcr.io/srtab/daiv-sandbox-browser`. `GET /-/capabilities/` answers `"browser": true` once that image is present;
 `sandboxd` pulls it in the background at start.
 
 - It runs on the sandbox's runtime as a non-root user, with no network, no capabilities, `no-new-privileges`, and the
@@ -264,6 +269,69 @@ open tabs and stops the browser (`?force=true` removes it); a session or browser
 values. `WS /session/{id}/browser/cdp` carries one raw stream to the DevTools port as binary frames; an unknown session,
 or a browser that is not running, closes with `4404`.
 
+## Docker in a session
+
+A session created with `"docker": true` gets a Docker engine of its own, so `docker run`, `docker build`, Compose and
+Testcontainers work from its commands. It is off by default, and needs gVisor registered a second time, with
+`--net-raw`, in the host's `/etc/docker/daemon.json`:
+
+```json
+{
+  "runtimes": {
+    "runsc-docker": {
+      "path": "/usr/bin/runsc",
+      "runtimeArgs": [
+        "--net-raw",
+        "--overlay2=none",
+        "--file-access-mounts=exclusive"
+      ]
+    }
+  }
+}
+```
+
+`--file-access-mounts=exclusive` makes the engine unpack images about 2.7 times faster, by not checking its own files
+against the host. `/workspace`, which the sandbox changes too, stays checked.
+
+Restart Docker and set `DAIV_SANDBOX_ENGINE_RUNTIME=runsc-docker`. `sandboxd` refuses to start when Docker is older
+than 24, or when that runtime is not gVisor or lacks `--net-raw`. `GET /-/capabilities/` then answers `"docker": true`;
+without it such a session answers `400`. The router places these sessions on nodes that have it.
+
+- **The sandbox image brings the `docker` CLI**, with the Compose and Buildx plugins if you want them. `DOCKER_HOST`
+  points it at the engine.
+- **The engine is a container next to the sandbox** (`docker:29-dind`), also with `network_mode=none`. It starts with
+  the session, and the first Docker command waits for it, about 10 seconds. It stops, restarts and is removed with the
+  session. Images, containers and volumes last until the session is removed.
+- **`/workspace` is the same directory in both**, so bind mounts below it work. Other paths of the sandbox do not
+  exist in the engine.
+- **Published TCP ports open on the sandbox's `localhost`**, so `-p 5432:5432` is reached at `localhost:5432`, from the
+  session's browser too. A container whose port a process of the sandbox already uses does not start, as on any Docker
+  host. UDP ports and those of `--network host` containers are not forwarded.
+- **Pulls, builds and containers use the session's egress policy.** Without an `egress` block the engine cannot pull;
+  with `default: deny`, allow the registry's hosts (for Docker Hub `registry-1.docker.io`, `auth.docker.io`,
+  `production.cloudfront.docker.com` and `production.cloudflare.docker.com`). The CLI hands containers and builds the
+  proxy through `HTTP_PROXY`, so HTTP between services by name needs their names in `NO_PROXY`. Java ignores those
+  variables: give it `-Dhttps.proxyHost=172.17.0.1 -Dhttps.proxyPort=3128`, or a proxy in Maven's `settings.xml`.
+- **Containers and build steps trust the egress CA**, with no change to the image, the Dockerfile or the command. Each
+  one gets the CA files at `/dev/daiv-ca`, the variables that point clients at them (`SSL_CERT_FILE`, `CURL_CA_BUNDLE`,
+  `REQUESTS_CA_BUNDLE`, `PIP_CERT`, `GIT_SSL_CAINFO`, `CARGO_HTTP_CAINFO`, `AWS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`,
+  `DENO_CERT`, `APT_CONFIG`, `WGETRC`, `JAVA_TOOL_OPTIONS`), and the CA in its system bundle. A variable that the image
+  or the command sets is left alone, except that Java's options are put before yours.
+  - A build leaves no CA in the image, unless a `RUN` step copies the system bundle elsewhere. `docker commit` and the
+    legacy builder keep the certificate, which is public, in the image's system bundle. The build steps of an image
+    with `apk` get the CA from the variables only, because `apk upgrade` does not replace a bundle that was changed.
+  - The variables name a copy of the image's bundle from when the container started. A CA that the container adds
+    later with `update-ca-certificates` works for clients that also read `/etc/ssl/certs`, such as OpenSSL's defaults
+    and Go. For the others, set their variable to a bundle of your own with both CAs; the egress CA is
+    `/dev/daiv-ca/egress.pem`.
+  - Clients with built-in roots or pinned certificates still fail, and so do the steps of a builder from
+    `docker buildx create`. Use `intercept: credentialed` for those: it does not intercept hosts without a secret.
+  - Java prints `Picked up JAVA_TOOL_OPTIONS` on stderr, and no longer reads certificates added to the image's own
+    `cacerts`; set `-Djavax.net.ssl.trustStore` in `JAVA_TOOL_OPTIONS` to use those.
+- **Limits** apply to the engine and all its containers together: `DAIV_SANDBOX_ENGINE_MEMORY_BYTES`,
+  `DAIV_SANDBOX_ENGINE_CPUS` and `DAIV_SANDBOX_ENGINE_PIDS_LIMIT`. Its disk use has no limit. A command that times out
+  leaves the containers it started running.
+
 ## Security model
 
 - **gVisor when available.** `DAIV_SANDBOX_RUNTIME=auto` uses `runsc` when Docker has it registered and warns at start
@@ -277,6 +345,10 @@ or a browser that is not running, closes with `4404`.
 - **Egress only through the proxy.** Sandboxes and browsers run with `network_mode=none`. Secrets live in `sandboxd`
   and are injected on the way out. Only the dialer has a network; keep it on one that does not reach your internal
   services.
+- **A session's Docker engine is root inside gVisor.** It has the capabilities Docker needs and no seccomp profile, so
+  gVisor alone separates it from the host, and it never runs on another runtime. It has no network, does not see the
+  host's Docker socket, and mounts only its own data and the session's workspace. Whoever drives it can read and
+  change that workspace as root.
 - **`sandboxd` is root-equivalent on its host**, because it holds the Docker socket, although it runs as uid 1001.
   Keep its port off the internet, keep `DAIV_SANDBOX_API_KEY` secret, and put TLS in front of it (or the router) when
   traffic leaves the host: requests carry egress secrets. The state directory holds those secrets unencrypted.
@@ -287,7 +359,7 @@ or a browser that is not running, closes with `4404`.
 
 ## API
 
-The API is the same as 0.6.1's, and DAIV's client uses it unchanged. Every route is served at the root; put a prefix,
+The API is 0.6.1's plus an optional `docker` on `POST /session/`, and DAIV's client uses it unchanged. Every route is served at the root; put a prefix,
 such as `/api/v1`, at your proxy. A path without its trailing slash, or with an extra one, is redirected with `307`.
 
 `sandboxd` and the router both serve the OpenAPI document and its pages:
@@ -301,7 +373,7 @@ behind a proxy prefix.
 
 | Route                                                         | What it does                                                                                |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `POST /session/`                                              | Start a session from `base_image`, with optional `environment`, limits and `egress`.        |
+| `POST /session/`                                              | Start a session from `base_image`, with optional `environment`, limits, `egress`, `docker`. |
 | `POST /session/{id}/seed/`                                    | Fill `/workspace/repo`, `/workspace/skills` and `/workspace/repos` from tar archives, once. |
 | `POST /session/{id}/fs/{ls,read,grep,glob,write,edit,delete}` | File operations under `/workspace`; each operation's outcome is in the `200` body.          |
 | `POST /session/{id}/`                                         | Run commands and wait for them.                                                             |
