@@ -17,8 +17,6 @@ import (
 
 const binarySniffBytes = 32 * 1024
 
-var errGrepFull = errors.New("match cap reached")
-
 func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	resp := api.FsGrepResponse{Matches: []api.FsGrepMatch{}}
 	canonical, real, ferr := w.resolve(req.Path, true)
@@ -44,7 +42,8 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	} else {
 		f.Close()
 	}
-	re, err := regexp.Compile(gnuWordBoundaries(req.Pattern))
+	// Only a match's start is used, and (?U) finds the same one without reading on for the longest match.
+	re, err := regexp.Compile("(?U)" + gnuWordBoundaries(req.Pattern))
 	if err != nil {
 		resp.Error = fsErr(api.FsInvalidPattern, "invalid regular expression: %s", pyRepr(req.Pattern))
 		return resp
@@ -75,12 +74,12 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 			if len(line) > 0 {
 				line = bytes.TrimSuffix(line, []byte("\n"))
 				line = bytes.TrimSuffix(line, []byte("\r"))
-				if re.Match(line) {
+				if loc := re.FindIndex(line); loc != nil {
 					if len(resp.Matches) >= grepMatchCap {
 						resp.Truncated = true
-						return errGrepFull
+						return fs.SkipAll
 					}
-					resp.Matches = append(resp.Matches, api.FsGrepMatch{Path: sanitize(logical), Line: n, Text: clipLine(line, re)})
+					resp.Matches = append(resp.Matches, api.FsGrepMatch{Path: sanitize(logical), Line: n, Text: clipLine(line, loc[0])})
 				}
 			}
 			if rerr != nil {
@@ -111,29 +110,18 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	return resp
 }
 
-func clipLine(line []byte, re *regexp.Regexp) string {
+func clipLine(line []byte, at int) string {
 	if utf8.RuneCount(line) <= grepLineMax {
 		return sanitize(string(line))
 	}
-	start := re.FindIndex(line)[0]
-	for n := 0; n < grepLineWindow/2 && start > 0; n++ {
-		_, size := utf8.DecodeLastRune(line[:start])
-		start -= size
+	chars := []rune(string(line))
+	start := max(0, min(utf8.RuneCount(line[:at])-grepLineWindow/2, len(chars)-grepLineWindow))
+	end := start + grepLineWindow
+	text := string(chars[start:end])
+	if start > 0 {
+		text = fmt.Sprintf("[%d chars clipped] %s", start, text)
 	}
-	end, width := start, 0
-	for ; width < grepLineWindow && end < len(line); width++ {
-		_, size := utf8.DecodeRune(line[end:])
-		end += size
-	}
-	for ; width < grepLineWindow && start > 0; width++ {
-		_, size := utf8.DecodeLastRune(line[:start])
-		start -= size
-	}
-	text := sanitize(string(line[start:end]))
-	if n := utf8.RuneCount(line[:start]); n > 0 {
-		text = fmt.Sprintf("[%d chars clipped] %s", n, text)
-	}
-	if n := utf8.RuneCount(line[end:]); n > 0 {
+	if n := len(chars) - end; n > 0 {
 		text = fmt.Sprintf("%s [%d chars clipped]", text, n)
 	}
 	return text

@@ -27,7 +27,7 @@ func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 			func(r *api.FsGrepResponse) { r.Matches = nonNil(r.Matches) }),
 		"glob": fsHandler(h, wire.OpFsGlob, api.FsGlobRequest{}, []string{"pattern", "path"}, nil,
 			func(r *api.FsGlobResponse) { r.Matches = nonNil(r.Matches) }),
-		"edit": h.fsEdit,
+		"edit": fsHandler(h, wire.OpFsEdit, api.FsEditRequest{}, []string{"path", "old", "new"}, editTooLarge, nil),
 		"delete": fsHandler[api.FsDeleteRequest, api.FsDeleteResponse](h, wire.OpFsDelete, api.FsDeleteRequest{},
 			[]string{"path"}, nil, nil),
 		"write": h.fsWrite,
@@ -35,20 +35,20 @@ func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 }
 
 // Per-op fs outcomes stay in the 200 body, as today.
-func fsHandler[Req, Resp any](h *handler, op string, defaults Req, required []string, check func(Req) error, normalize func(*Resp)) http.HandlerFunc {
+func fsHandler[Req, Resp any](h *handler, op string, defaults Req, required []string, onError func(error, *Resp) error, normalize func(*Resp)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		req := defaults
-		err := decodeBody(w, r, &req, required...)
-		if err == nil && check != nil {
-			err = check(req)
-		}
-		if err != nil {
+		if err := decodeBody(w, r, &req, required...); err != nil {
 			h.fail(w, r, "", "", err)
 			return
 		}
 		h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
 			var resp Resp
-			if err := h.m.Call(ctx, id, op, req, &resp); err != nil {
+			err := h.m.Call(ctx, id, op, req, &resp)
+			if err != nil && onError != nil {
+				err = onError(err, &resp)
+			}
+			if err != nil {
 				return err
 			}
 			if normalize != nil {
@@ -90,25 +90,14 @@ func (h *handler) fsRead(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *handler) fsEdit(w http.ResponseWriter, r *http.Request) {
-	var req api.FsEditRequest
-	if err := decodeBody(w, r, &req, "path", "old", "new"); err != nil {
-		h.fail(w, r, "", "", err)
-		return
+func editTooLarge(err error, resp *api.FsEditResponse) error {
+	if !errors.Is(err, wire.ErrTooLarge) {
+		return err
 	}
-	h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
-		var resp api.FsEditResponse
-		err := h.m.Call(ctx, id, wire.OpFsEdit, req, &resp)
-		if errors.Is(err, wire.ErrTooLarge) {
-			resp.Error = &api.FsError{Code: api.FsTooLarge, Message: fmt.Sprintf(
-				"old_string and new_string together are over the %d MiB limit of one edit. "+
-					"Make several smaller edits, or change the file with a command.", wire.MaxMsgBytes>>20)}
-		} else if err != nil {
-			return err
-		}
-		writeJSON(w, http.StatusOK, resp)
-		return nil
-	})
+	resp.Error = &api.FsError{Code: api.FsTooLarge, Message: fmt.Sprintf(
+		"old_string and new_string together are over the %d MiB limit of one edit. "+
+			"Make several smaller edits, or change the file with a command.", wire.MaxMsgBytes>>20)}
+	return nil
 }
 
 type fsWriteBody struct {

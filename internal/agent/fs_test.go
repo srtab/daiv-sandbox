@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -308,14 +307,6 @@ func TestGrepSingleFileGlobBinaryAndUnreadable(t *testing.T) {
 }
 
 func TestGrepClipsLongLines(t *testing.T) {
-	grep := func(pattern, line string) string {
-		t.Helper()
-		g := wsWith(t, map[string]string{"tmp/a.txt": line + "\n"}).Grep(api.FsGrepRequest{Pattern: pattern, Path: "/workspace/tmp"})
-		if g.Error != nil || len(g.Matches) != 1 {
-			t.Fatalf("grep = %+v", g)
-		}
-		return g.Matches[0].Text
-	}
 	rep := strings.Repeat
 	for _, c := range []struct{ name, line, want string }{
 		{"at the limit", "HIT" + rep("é", 1997), "HIT" + rep("é", 1997)},
@@ -324,20 +315,22 @@ func TestGrepClipsLongLines(t *testing.T) {
 		{"match at the end", rep("é", 5000) + "HIT", "[3103 chars clipped] " + rep("é", 1897) + "HIT"},
 		{"invalid UTF-8", rep("\xff", 3000) + "HIT", "[1103 chars clipped] " + rep("\ufffd", 1897) + "HIT"},
 	} {
-		if got := grep("H.T", c.line); got != c.want {
-			t.Errorf("%s: got %d chars %.60q", c.name, len([]rune(got)), got)
+		g := wsWith(t, map[string]string{"tmp/a.txt": c.line + "\n"}).Grep(api.FsGrepRequest{Pattern: "H.T", Path: "/workspace/tmp"})
+		if g.Error != nil || len(g.Matches) != 1 || g.Matches[0].Text != c.want {
+			t.Errorf("%s: got %.200v", c.name, g)
 		}
 	}
 }
 
 func TestGrepFullReplyFitsAMessage(t *testing.T) {
 	dir := "tmp/" + strings.Repeat(strings.Repeat("d", 250)+"/", 4)
-	w := wsWith(t, map[string]string{dir + "min.js": strings.Repeat(strings.Repeat("<", 30_000)+"\n", grepMatchCap+1)})
-	g := w.Grep(api.FsGrepRequest{Pattern: "<", Path: "/workspace/tmp"})
-	eq(t, len(g.Matches), grepMatchCap)
-	if err := wire.WriteMsg(io.Discard, map[string]any{"ok": true, "result": g}); err != nil {
+	a := newAgent(t)
+	put(t, a.ws, dir+"min.js", strings.Repeat(strings.Repeat("<", 30_000)+"\n", grepMatchCap+1))
+	var g api.FsGrepResponse
+	if err := call(t, pipeAttach(t, a), wire.OpFsGrep, api.FsGrepRequest{Pattern: "<", Path: "/workspace/tmp"}, &g); err != nil {
 		t.Fatal(err)
 	}
+	eq(t, len(g.Matches), grepMatchCap)
 }
 
 func TestGrepGlobSkipsUnreadable(t *testing.T) {
