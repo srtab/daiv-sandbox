@@ -18,6 +18,10 @@ const (
 	ReadMaxBytes     = 512_000
 	readDefaultLimit = 2000
 	grepMatchCap     = 200
+	// grepLineMax keeps a full grep reply under wire.MaxMsgBytes: JSON takes up to 6 bytes a character.
+	// grepLineWindow leaves room in it for the clip notes.
+	grepLineMax    = 2000
+	grepLineWindow = 1900
 )
 
 var DefaultPrune = []string{

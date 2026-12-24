@@ -24,6 +24,7 @@ import (
 	"github.com/srtab/daiv-sandbox/internal/api"
 	"github.com/srtab/daiv-sandbox/internal/driver"
 	"github.com/srtab/daiv-sandbox/internal/sessionid"
+	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
 const testKey = "test-key"
@@ -824,6 +825,25 @@ func TestFsReadBodies(t *testing.T) {
 	raw := a.expect(200, "POST", "/session/"+id+"/fs/read", map[string]string{"path": "/workspace/repo/missing"})
 	if !strings.Contains(string(raw), `"content":null`) || !strings.Contains(string(raw), `"truncated":false`) {
 		t.Fatalf("error body shape %s", raw)
+	}
+}
+
+func TestFsEditTooLarge(t *testing.T) {
+	a := newAPI(t, testConfig())
+	id := a.createSession(api.StartSessionRequest{})
+	edit := func(req api.FsEditRequest) api.FsEditResponse {
+		t.Helper()
+		req.Path = "/workspace/repo/a.txt"
+		return decode[api.FsEditResponse](t, a.expect(200, "POST", "/session/"+id+"/fs/edit", req))
+	}
+	a.expect(200, "POST", "/session/"+id+"/fs/write", api.FsWriteRequest{Path: "/workspace/repo/a.txt", Content: []byte("one")})
+
+	half := strings.Repeat("x", wire.MaxMsgBytes/2)
+	if got := edit(api.FsEditRequest{Old: half, New: half}); got.Occurrences != nil || got.Error == nil || got.Error.Code != api.FsTooLarge {
+		t.Fatalf("oversized edit = %+v", got)
+	}
+	if got := edit(api.FsEditRequest{Old: "one", New: "two"}); got.Error != nil {
+		t.Fatalf("edit after an oversized one = %+v", got.Error)
 	}
 }
 

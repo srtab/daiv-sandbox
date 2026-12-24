@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/srtab/daiv-sandbox/internal/api"
@@ -26,8 +27,7 @@ func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 			func(r *api.FsGrepResponse) { r.Matches = nonNil(r.Matches) }),
 		"glob": fsHandler(h, wire.OpFsGlob, api.FsGlobRequest{}, []string{"pattern", "path"}, nil,
 			func(r *api.FsGlobResponse) { r.Matches = nonNil(r.Matches) }),
-		"edit": fsHandler[api.FsEditRequest, api.FsEditResponse](h, wire.OpFsEdit, api.FsEditRequest{},
-			[]string{"path", "old", "new"}, nil, nil),
+		"edit": h.fsEdit,
 		"delete": fsHandler[api.FsDeleteRequest, api.FsDeleteResponse](h, wire.OpFsDelete, api.FsDeleteRequest{},
 			[]string{"path"}, nil, nil),
 		"write": h.fsWrite,
@@ -86,6 +86,27 @@ func (h *handler) fsRead(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		writeFsRead(w, resp, body)
+		return nil
+	})
+}
+
+func (h *handler) fsEdit(w http.ResponseWriter, r *http.Request) {
+	var req api.FsEditRequest
+	if err := decodeBody(w, r, &req, "path", "old", "new"); err != nil {
+		h.fail(w, r, "", "", err)
+		return
+	}
+	h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
+		var resp api.FsEditResponse
+		err := h.m.Call(ctx, id, wire.OpFsEdit, req, &resp)
+		if errors.Is(err, wire.ErrTooLarge) {
+			resp.Error = &api.FsError{Code: api.FsTooLarge, Message: fmt.Sprintf(
+				"old_string and new_string together are over the %d MiB limit of one edit. "+
+					"Make several smaller edits, or change the file with a command.", wire.MaxMsgBytes>>20)}
+		} else if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return nil
 	})
 }

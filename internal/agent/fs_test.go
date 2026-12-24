@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/srtab/daiv-sandbox/internal/api"
+	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
 func newWS(t *testing.T) *Workspace {
@@ -297,8 +299,45 @@ func TestGrepSingleFileGlobBinaryAndUnreadable(t *testing.T) {
 		t.Skip("running as a user that bypasses file permissions")
 	}
 	g = w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: "/workspace/tmp"})
+	eq(t, len(g.Matches), 3)
 	eq(t, code(g.Error), "exec_failed")
-	eq(t, len(g.Matches), 0)
+	eq(t, g.Error.Message, "skipped 1 file(s) that could not be read, such as /workspace/tmp/locked.txt")
+	g = w.Grep(api.FsGrepRequest{Pattern: "absent", Path: "/workspace/tmp"})
+	eq(t, g.Error.Message, "skipped 1 file(s) that could not be read, such as /workspace/tmp/locked.txt; no other file matches")
+	eq(t, code(w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: "/workspace/tmp/locked.txt"}).Error), "permission_denied")
+}
+
+func TestGrepClipsLongLines(t *testing.T) {
+	grep := func(pattern, line string) string {
+		t.Helper()
+		g := wsWith(t, map[string]string{"tmp/a.txt": line + "\n"}).Grep(api.FsGrepRequest{Pattern: pattern, Path: "/workspace/tmp"})
+		if g.Error != nil || len(g.Matches) != 1 {
+			t.Fatalf("grep = %+v", g)
+		}
+		return g.Matches[0].Text
+	}
+	rep := strings.Repeat
+	for _, c := range []struct{ name, line, want string }{
+		{"at the limit", "HIT" + rep("é", 1997), "HIT" + rep("é", 1997)},
+		{"match at the start", "HIT" + rep("é", 1998), "HIT" + rep("é", 1897) + " [101 chars clipped]"},
+		{"match in the middle", rep("é", 5000) + "HIT" + rep("ü", 5000), "[4050 chars clipped] " + rep("é", 950) + "HIT" + rep("ü", 947) + " [4053 chars clipped]"},
+		{"match at the end", rep("é", 5000) + "HIT", "[3103 chars clipped] " + rep("é", 1897) + "HIT"},
+		{"invalid UTF-8", rep("\xff", 3000) + "HIT", "[1103 chars clipped] " + rep("\ufffd", 1897) + "HIT"},
+	} {
+		if got := grep("H.T", c.line); got != c.want {
+			t.Errorf("%s: got %d chars %.60q", c.name, len([]rune(got)), got)
+		}
+	}
+}
+
+func TestGrepFullReplyFitsAMessage(t *testing.T) {
+	dir := "tmp/" + strings.Repeat(strings.Repeat("d", 250)+"/", 4)
+	w := wsWith(t, map[string]string{dir + "min.js": strings.Repeat(strings.Repeat("<", 30_000)+"\n", grepMatchCap+1)})
+	g := w.Grep(api.FsGrepRequest{Pattern: "<", Path: "/workspace/tmp"})
+	eq(t, len(g.Matches), grepMatchCap)
+	if err := wire.WriteMsg(io.Discard, map[string]any{"ok": true, "result": g}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestGrepGlobSkipsUnreadable(t *testing.T) {
