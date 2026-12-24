@@ -850,32 +850,25 @@ func TestFsEditTooLarge(t *testing.T) {
 func TestFsListingTooLarge(t *testing.T) {
 	a := newAPI(t, testConfig())
 	id := a.createSession(api.StartSessionRequest{})
-	name := strings.Repeat("<", 200)
-	logical := "/workspace/repo/" + strings.Join([]string{name, name, name}, "/")
-	dir := filepath.Join(a.f.container(a.cid(id)).root, strings.TrimPrefix(logical, "/workspace/"))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	deep := strings.Repeat(strings.Repeat("<", 200)+"/", 3)
+	files := map[string]string{}
 	for i := range 1200 {
-		if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i)), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		files[deep+fmt.Sprint(i)] = ""
 	}
-	for op, req := range map[string]any{
-		"ls":   api.FsLsRequest{Path: logical},
-		"glob": api.FsGlobRequest{Pattern: "**/*", Path: "/workspace/repo"},
-	} {
-		got := decode[map[string]any](t, a.expect(200, "POST", "/session/"+id+"/fs/"+op, req))
-		list := got["entries"]
-		if op == "glob" {
-			list = got["matches"]
-		}
-		ferr, _ := got["error"].(map[string]any)
-		if entries, ok := list.([]any); !ok || len(entries) != 0 || ferr["code"] != string(api.FsTooLarge) {
-			t.Errorf("oversized %s = %.300v", op, got)
-		}
+	a.expect(200, "POST", "/session/"+id+"/seed/", multipartForm(t, part{"repo_archive", tarOf(t, files)}))
+	ls := func(path string) api.FsLsResponse {
+		t.Helper()
+		return decode[api.FsLsResponse](t, a.expect(200, "POST", "/session/"+id+"/fs/ls", api.FsLsRequest{Path: path}))
 	}
-	if got := decode[api.FsLsResponse](t, a.expect(200, "POST", "/session/"+id+"/fs/ls", api.FsLsRequest{Path: "/workspace/repo"})); got.Error != nil || len(got.Entries) != 1 {
+
+	if got := ls("/workspace/repo/" + deep); got.Entries == nil || len(got.Entries) != 0 || got.Error == nil || got.Error.Code != api.FsTooLarge {
+		t.Errorf("oversized ls = %d entries, error %+v", len(got.Entries), got.Error)
+	}
+	glob := decode[api.FsGlobResponse](t, a.expect(200, "POST", "/session/"+id+"/fs/glob", api.FsGlobRequest{Pattern: "**/*", Path: "/workspace/repo"}))
+	if glob.Matches == nil || len(glob.Matches) != 0 || glob.Error == nil || glob.Error.Code != api.FsTooLarge {
+		t.Errorf("oversized glob = %d matches, error %+v", len(glob.Matches), glob.Error)
+	}
+	if got := ls("/workspace/repo"); got.Error != nil || len(got.Entries) != 1 {
 		t.Fatalf("ls after an oversized one = %+v", got)
 	}
 }
