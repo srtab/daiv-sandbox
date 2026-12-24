@@ -55,6 +55,7 @@ const (
 	CodeInvalidArchive = "invalid_archive"
 	CodeInvalidKind    = "invalid_kind"
 	CodeRefused        = "refused"
+	CodeTooLarge       = "too_large"
 )
 
 var (
@@ -508,8 +509,8 @@ func exchange(st *yamux.Stream, req *Request, body io.Reader, out any) error {
 	return nil
 }
 
-// Reply answers a call. A reply that cannot be encoded or exceeds MaxMsgBytes is replaced by a
-// CodeInternal error, and the encoding error is still returned.
+// Reply answers a call. A reply over MaxMsgBytes is replaced by a CodeTooLarge error and one that
+// cannot be encoded by a CodeInternal error; the encoding error is still returned.
 func Reply(stream net.Conn, result any, err error) error {
 	if err != nil {
 		resp := Response{Error: err.Error()}
@@ -551,13 +552,17 @@ type okResponse struct {
 func writeReply(w io.Writer, resp any) error {
 	buf, encErr := frame(resp)
 	if encErr != nil {
-		buf, _ = frame(&Response{Code: CodeInternal, Error: "reply could not be sent: " + encErr.Error()})
+		code := CodeInternal
+		if errors.Is(encErr, ErrTooLarge) {
+			code = CodeTooLarge
+		}
+		buf, _ = frame(&Response{Code: code, Error: "reply could not be sent: " + encErr.Error()})
 	}
 	if _, err := w.Write(buf); err != nil {
 		return err
 	}
 	if encErr != nil {
-		return fmt.Errorf("wire: replied with an internal error: %w", encErr)
+		return fmt.Errorf("wire: replied with an error instead: %w", encErr)
 	}
 	return nil
 }
