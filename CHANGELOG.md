@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workflow pins `setup-uv` to v10.4.2, which it requires since it stopped publishing major tags, and `actions/cache`
   to v6.
 
+### Fixed
+
+- `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
+
 ## [1.0.0] - 2026-12-10
 
 daiv-sandbox is now a Go service. It replaces the Python service as a drop-in: the same image

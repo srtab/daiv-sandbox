@@ -56,14 +56,14 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	}
 
 	search := func(realFile, logical, base string) error {
+		if globRe != nil && !globRe.MatchString(base) {
+			return nil
+		}
 		f, err := os.Open(realFile)
 		if err != nil {
 			return errGrepRead
 		}
 		defer f.Close()
-		if globRe != nil && !globRe.MatchString(base) {
-			return nil
-		}
 		r := bufio.NewReaderSize(f, 64*1024)
 		head, _ := r.Peek(binarySniffBytes)
 		if bytes.IndexByte(head, 0) >= 0 {

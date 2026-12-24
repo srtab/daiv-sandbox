@@ -301,6 +301,27 @@ func TestGrepSingleFileGlobBinaryAndUnreadable(t *testing.T) {
 	eq(t, len(g.Matches), 0)
 }
 
+func TestGrepGlobSkipsUnreadable(t *testing.T) {
+	w := newWS(t)
+	put(t, w, "tmp/a.py", "NEEDLE\n")
+	put(t, w, "tmp/locked.txt", "NEEDLE locked\n")
+	locked := filepath.Join(w.Root, "tmp/locked.txt")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := os.Open(locked); err == nil {
+		f.Close()
+		t.Skip("running as a user that bypasses file permissions")
+	}
+	glob := "*.py"
+	g := w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: "/workspace/tmp", Glob: &glob})
+	if g.Error != nil {
+		t.Fatalf("grep failed: %+v", g.Error)
+	}
+	eq(t, len(g.Matches), 1)
+	eq(t, g.Matches[0].Path, "/workspace/tmp/a.py")
+}
+
 func TestGrepInvalidPattern(t *testing.T) {
 	w := newWS(t)
 	put(t, w, "tmp/a.txt", "x\n")
