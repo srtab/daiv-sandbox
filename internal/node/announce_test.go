@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -321,6 +323,142 @@ func TestAnnounceURLIsParsable(t *testing.T) {
 	}
 	if got := announceURL(net.JoinHostPort("::1", "8000")); got != "http://[::1]:8000"+api.AnnouncePath {
 		t.Fatalf("ipv6 url %q", got)
+	}
+}
+
+type request struct{ dialed, host, path string }
+
+func TestAnnounceHostPortEntryForms(t *testing.T) {
+	for _, tc := range []struct {
+		entry string
+		want  request
+	}{
+		{"r:8000", request{"127.0.0.1:8000", "127.0.0.1:8000", api.AnnouncePath}},
+		{"r:8000/prefix", request{"127.0.0.1:8000", "127.0.0.1:8000", "/prefix" + api.AnnouncePath}},
+		{"r:", request{"127.0.0.1:80", "127.0.0.1", api.AnnouncePath}},
+	} {
+		t.Run(tc.entry, func(t *testing.T) {
+			var mu sync.Mutex
+			var got request
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				got.host, got.path = r.Host, r.URL.Path
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			t.Cleanup(srv.Close)
+			dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+				mu.Lock()
+				got.dialed = addr
+				mu.Unlock()
+				return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+			}
+			tr := &http.Transport{DialContext: dial}
+			t.Cleanup(tr.CloseIdleConnections)
+
+			cfg := announceCfg(t, tc.entry)
+			m, _ := newTestManager(t, cfg)
+			lookup := staticLookup(map[string][]string{"r": {"127.0.0.1"}})
+			NewAnnouncer(m, cfg, lookup, &http.Client{Transport: tr}).AnnounceOnce(testCtx(t))
+
+			mu.Lock()
+			defer mu.Unlock()
+			if got != tc.want {
+				t.Fatalf("announced %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAnnouncerIgnoresProxySettings(t *testing.T) {
+	cfg := announceCfg(t, "r:8000")
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(nil), nil)
+	for name, c := range map[string]*http.Client{"host:port": a.client, "URL": a.clientTo("127.0.0.1:443")} {
+		if tr, ok := c.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+			t.Errorf("%s entries: transport %+v, want one without a proxy", name, c.Transport)
+		}
+	}
+}
+
+func serveTLSStub(t *testing.T, addr string, h http.Handler) *httptest.Server {
+	t.Helper()
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Skipf("cannot bind %s: %v", addr, err)
+	}
+	srv := &httptest.Server{Listener: l, Config: &http.Server{Handler: h, ErrorLog: log.New(io.Discard, "", 0)}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func tlsAnnouncer(t *testing.T, ca *httptest.Server, routers string, lookup map[string][]string) *Announcer {
+	t.Helper()
+	prev := net.DefaultResolver
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("no DNS in tests")
+	}}
+	t.Cleanup(func() { net.DefaultResolver = prev })
+
+	cfg := announceCfg(t, routers)
+	m, _ := newTestManager(t, cfg)
+	a := NewAnnouncer(m, cfg, staticLookup(lookup), nil)
+	a.clientTo = func(target string) *http.Client {
+		c := clientTo(target)
+		c.Transport.(*http.Transport).TLSClientConfig = ca.Client().Transport.(*http.Transport).TLSClientConfig
+		return c
+	}
+	return a
+}
+
+// example.com is the name in httptest's certificate.
+func TestAnnounceOverTLSReachesEveryResolvedAddress(t *testing.T) {
+	s1, s2 := &routerStub{}, &routerStub{}
+	srv := serveTLSStub(t, "127.0.0.1:0", s1)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	serveTLSStub(t, "127.0.0.2:"+port, s2)
+
+	a := tlsAnnouncer(t, srv, "https://example.com:"+port, map[string][]string{"example.com": {"127.0.0.1", "127.0.0.2"}})
+	const rounds = 3
+	for range rounds {
+		a.AnnounceOnce(testCtx(t))
+	}
+	for i, s := range []*routerStub{s1, s2} {
+		if n := len(s.got()); n != rounds || s.keys[0] != "node-secret" {
+			t.Fatalf("router %d got %d announcements with keys %q, want %d", i+1, n, s.keys, rounds)
+		}
+	}
+}
+
+func TestAnnounceOverTLSChecksTheRouterName(t *testing.T) {
+	s := &routerStub{}
+	srv := serveTLSStub(t, "127.0.0.1:0", s)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+
+	a := tlsAnnouncer(t, srv, "https://router.test:"+port, map[string][]string{"router.test": {"127.0.0.1"}})
+	a.AnnounceOnce(testCtx(t))
+	if n := len(s.got()); n != 0 {
+		t.Fatalf("announced %d times to a router whose certificate names another host", n)
+	}
+	if !a.failing["127.0.0.1:"+port] {
+		t.Fatal("the refused certificate was not recorded as a failure")
+	}
+}
+
+func TestAnnounceOverTLSFollowsNoRedirect(t *testing.T) {
+	plain, host, plainPort := stubOn(t)
+	target := "http://" + net.JoinHostPort(host, plainPort) + api.AnnouncePath
+	srv := serveTLSStub(t, "127.0.0.1:0", http.RedirectHandler(target, http.StatusTemporaryRedirect))
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+
+	a := tlsAnnouncer(t, srv, "https://example.com:"+port, map[string][]string{"example.com": {"127.0.0.1"}})
+	a.AnnounceOnce(testCtx(t))
+	if n := len(plain.got()); n != 0 {
+		t.Fatalf("the key followed a redirect to plain http %d times", n)
+	}
+	if !a.failing["127.0.0.1:"+port] {
+		t.Fatal("the redirect was not recorded as a failure")
 	}
 }
 

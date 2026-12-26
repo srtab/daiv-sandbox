@@ -192,6 +192,32 @@ func TestEvaluate(t *testing.T) {
 	}
 }
 
+func TestNamed(t *testing.T) {
+	const host = "git.internal.example"
+	exact, wildcard := rule(host, nil, nil, nil), rule("*.internal.example", nil, nil, nil)
+	for _, c := range []struct {
+		name  string
+		ev    *Evaluator
+		path  *string
+		named bool
+	}{
+		{"exact rule", scoped(t, "all", exact), nil, true},
+		{"exact rule in another case", scoped(t, "all", rule("GIT.Internal.Example", nil, nil, nil)), nil, true},
+		{"star", scoped(t, "all", wildcard), nil, false},
+		{"question mark", scoped(t, "all", rule("gi?.internal.example", nil, nil, nil)), nil, false},
+		{"class", scoped(t, "all", rule("[g]it.internal.example", nil, nil, nil)), nil, false},
+		{"first match wins, wildcard", scoped(t, "all", wildcard, exact), nil, false},
+		{"first match wins, exact", scoped(t, "all", exact, wildcard), nil, true},
+		{"default allow", mustEval(t, cfg("allow", "all", []api.EgressRule{rule("other.example", nil, nil, nil)}, nil)), nil, false},
+		{"default allow, path rule covers", mustEval(t, cfg("allow", "all", []api.EgressRule{rule(host, nil, nil, sp("/a"))}, nil)), sp("/a/x"), true},
+		{"default allow, path rule does not cover", mustEval(t, cfg("allow", "all", []api.EgressRule{rule(host, nil, nil, sp("/a"))}, nil)), sp("/b"), false},
+	} {
+		if d := c.ev.Evaluate(host, "GET", c.path); !d.Allow || d.Named != c.named {
+			t.Errorf("%s: allow %v named %v, want an allowed request with named %v", c.name, d.Allow, d.Named, c.named)
+		}
+	}
+}
+
 func TestDenyAll(t *testing.T) {
 	d := DenyAll.Evaluate("example.com", "GET", nil)
 	if d.Allow || d.Block == nil || d.Block.Code != "host-not-listed" {

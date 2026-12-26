@@ -65,6 +65,11 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - daiv-sandbox-state:/var/lib/daiv-sandbox
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     stop_grace_period: 45s
     deploy:
       mode: global

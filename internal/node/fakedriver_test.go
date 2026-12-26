@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 // a temp dir, and Attach serves it over net.Pipe.
 type fakeDriver struct {
 	stopTimeouts []time.Duration
+	stopErrs     int // how many of the next Stop calls fail
 	t            *testing.T
 
 	mu         sync.Mutex
@@ -70,6 +72,7 @@ type fakeDriver struct {
 	dialerAttachErrs               int
 	selfImages                     map[string]string
 	selfNetworks                   map[string][]string
+	hostNetworks                   []netip.Prefix
 }
 
 type fakeDialer struct {
@@ -109,6 +112,7 @@ type fakeContainer struct {
 	agent   *agent.Agent
 	stop    func()
 	conns   []net.Conn
+	hostile func(net.Conn) // serves the attaches instead of agent, until the container stops
 	copyErr error
 
 	launched  bool // a browser's Chromium
@@ -125,7 +129,7 @@ var _ driver.Driver = (*fakeDriver)(nil)
 func newFakeDriver(t *testing.T) *fakeDriver {
 	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{},
 		volumes: map[string]time.Time{}, dialers: map[string]*fakeDialer{}, selfImages: map[string]string{},
-		selfNetworks: map[string][]string{}}
+		selfNetworks: map[string][]string{}, hostNetworks: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}}
 }
 
 func randomContainerID() string {
@@ -276,7 +280,7 @@ func (f *fakeDriver) stopLocked(c *fakeContainer) {
 	for _, conn := range c.conns {
 		conn.Close()
 	}
-	c.conns = nil
+	c.conns, c.hostile = nil, nil
 	if c.running {
 		c.finishedAt = time.Now()
 	}
@@ -288,6 +292,10 @@ func (f *fakeDriver) Stop(_ context.Context, id string, timeout time.Duration) e
 	defer f.mu.Unlock()
 	f.stopTimeouts = append(f.stopTimeouts, timeout)
 	f.ops = append(f.ops, "Stop")
+	if f.stopErrs > 0 {
+		f.stopErrs--
+		return fmt.Errorf("%w: stop failed", driver.ErrUnavailable)
+	}
 	c, err := f.lookup(id)
 	if err != nil {
 		return err
@@ -404,6 +412,10 @@ func (f *fakeDriver) Attach(_ context.Context, id string) (io.ReadWriteCloser, e
 		return nodeEnd, nil
 	}
 	c.conns = append(c.conns, agentEnd)
+	if c.hostile != nil {
+		go c.hostile(agentEnd)
+		return nodeEnd, nil
+	}
 	go func() { _ = c.agent.ServeAttach(&replyDropper{Conn: agentEnd, f: f}) }()
 	return nodeEnd, nil
 }
@@ -831,10 +843,10 @@ func (f *fakeDriver) EnsureDialer(_ context.Context, s driver.DialerSpec) (strin
 	return id, nil
 }
 
-func (f *fakeDriver) AttachDialer(_ context.Context, id string) (io.ReadWriteCloser, error) {
+func (f *fakeDriver) AttachDialer(_ context.Context, id string, flags []string) (io.ReadWriteCloser, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ops = append(f.ops, "AttachDialer "+id)
+	f.ops = append(f.ops, strings.Join(append([]string{"AttachDialer", id}, flags...), " "))
 	dl := f.dialers[id]
 	if dl == nil {
 		return nil, fmt.Errorf("%w: dialer %s", driver.ErrNotFound, id)
@@ -850,7 +862,7 @@ func (f *fakeDriver) AttachDialer(_ context.Context, id string) (io.ReadWriteClo
 	link := &fakeLink{Conn: nodeEnd, peer: dialerEnd, closed: make(chan struct{})}
 	dl.links = append(dl.links, link)
 	go func() {
-		_ = dialer.ServeLink(dialerEnd, time.Second)
+		_ = dialer.ServeLink(dialerEnd, time.Second, dialer.Filter{})
 		dialerEnd.Close()
 	}()
 	return link, nil
@@ -896,6 +908,16 @@ func (f *fakeDriver) SelfNetworks(_ context.Context, selfID string) ([]string, e
 		return nil, fmt.Errorf("%w: container %s", driver.ErrNotFound, selfID)
 	}
 	return slices.Clone(f.selfNetworks[selfID]), nil
+}
+
+func (f *fakeDriver) HostNetworks(_ context.Context, image string) ([]netip.Prefix, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ops = append(f.ops, "HostNetworks "+image)
+	if len(f.hostNetworks) == 0 {
+		return nil, fmt.Errorf("%w: no address", driver.ErrUnavailable)
+	}
+	return slices.Clone(f.hostNetworks), nil
 }
 
 // addDialer puts a dialer in place as an earlier sandboxd would have, outside the created list.

@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
 - `fs/edit` answers `too_large` when `old` and `new` together exceed 4 MiB, instead of `500`.
 - `fs/ls` and `fs/glob` answer `too_large` when their result exceeds 4 MiB, instead of `500`.
+- A command's `timeout` holds even when code in the sandbox has replaced its `daiv-agent`. When the agent does not end
+  the command within 90 seconds of its timeout, or stays silent for 90 seconds, `sandboxd` stops the sandbox through
+  Docker, and a run or a status request waiting on it gets `503`. Before, the request could hang, and block a forced
+  delete and the reaper, for as long as the client stayed connected.
+- The egress proxy no longer injects a secret into a `TRACE` or `TRACK` request, whose reply could echo it back to the sandbox. The request is still forwarded, without the secret.
+- `PUT /session/{id}/egress/` closes the session's open tunnels, WebSockets and requests that the new policy does not allow, instead of leaving them running under the old one.
+- A sandbox's egress requests can no longer fill the disk through `sandboxd`'s log. The egress proxy cuts the method, host and path of a request and the upstream's errors to a short length, and logs each kind of line at most 30 times a minute per session, followed by an `egress log lines dropped` line with the count of the rest. The egress dialer no longer logs each dial: `sandboxd` logs failed dials, and at `debug` every dial, with their session. `sandboxd` no longer logs bytes an upstream sends outside a response.
+- `deploy/compose.yml` and `deploy/stack.yml` keep at most 5 log files of 10 MB for `sandboxd`, with the `json-file` driver. Copy the `logging` block if you run your own file and your Docker daemon does not rotate logs.
 
 ### Changed
 
@@ -25,6 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.31.6 and `prek` to 0.6.2, with the `ruff-pre-commit` and `pyproject-fmt` hooks on the harness's versions. The
   workflow pins `setup-uv` to v10.4.2, which it requires since it stopped publishing major tags, and `actions/cache`
   to v6.
+
+### Security
+
+- The egress dialer refuses private addresses and the host's own addresses under `default: allow` and wildcard rules:
+  the request answers `502`. A rule that names the host exactly still reaches them. Loopback, link-local, cloud
+  metadata and other reserved addresses are refused for every rule but one whose `host` is the address itself.
+  `DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS` lists ranges any policy may reach, and
+  `DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS` more ranges to treat as private. With egress on, `sandboxd` reads the host's
+  addresses at start from a short-lived container on the host's network, and does not start when it cannot.
+- The egress proxy denies every request it inspects whose `Host` header (or absolute URL) names another host than the
+  one the policy allowed, not only requests that get a secret. An allowed host on a shared CDN could be used to reach
+  any other site on it. A client that overrides `Host` on an intercepted connection now gets `403`.
+- `DAIV_SANDBOX_ROUTERS` also takes `https://` (and `http://`) URLs, so a node can announce itself, with its API key, over TLS. An `https` router needs `DAIV_SANDBOX_ADVERTISE_URL`, because the default one is plain `http` and the routers send the key to it. `sandboxd` warns at start about each router and advertise URL that takes the key off the host in plain `http`.
+- Announcements no longer go through `HTTP_PROXY`, which would see the API key.
 
 ## [1.0.0] - 2026-12-10
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/netip"
 	"time"
 )
 
@@ -55,10 +56,11 @@ type Driver interface {
 	RemoveWorkspace(ctx context.Context, name string) error
 
 	EnsureDialer(ctx context.Context, s DialerSpec) (id string, err error)
-	AttachDialer(ctx context.Context, id string) (io.ReadWriteCloser, error)
+	AttachDialer(ctx context.Context, id string, flags []string) (io.ReadWriteCloser, error)
 	RemoveDialer(ctx context.Context, id string) error
 	SelfImage(ctx context.Context, selfID string) (string, error)
 	SelfNetworks(ctx context.Context, selfID string) ([]string, error)
+	HostNetworks(ctx context.Context, dialerImage string) ([]netip.Prefix, error)
 }
 
 type DialerSpec struct {

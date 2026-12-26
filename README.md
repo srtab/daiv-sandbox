@@ -106,6 +106,8 @@ given. [`deploy/env.example`](deploy/env.example) lists the same settings.
 | `DAIV_SANDBOX_EGRESS_CA_KEY_FILE`               |                         | Egress CA private key (PEM). It stays in `sandboxd`.                                                                                                                          |
 | `DAIV_SANDBOX_EGRESS_PROXY_NETWORK`             |                         | Network the egress dialer joins. Default: `DAIV_SANDBOX_NETWORK`.                                                                                                             |
 | `DAIV_SANDBOX_NETWORK`                          |                         | Network the egress dialer joins when the above is unset. Default: `bridge`.                                                                                                   |
+| `DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS`       |                         | Comma-separated private, host or reserved ranges that any egress policy may reach. Default: none. See [Egress](#egress).                                                      |
+| `DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS`            |                         | Comma-separated ranges to treat as private besides the private ranges and the host's own addresses. Default: none.                                                            |
 | `DAIV_SANDBOX_DIALER_IMAGE`                     |                         | Egress dialer image. Default: `sandboxd`'s own image, so set it only when `sandboxd` runs outside a container.                                                                |
 | `DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE`          |                         | Extra CA the egress proxy trusts for upstream connections. In `sandboxd`, `SSL_CERT_FILE` also sets that trust.                                                               |
 | `DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE`             |                         | Debugging: a file that receives a copy of the agent link's frames.                                                                                                            |
@@ -131,8 +133,8 @@ given. [`deploy/env.example`](deploy/env.example) lists the same settings.
 | `DAIV_SANDBOX_MAX_STOPPED_SESSIONS`             | `30`                    | Cap on stopped sessions; the least recently used go first.                                                                                                                    |
 | `DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS` | `14400`                 | Idle age after which a running session is removed, `0` to disable. A background command idle longer may lose its session.                                                     |
 | `DAIV_SANDBOX_FS_PRUNE_DIRS`                    |                         | Directory names `fs/glob` and `fs/grep` skip, comma-separated. Empty: the built-in list (`.git`, `__pycache__`, `.cache`, `target`, …). A value replaces it for new sessions. |
-| `DAIV_SANDBOX_ROUTERS`                          |                         | Comma-separated `host:port` list of routers to announce to. Empty: no announcing.                                                                                             |
-| `DAIV_SANDBOX_ADVERTISE_URL`                    |                         | URL the routers use to reach this node. Default: derived from the route to the first router.                                                                                  |
+| `DAIV_SANDBOX_ROUTERS`                          |                         | Comma-separated routers to announce to: `host:port` for plain http, or a URL such as `https://router.example.com`. Empty: no announcing.                                      |
+| `DAIV_SANDBOX_ADVERTISE_URL`                    |                         | URL the routers use to reach this node. Default: plain http, derived from the route to the first router. Required with an `https` router.                                     |
 | `DAIV_SANDBOX_ANNOUNCE_INTERVAL_SECONDS`        | `5`                     | Announcement interval.                                                                                                                                                        |
 | `DAIV_SANDBOX_SENTRY_DSN`                       |                         | Optional secret: send errors to Sentry.                                                                                                                                       |
 | `DAIV_SANDBOX_ENVIRONMENT`                      | `production`            | `production` or `local`.                                                                                                                                                      |
@@ -171,6 +173,11 @@ two router replicas and `sandboxd` in `mode: global`. Create the dialers' networ
 - `sandboxd` keeps its session locks and egress state to itself, so there is exactly one per Docker daemon: of two
   with the same node name, the one that started later exits at start. Update it with `order: stop-first`.
 - Each `sandboxd` announces itself to the routers in `DAIV_SANDBOX_ROUTERS`, so a router needs no list of nodes.
+- Nodes and routers send each other the nodes' API key. The stack's overlay network encrypts it. On a network that
+  does not, put TLS in front of every node and router and set `https` URLs in `DAIV_SANDBOX_ROUTERS` and
+  `DAIV_SANDBOX_ADVERTISE_URL`; `sandboxd` warns at start about each plain `http` one that leaves the host. A node
+  announces to every address a router's name resolves to, and checks the certificate against that name and the system
+  roots (`SSL_CERT_FILE` sets them). Announcements ignore `HTTP_PROXY` and `HTTPS_PROXY`.
 - A new session goes to the live, undrained node with the fewest sessions. Its id is `<node>.<container id>`, and the
   router sends each later request to the node the id names. When that node is down, its sessions answer `503` and
   the other nodes carry on.
@@ -193,9 +200,23 @@ The dialer is one container per node, `daiv-sandbox-dialer-<node>`. `sandboxd` l
 uid 1001, on `runc`, read-only, with no capabilities, and reaches it over a yamux link through `docker exec`. It joins
 `DAIV_SANDBOX_EGRESS_PROXY_NETWORK`, else `DAIV_SANDBOX_NETWORK`, else `bridge`. `sandboxd` recreates it when it is
 gone or out of date, and keeps it running after the last egress session ends. Give it a network that reaches the
-internet and none of your internal services: with `default: allow`, a session reaches whatever the dialer reaches.
-`sandboxd` warns at start when the dialer's network is one `sandboxd` itself is on. On Swarm the network must be an
-attachable overlay that `sandboxd` does not join.
+internet and none of your internal services. `sandboxd` warns at start when the dialer's network is one `sandboxd`
+itself is on. On Swarm the network must be an attachable overlay that `sandboxd` does not join.
+
+The dialer checks each address after name resolution, just before it connects, and the request answers `502` when it
+refuses one:
+
+- **Internal addresses** are reachable only when the rule that allows the request names the host exactly, with no
+  wildcard; `default: allow` and wildcard rules do not reach them. They are the private ranges (RFC 1918,
+  `100.64.0.0/10`, `198.18.0.0/15`, `240.0.0.0/4`, `fc00::/7`), the host's own addresses (an IPv6 one with its `/64`),
+  and `DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS`. `sandboxd` reads the host's addresses once, at start, from a short-lived
+  container on the host's network, and does not start without them; restart it when the host's public address changes.
+- **Loopback, link-local, cloud metadata and other reserved addresses** are refused even then, unless the rule's `host`
+  is the address itself.
+- **`DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS`** lists ranges that any policy may reach.
+
+The dialer cannot tell that another machine of yours is internal when its address is public: list such ranges, for
+example the other hosts of a Swarm, in `DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS`.
 
 An `egress` block on `POST /session/`:
 
@@ -222,8 +243,8 @@ An `egress` block on `POST /session/`:
 }
 ```
 
-- **`policy.default`**: `deny` (only hosts with a matching rule are reachable) or `allow` (every host is). A `deny`
-  policy with no rules answers `422`.
+- **`policy.default`**: `deny` (only hosts with a matching rule are reachable) or `allow` (every host is, except at
+  internal addresses). A `deny` policy with no rules answers `422`.
 - **`policy.intercept`**: `all` (terminate TLS on every connection) or `credentialed` (only for hosts that inject a
   secret, restrict methods or have a path-scoped rule; tunnel the rest untouched).
 - **`policy.rules`**: per-host rules, first match wins. `host` is a glob, matched case-insensitively. `methods`
@@ -233,10 +254,12 @@ An `egress` block on `POST /session/`:
   segment never matches it. List path-scoped rules before a host-wide rule for the same host.
 - **`secrets`**: named `{ "header", "value" }` pairs. They stay in `sandboxd`, are redacted from logs, and never reach
   the sandbox. The session's browser gets a secret only on `https` requests that its own page or the user sent.
+  `TRACE` and `TRACK` requests go out without the secret, because their reply can echo it.
 
 `PUT /session/{id}/egress/` takes the same body and replaces a live session's policy and secrets, for example to
-rotate a short-lived token. It answers `204`, `404` for an unknown session, or `409` for a session created without
-egress.
+rotate a short-lived token. Open tunnels, WebSockets and requests that the new policy does not allow are closed, as are
+untouched tunnels to a host it now intercepts and connections to a host that its rules no longer name exactly; the rest
+carry on. It answers `204`, `404` for an unknown session, or `409` for a session created without egress.
 
 Clients that pin certificates fail on intercepted hosts. Only clients that honour `HTTP_PROXY`/`HTTPS_PROXY` (or speak
 HTTP `CONNECT` to `127.0.0.1:3128`) get out; SSH-based git and other protocols that ignore them have no route.
@@ -275,8 +298,8 @@ or a browser that is not running, closes with `4404`.
   (`DAIV_SANDBOX_DEFAULT_CPUS`, 2), and a request may set memory and CPUs. A timed-out command is killed with every
   process it started.
 - **Egress only through the proxy.** Sandboxes and browsers run with `network_mode=none`. Secrets live in `sandboxd`
-  and are injected on the way out. Only the dialer has a network; keep it on one that does not reach your internal
-  services.
+  and are injected on the way out. Only the dialer has a network. It refuses internal addresses that no rule names (see
+  [Egress](#egress)); still keep it on a network that does not reach your internal services.
 - **`sandboxd` is root-equivalent on its host**, because it holds the Docker socket, although it runs as uid 1001.
   Keep its port off the internet, keep `DAIV_SANDBOX_API_KEY` secret, and put TLS in front of it (or the router) when
   traffic leaves the host: requests carry egress secrets. The state directory holds those secrets unencrypted.
