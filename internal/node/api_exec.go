@@ -55,6 +55,12 @@ func (h *handler) run(w http.ResponseWriter, r *http.Request) {
 	}
 	h.session(w, r, true, workspaceNotFound, func(ctx context.Context, id string) error {
 		timeout := h.timeoutSeconds(req.Timeout)
+		if timeout > 0 {
+			// The commands share one grace, or each could overrun in turn.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, h.m.overrunAt(wire.Seconds(timeout), len(req.Commands)))
+			defer cancel()
+		}
 		results := []api.RunResult{}
 		for _, cmd := range req.Commands {
 			res, err := h.runCommand(ctx, id, cmd, timeout)
@@ -108,9 +114,8 @@ func (h *handler) waitExited(ctx context.Context, id, execID string) (api.ExecSt
 			return st, nil
 		}
 		if time.Since(polled) < minPollInterval {
-			if err := sleep(ctx, minPollInterval); err != nil {
-				return st, err
-			}
+			// The next poll reports ctx's end: only the manager stops a sandbox that overran.
+			_ = sleep(ctx, minPollInterval)
 		}
 	}
 }

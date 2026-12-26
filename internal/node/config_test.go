@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 
 var configEnv = []string{
 	"DAIV_SANDBOX_NODE", "DAIV_SANDBOX_HOST", "DAIV_SANDBOX_PORT", "DAIV_SANDBOX_API_KEY", "DAIV_SANDBOX_RUNTIME", "DAIV_SANDBOX_STATE_DIR", "DAIV_SANDBOX_EGRESS_CA_CERT_FILE", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE",
+	"DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS", "DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS",
 	"DAIV_SANDBOX_DIALER_IMAGE", "DAIV_SANDBOX_EGRESS_PROXY_NETWORK", "DAIV_SANDBOX_NETWORK", "DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE", "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE", "DAIV_SANDBOX_AGENT_DELIVERY", "DAIV_SANDBOX_RUN_UID",
 	"DAIV_SANDBOX_RUN_GID", "DAIV_SANDBOX_PIDS_LIMIT", "DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS", "DAIV_SANDBOX_COMMAND_TIMEOUT",
 	"DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS", "DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS", "DAIV_SANDBOX_DEFAULT_CPUS",
@@ -66,6 +68,7 @@ func TestLoadConfig(t *testing.T) {
 		"DAIV_SANDBOX_NODE": "node-b", "DAIV_SANDBOX_HOST": "10.0.0.2", "DAIV_SANDBOX_PORT": "9102", "DAIV_SANDBOX_API_KEY": "k2", "DAIV_SANDBOX_RUNTIME": "runc", "DAIV_SANDBOX_STATE_DIR": "/s",
 		"DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/ca.crt", "DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/ca.key", "DAIV_SANDBOX_DIALER_IMAGE": "daiv-sandbox:dev",
 		"DAIV_SANDBOX_EGRESS_PROXY_NETWORK": "egress", "DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE": "/up.crt",
+		"DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS": "10.1.2.3/16, fd12::/16", "DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS": "192.0.2.7",
 		"DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE": "/tap", "DAIV_SANDBOX_AGENT_DELIVERY": "copy",
 		"DAIV_SANDBOX_RUN_UID": "1001", "DAIV_SANDBOX_RUN_GID": "1002", "DAIV_SANDBOX_PIDS_LIMIT": "64", "DAIV_SANDBOX_SESSION_LOCK_WAIT_SECONDS": "0.5",
 		"DAIV_SANDBOX_COMMAND_TIMEOUT": "600", "DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS": "20", "DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS": "5",
@@ -84,6 +87,9 @@ func TestLoadConfig(t *testing.T) {
 		Node: "node-b", Listen: "10.0.0.2:9102", APIKey: "k2", Runtime: "runc", StateDir: "/s", CACertFile: "/ca.crt",
 		CAKeyFile: "/ca.key", DialerImage: "daiv-sandbox:dev", EgressNetwork: "egress",
 		UpstreamExtraCAFile: "/up.crt", FrameTapFile: "/tap",
+		EgressInternal: []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32")}, EgressAllowPrivate: []netip.Prefix{
+			netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("fd12::/16"),
+		},
 		AgentDelivery: DeliveryCopy, RunUID: 1001, RunGID: 1002, PidsLimit: 64, LockWait: 500 * time.Millisecond,
 		CommandTimeout: 10 * time.Minute, LinkKeepAlive: 20 * time.Second, LinkWriteTimeout: 5 * time.Second,
 		DefaultCpus: 0.5, BrowserImage: "browser:dev", BrowserStartTimeout: 2500 * time.Millisecond, BrowserPidsLimit: 256,
@@ -122,6 +128,8 @@ func TestLoadConfig(t *testing.T) {
 		{"DAIV_SANDBOX_BROWSER_PIDS_LIMIT": "0"},
 		{"DAIV_SANDBOX_EGRESS_CA_CERT_FILE": "/ca.crt"},
 		{"DAIV_SANDBOX_EGRESS_CA_KEY_FILE": "/ca.key"},
+		{"DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS": "10.0.0.0/33"},
+		{"DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS": "intranet"},
 		{"DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "1.5"},
 		{"DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE": "x"},
 		{"DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII": "maybe"},
@@ -396,6 +404,80 @@ func TestConfigAnnounceOverrides(t *testing.T) {
 		setEnv(t, env)
 		if _, err := LoadConfig(); err == nil {
 			t.Errorf("accepted %v", bad)
+		}
+	}
+}
+
+func TestParseRouter(t *testing.T) {
+	for entry, want := range map[string]routerAddr{
+		"r:8000":                    {host: "r", port: "8000"},
+		"r:8000/prefix":             {host: "r", port: "8000/prefix"},
+		"r:":                        {host: "r"},
+		"[::1]:8000":                {host: "::1", port: "8000"},
+		"http://r":                  {host: "r", port: "80", baseURL: "http://r"},
+		"https://r":                 {host: "r", port: "443", baseURL: "https://r"},
+		"HTTPS://r:8443/a%20b/":     {host: "r", port: "8443", baseURL: "https://r:8443/a%20b"},
+		"https://[fd00::1]:8443":    {host: "fd00::1", port: "8443", baseURL: "https://[fd00::1]:8443"},
+		"https://r.example.com:/p/": {host: "r.example.com", port: "443", baseURL: "https://r.example.com:/p"},
+	} {
+		if got, err := parseRouter(entry); err != nil || got != want {
+			t.Errorf("parseRouter(%q) = %+v, %v, want %+v", entry, got, err, want)
+		}
+	}
+}
+
+func TestConfigRejectsBadRouterURLs(t *testing.T) {
+	for _, entry := range []string{"https://", "https://:443", "https://r?", "https://r?a=b", "https://r#f", "https://u:made-up-pass@r"} {
+		setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_ROUTERS": entry, "DAIV_SANDBOX_ADVERTISE_URL": "https://n1"}))
+		_, err := LoadConfig()
+		if err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_ROUTERS") {
+			t.Errorf("%q: err = %v, want one naming DAIV_SANDBOX_ROUTERS", entry, err)
+		} else if strings.Contains(err.Error(), "made-up-pass") {
+			t.Errorf("err leaks the password: %v", err)
+		}
+	}
+}
+
+func TestConfigHTTPSRouterNeedsAdvertiseURL(t *testing.T) {
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_ROUTERS": "r1:8000,https://r2"}))
+	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_ADVERTISE_URL is required") {
+		t.Fatalf("err = %v, want one asking for DAIV_SANDBOX_ADVERTISE_URL", err)
+	}
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_ROUTERS": "https://r", "DAIV_SANDBOX_ADVERTISE_URL": "https://n1"}))
+	if _, err := LoadConfig(); err != nil {
+		t.Fatal(err)
+	}
+	setEnv(t, validEnv(map[string]string{"DAIV_SANDBOX_ROUTERS": "r:8000,r:8000/prefix,r:,http://r"}))
+	if _, err := LoadConfig(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWarnPlainHTTP(t *testing.T) {
+	for _, tc := range []struct {
+		routers   []string
+		advertise string
+		want      string
+	}{
+		{[]string{"r:8000"}, "", "[r:8000]"},
+		{[]string{"10.0.0.1:8000/prefix", "http://r", "https://r"}, "https://n1", "[10.0.0.1:8000/prefix http://r]"},
+		{[]string{"https://r"}, "http://n1:8000", "[http://n1:8000]"},
+		{[]string{"https://r"}, "https://n1", ""},
+		{[]string{"127.0.0.1:8000", "127.0.0.1:8000/prefix", "[::1]:8000", "localhost:8000", "http://127.0.0.1"}, "", ""},
+		{[]string{"127.0.0.1:8000"}, "http://127.0.0.1:8001", ""},
+	} {
+		logs := &logRecorder{}
+		prev := slog.Default()
+		slog.SetDefault(slog.New(logs))
+		WarnPlainHTTP(Config{Routers: tc.routers, AdvertiseURL: tc.advertise})
+		slog.SetDefault(prev)
+
+		lines := logs.lines()
+		if tc.want == "" && len(lines) == 0 {
+			continue
+		}
+		if tc.want == "" || len(lines) != 1 || logs.count(slog.LevelWarn) != 1 || !strings.HasSuffix(lines[0], " plain="+tc.want) {
+			t.Errorf("%v, advertise %q: logged %q, want one warning about %q", tc.routers, tc.advertise, lines, tc.want)
 		}
 	}
 }

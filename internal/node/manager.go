@@ -64,9 +64,11 @@ type Manager struct {
 	now     func() time.Time
 	sweepFn func(context.Context) ReapResult
 
+	execGrace time.Duration
+
 	mu            sync.Mutex
 	slots         map[string]*slot
-	timers        map[string]map[string]*time.Timer
+	timers        map[string]map[string]*execTimeout
 	browserStarts map[string]api.BrowserStartResponse
 	tunnels       map[string]map[uint64]context.CancelFunc
 	tunnelSeq     uint64
@@ -80,7 +82,7 @@ type Manager struct {
 }
 
 func NewManager(cfg Config, d driver.Driver, store *egress.Store, proxy *egress.Proxy) *Manager {
-	m := &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*time.Timer{}, activity: map[string]time.Time{}, now: time.Now}
+	m := &Manager{cfg: cfg, d: d, store: store, proxy: proxy, slots: map[string]*slot{}, timers: map[string]map[string]*execTimeout{}, activity: map[string]time.Time{}, now: time.Now, execGrace: defaultExecGrace}
 	m.sweepFn = m.Reap
 	m.drainWake = make(chan struct{}, 1)
 	if cfg.StateDir != "" {
@@ -344,7 +346,13 @@ func (m *Manager) SetEgress(ctx context.Context, id string, cfg api.EgressConfig
 	if _, ok := m.store.Get(id); !ok {
 		return ErrNoEgress
 	}
-	return m.store.Set(id, cfg)
+	if err := m.store.Set(id, cfg); err != nil {
+		return err
+	}
+	if m.proxy != nil {
+		m.proxy.Recheck(id)
+	}
+	return nil
 }
 
 func (m *Manager) Count(ctx context.Context) (int, error) {
@@ -395,8 +403,26 @@ func (m *Manager) execGet(ctx context.Context, id string, args, out any) error {
 		return fmt.Errorf("node: %s takes wire.ExecGetArgs and *api.ExecStatus", wire.OpExecGet)
 	}
 	wait := time.Duration(min(max(a.WaitSeconds, 0), math.MaxInt32)) * time.Second
-	ctx, cancel := context.WithTimeout(ctx, callTimeout+wait)
+	limit := callTimeout + wait
+	t := m.timeoutOf(id, a.ExecID)
+	if t != nil {
+		limit = m.execGrace + min(wait, max(time.Until(t.overrun), 0))
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	err := m.fetchExec(ctx, id, a, st)
+	switch {
+	case t == nil:
+	case ended(*st, err):
+		m.forgetExec(id, a.ExecID)
+	case silent(err), err == nil && !time.Now().Before(t.overrun):
+		t.stop()
+		return unavailable(errAgentFailed)
+	}
+	return err
+}
+
+func (m *Manager) fetchExec(ctx context.Context, id string, a wire.ExecGetArgs, st *api.ExecStatus) error {
 	return m.do(ctx, id, wire.OpExecGet, func(s *yamux.Session) error {
 		body, err := wire.CallReadBody(ctx, s, wire.OpExecGet, a, st, execOutputMax)
 		st.Output = string(body)

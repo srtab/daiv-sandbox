@@ -51,7 +51,9 @@ make get PKG=<module>@<ver>   # add or bump a Go dependency
   `internal/policy`), which intercepts TLS with the egress CA, injects secrets and dials out through the **egress
   dialer** (`cmd/egress-dialer`, `internal/dialer`): one container per node, `daiv-sandbox-dialer-<node>`, from
   `sandboxd`'s own image, supervised by `internal/node/dialer.go` over a second yamux link
-  (`docker exec egress-dialer link`). Policies and secrets persist in `$STATE_DIR/egress.json`.
+  (`docker exec egress-dialer link`). It checks every resolved address (`internal/dialer/address.go`): private and host
+  addresses need a rule that names the host exactly, a mark only `sandboxd` sets. Policies and secrets persist in
+  `$STATE_DIR/egress.json`.
 - **The browser** (`browser/`) is a container per session with `network_mode=none` and its own `daiv-agent` at
   `/opt/daiv-agent` as Chromium's proxy: `localhost` goes to the sandbox's agent, the rest to the egress proxy.
   `browser/*.py` run under the image's Python 3.13.

@@ -103,6 +103,7 @@ type testEnv struct {
 
 	mu     sync.Mutex
 	dialed []string
+	named  []bool // one entry per dialed
 	routes map[string]string
 }
 
@@ -121,9 +122,10 @@ func newEnv(t *testing.T) *testEnv {
 	return e
 }
 
-func (e *testEnv) dial(ctx context.Context, hostport string) (net.Conn, error) {
+func (e *testEnv) dial(ctx context.Context, hostport string, named bool) (net.Conn, error) {
 	e.mu.Lock()
 	e.dialed = append(e.dialed, hostport)
+	e.named = append(e.named, named)
 	addr, ok := e.routes[hostport]
 	e.mu.Unlock()
 	if !ok {
@@ -140,6 +142,12 @@ func (e *testEnv) dials() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return slices.Clone(e.dialed)
+}
+
+func (e *testEnv) namedDials() []bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.named)
 }
 
 func (e *testEnv) route(hostport, addr string) {
@@ -369,7 +377,7 @@ func TestHostHeaderMismatch(t *testing.T) {
 	up := e.upstream(true, nil)
 	e.set("s", injectConfig("127.0.0.1", "A"))
 	c := e.client("s", false)
-	for _, host := range []string{"other.example", "127.0.0.1.evil", "[::1]", "127.0.0.1:443:1"} {
+	for _, host := range []string{"other.example", "127.0.0.1.evil", "[::1]", "127.0.0.1:443:1", "127.0.0.1:"} {
 		req := newRequest(t, "GET", up.URL+"/x", nil)
 		req.Host = host
 		resp, body := do(t, c, req)
@@ -398,6 +406,69 @@ func TestHostHeaderMismatch(t *testing.T) {
 	}
 	if n := len(up.requests()); n != 3 {
 		t.Fatalf("upstream saw %d requests, want 3", n)
+	}
+}
+
+func TestHostHeaderMismatchWithoutInject(t *testing.T) {
+	const connect = "CONNECT 127.0.0.1:80 HTTP/1.1\r\n\r\n"
+	for name, policy := range map[string]api.EgressPolicy{
+		"intercept all": {Default: "deny", Intercept: "all", Rules: []api.EgressRule{{Host: "127.0.0.1"}}},
+		"methods rule": {Default: "deny", Intercept: "credentialed", Rules: []api.EgressRule{
+			{Host: "127.0.0.1", Methods: []string{"GET", "POST"}},
+		}},
+		"default allow": {Default: "allow", Intercept: "all"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			plain := e.upstream(false, nil)
+			secure := e.upstream(true, nil)
+			e.route("127.0.0.1:80", plain.hostport())
+			e.set("s", api.EgressConfigRequest{Policy: policy})
+			c := e.client("s", false)
+
+			for _, request := range []string{
+				"POST /x HTTP/1.1\r\nHost: 192.0.2.1\r\nContent-Length: 2\r\n\r\nhi",
+				"GET /x HTTP/1.1\r\nHost: 192.0.2.1:\r\n\r\n",
+				"GET /x HTTP/1.1\r\nHost: 192.0.2.1:80\r\n\r\n",
+				"GET /x HTTP/1.1\r\nHost: 127.0.0.1:80:\r\n\r\n",
+				"GET /x HTTP/1.1\r\nHost: :\r\n\r\n",
+				"GET http://192.0.2.1/x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+			} {
+				tunnel := e.open("s")
+				if resp, _ := tunnel.roundTrip(t, connect); resp.StatusCode != http.StatusOK {
+					t.Fatalf("CONNECT = %d", resp.StatusCode)
+				}
+				resp, body := tunnel.roundTrip(t, request)
+				wantForbidden(t, resp, body)
+			}
+			req := newRequest(t, "GET", secure.URL+"/x", nil)
+			req.Host = "192.0.2.1"
+			resp, body := do(t, c, req)
+			wantForbidden(t, resp, body)
+			if d := e.dials(); len(d) != 0 {
+				t.Fatalf("Host mismatch contacted upstream: %v", d)
+			}
+
+			for _, request := range []string{
+				"GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+				"GET /x HTTP/1.1\r\nHost: 127.0.0.1:\r\n\r\n",
+				"GET /x HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n",
+				"GET /x HTTP/1.1\r\nHost: 127.0.0.1:000080\r\n\r\n",
+				"GET /x HTTP/1.1\r\n\r\n",
+			} {
+				tunnel := e.open("s")
+				tunnel.roundTrip(t, connect)
+				if resp, body := tunnel.roundTrip(t, request); resp.StatusCode != http.StatusOK {
+					t.Fatalf("%q = %d %q, want 200", request, resp.StatusCode, body)
+				}
+			}
+			if resp, body := e.raw("s", "GET http://127.0.0.1:/x HTTP/1.1\r\nHost: 127.0.0.1:\r\n\r\n"); resp.StatusCode != http.StatusOK {
+				t.Fatalf("absolute-form with an empty port = %d %q, want 200", resp.StatusCode, body)
+			}
+			if resp, body := do(t, c, newRequest(t, "GET", secure.URL+"/x", nil)); resp.StatusCode != http.StatusOK {
+				t.Fatalf("matching Host over TLS = %d %q, want 200", resp.StatusCode, body)
+			}
+		})
 	}
 }
 
@@ -745,6 +816,53 @@ func TestDialsEvaluatedHost(t *testing.T) {
 	}
 }
 
+func TestOnlyAnExactRuleMarksTheDial(t *testing.T) {
+	for _, tc := range []struct {
+		name, def, rule string
+		named           bool
+	}{
+		{"exact rule", "deny", "127.0.0.1", true},
+		{"exact rule beside default allow", "allow", "127.0.0.1", true},
+		{"wildcard rule", "deny", "127.0.0.*", false},
+		{"default allow", "allow", "other.example", false},
+	} {
+		for _, intercept := range []string{"all", "credentialed"} {
+			t.Run(tc.name+" "+intercept, func(t *testing.T) {
+				e := newEnv(t)
+				secure, plain := e.upstream(true, nil), e.upstream(false, nil)
+				e.set("s", api.EgressConfigRequest{Policy: api.EgressPolicy{
+					Default: tc.def, Intercept: intercept, Rules: []api.EgressRule{{Host: tc.rule}},
+				}})
+				for _, u := range []string{secure.URL, plain.URL} {
+					if resp, _ := do(t, e.client("s", true), newRequest(t, "GET", u, nil)); resp.StatusCode != http.StatusOK {
+						t.Fatalf("GET %s = %d", u, resp.StatusCode)
+					}
+				}
+				if got := e.namedDials(); !slices.Equal(got, []bool{tc.named, tc.named}) {
+					t.Fatalf("dials marked %v, want %v for both", got, tc.named)
+				}
+			})
+		}
+	}
+}
+
+func TestConnectionOfANamedDialIsNotReusedForAnother(t *testing.T) {
+	e := newEnv(t)
+	up := e.upstream(true, nil)
+	e.set("s", api.EgressConfigRequest{Policy: api.EgressPolicy{
+		Default: "allow", Rules: []api.EgressRule{{Host: "127.0.0.1", PathPrefix: ptr("/g/app.git")}},
+	}})
+	c := e.client("s", false)
+	for _, path := range []string{"/g/app.git/x", "/g/app.git/y", "/other", "/g/app.git/z"} {
+		if resp, _ := do(t, c, newRequest(t, "GET", up.URL+path, nil)); resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, resp.StatusCode)
+		}
+	}
+	if got := e.namedDials(); !slices.Equal(got, []bool{true, false, true}) {
+		t.Fatalf("dials marked %v, want one per change of decision: true, false, true", got)
+	}
+}
+
 func TestNewProxyRejectsBadCA(t *testing.T) {
 	store, _ := OpenStore(filepath.Join(t.TempDir(), "egress.json"))
 	ca, other := newCA(t, "a"), newCA(t, "b")
@@ -856,6 +974,33 @@ func TestForeignOriginGetsNoCredential(t *testing.T) {
 				t.Fatalf("upstream saw %+v, want no Authorization", got)
 			}
 		})
+	}
+}
+
+func TestEchoedMethodGetsNoCredential(t *testing.T) {
+	e := newEnv(t)
+	echo := func(w http.ResponseWriter, r *http.Request) { r.Header.Write(w) }
+	tunneled, plain := e.upstream(true, echo), e.upstream(false, echo)
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	for _, method := range []string{"TRACE", "trace", "TRACK", "Track"} {
+		for _, up := range []*upstream{tunneled, plain} {
+			t.Run(method+" "+up.URL, func(t *testing.T) {
+				before := len(up.requests())
+				req := newRequest(t, method, up.URL+"/x", nil)
+				req.Header.Set("X-Kept", "1")
+				resp, body := do(t, e.client("s", false), req)
+				if resp.StatusCode != http.StatusOK || !strings.Contains(body, "X-Kept: 1") {
+					t.Fatalf("got %d %q, want the echoed request", resp.StatusCode, body)
+				}
+				if strings.Contains(body, "Bearer A") {
+					t.Fatalf("the reply echoed the secret: %q", body)
+				}
+				got := up.requests()[before:]
+				if len(got) != 1 || got[0].method != method || len(got[0].auth) != 0 {
+					t.Fatalf("upstream saw %+v, want one %s without Authorization", got, method)
+				}
+			})
+		}
 	}
 }
 
@@ -1235,4 +1380,169 @@ func TestWebSocketRelayEndsWithSession(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the relay outlived its session")
 	}
+}
+
+func credentialed(rules ...api.EgressRule) api.EgressConfigRequest {
+	return api.EgressConfigRequest{Policy: api.EgressPolicy{Default: "deny", Intercept: "credentialed", Rules: rules}}
+}
+
+func tcpEcho(t *testing.T) (addr string, ended <-chan struct{}) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		io.Copy(c, c)
+	}()
+	return ln.Addr().String(), done
+}
+
+func (e *testEnv) echoTunnel(session string) (*rawConn, <-chan struct{}) {
+	e.t.Helper()
+	addr, ended := tcpEcho(e.t)
+	tunnel := e.open(session)
+	if resp, _ := tunnel.roundTrip(e.t, "CONNECT "+addr+" HTTP/1.1\r\n\r\n"); resp.StatusCode != http.StatusOK {
+		e.t.Fatalf("CONNECT %s = %d", addr, resp.StatusCode)
+	}
+	tunnel.echoes(e.t)
+	return tunnel, ended
+}
+
+func (c *rawConn) echoes(t *testing.T) {
+	t.Helper()
+	go c.Write([]byte("ping"))
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(c.br, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("tunnel echoed %q, %v", buf, err)
+	}
+}
+
+func wantEnded(t *testing.T, ends map[string]<-chan struct{}) {
+	t.Helper()
+	for name, ch := range ends {
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s outlived the policy that allowed it", name)
+		}
+	}
+}
+
+func (e *testEnv) wantNoFlows() {
+	e.t.Helper()
+	e.proxy.mu.Lock()
+	defer e.proxy.mu.Unlock()
+	if n := len(e.proxy.flows); n != 0 {
+		e.t.Fatalf("%d flows still tracked", n)
+	}
+}
+
+func TestRecheckTunnel(t *testing.T) {
+	allowed, elsewhere := api.EgressRule{Host: "127.0.0.1"}, api.EgressRule{Host: "192.0.2.1"}
+	for name, c := range map[string]struct {
+		next api.EgressConfigRequest
+		kept bool
+	}{
+		"host-revoked":     {credentialed(elsewhere), false},
+		"host-intercepted": {credentialed(api.EgressRule{Host: "127.0.0.1", Methods: []string{"GET"}}), false},
+		"host-kept":        {credentialed(elsewhere, allowed), true},
+		"host-not-named":   {api.EgressConfigRequest{Policy: api.EgressPolicy{Default: "allow", Intercept: "credentialed"}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.set("s", credentialed(allowed))
+			e.set("other", credentialed(allowed))
+			tunnel, ended := e.echoTunnel("s")
+			other, _ := e.echoTunnel("other")
+
+			e.set("s", c.next)
+			e.proxy.Recheck("s")
+			if c.kept {
+				tunnel.echoes(t)
+			} else {
+				wantEnded(t, map[string]<-chan struct{}{"the tunnel": tunnel.served, "its upstream": ended})
+			}
+			other.echoes(t)
+
+			tunnel.Close()
+			other.Close()
+			wantEnded(t, map[string]<-chan struct{}{"the tunnel": tunnel.served, "the other tunnel": other.served})
+			e.wantNoFlows()
+		})
+	}
+}
+
+func TestRecheckWebSocket(t *testing.T) {
+	e := newEnv(t)
+	ended := make(chan struct{})
+	up := e.upstream(true, func(w http.ResponseWriter, r *http.Request) {
+		defer close(ended)
+		wsEcho(w, r)
+	})
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c, _, err := wsDial(t, e.client("s", true), "wss://"+up.hostport()+"/ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	wsEchoes(t, c)
+
+	e.set("s", injectConfig("127.0.0.1", "B"))
+	e.proxy.Recheck("s")
+	wsEchoes(t, c)
+
+	e.set("s", injectConfig("192.0.2.1", "B"))
+	e.proxy.Recheck("s")
+	wantEnded(t, map[string]<-chan struct{}{"the upstream WebSocket": ended})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, _, err := c.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("read on the revoked WebSocket = %v, want it closed", err)
+	}
+}
+
+func TestRecheckRequestInProgress(t *testing.T) {
+	e := newEnv(t)
+	started, ended := make(chan struct{}), make(chan struct{})
+	up := e.upstream(false, func(_ http.ResponseWriter, r *http.Request) {
+		defer close(ended)
+		io.ReadFull(r.Body, make([]byte, 4))
+		close(started)
+		io.Copy(io.Discard, r.Body)
+	})
+	e.set("s", injectConfig("127.0.0.1", "A"))
+	c := e.open("s")
+	go c.Write([]byte("POST " + up.URL + "/upload HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nping\r\n"))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the upload never reached the upstream")
+	}
+	e.set("s", injectConfig("192.0.2.1", "A"))
+	e.proxy.Recheck("s")
+	wantEnded(t, map[string]<-chan struct{}{"the client connection": c.served, "the upload": ended})
+	e.wantNoFlows()
+}
+
+func TestTrackAppliesPolicyStoredBeforeIt(t *testing.T) {
+	e := newEnv(t)
+	for host, want := range map[string]bool{"127.0.0.1": false, "192.0.2.1": true} {
+		e.set("s", credentialed(api.EgressRule{Host: "127.0.0.1"}))
+		ended := false
+		x := &exchange{p: e.proxy, session: "s", end: func() { ended = true }}
+		x.track(host, http.MethodConnect, nil, true)()
+		if ended != want {
+			t.Errorf("tracking a tunnel to %s ended it = %v, want %v", host, ended, want)
+		}
+	}
+	e.wantNoFlows()
 }

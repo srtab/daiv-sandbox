@@ -23,7 +23,7 @@ var (
 	errClosed      = fmt.Errorf("%w: client closed", ErrUnavailable)
 )
 
-func ServeLink(rw io.ReadWriteCloser, dialTimeout time.Duration) error {
+func ServeLink(rw io.ReadWriteCloser, dialTimeout time.Duration, f Filter) error {
 	sess, err := wire.ServerSession(rw)
 	if err != nil {
 		rw.Close()
@@ -38,7 +38,7 @@ func ServeLink(rw io.ReadWriteCloser, dialTimeout time.Duration) error {
 			}
 			return err
 		}
-		obs.Go("dialer connection", func() { handle(st, dialTimeout) })
+		obs.Go("dialer connection", func() { handle(st, dialTimeout, f) })
 	}
 }
 
@@ -73,8 +73,13 @@ func (c *Client) Close() error {
 	return sess.Close()
 }
 
-func (c *Client) Dial(ctx context.Context, hostport string) (net.Conn, error) {
-	if len(hostport) > maxRequestLine || strings.ContainsAny(hostport, "\r\n") {
+// Dial's named says that a policy rule names hostport's host exactly, which lets it resolve to a private address.
+func (c *Client) Dial(ctx context.Context, hostport string, named bool) (net.Conn, error) {
+	request := hostport
+	if named {
+		request = namedPrefix + hostport
+	}
+	if len(request) > maxRequestLine || strings.ContainsAny(hostport, " \r\n") {
 		return nil, errors.New("dialer: invalid target")
 	}
 	var lastErr error
@@ -92,14 +97,14 @@ func (c *Client) Dial(ctx context.Context, hostport string) (net.Conn, error) {
 			}
 			continue
 		}
-		return dialStream(ctx, st, hostport)
+		return dialStream(ctx, st, request)
 	}
 	return nil, fmt.Errorf("%w: %w", ErrUnavailable, lastErr)
 }
 
-func dialStream(ctx context.Context, st *yamux.Stream, hostport string) (net.Conn, error) {
+func dialStream(ctx context.Context, st *yamux.Stream, request string) (net.Conn, error) {
 	stop := context.AfterFunc(ctx, func() { st.SetDeadline(time.Unix(1, 0)) })
-	err := handshake(st, hostport)
+	err := handshake(st, request)
 	if !stop() || err != nil {
 		st.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {

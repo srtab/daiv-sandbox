@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -150,7 +151,8 @@ func run(cfg node.Config) error {
 	startReaper(ctx, cfg, m)
 	var announcer *node.Announcer
 	if len(cfg.Routers) > 0 {
-		announcer = node.NewAnnouncer(m, cfg, nil, &http.Client{})
+		node.WarnPlainHTTP(cfg)
+		announcer = node.NewAnnouncer(m, cfg, nil, nil)
 		obs.Go("announce", func() { announcer.Run(ctx) })
 		slog.Info("announcing", "routers", cfg.Routers, "url", cmp.Or(cfg.AdvertiseURL, "derived on the first announcement"),
 			"interval", cfg.AnnounceInterval)
@@ -252,5 +254,6 @@ func newProxy(ctx context.Context, cfg node.Config, store *egress.Store, d drive
 	if err != nil {
 		return nil, err
 	}
+	log.SetOutput(egress.DropUnsolicited(log.Writer()))
 	return egress.NewProxy(store, certPEM, keyPEM, dialer.NewClient(sup.Open).Dial, extraRoots)
 }

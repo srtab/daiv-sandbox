@@ -26,6 +26,11 @@ services:
       - daiv-sandbox-state:/var/lib/daiv-sandbox
     group_add:
       - "${DOCKER_GID:-991}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     stop_grace_period: 45s
     restart: unless-stopped
     deploy:

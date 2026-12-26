@@ -998,7 +998,9 @@ def internal_targets() -> list[str]:
 
 @pytest.mark.parametrize("intercept", ["all", "credentialed"])
 def test_s9_node_internals_unreachable(api, new_session, intercept):
-    sid = new_session(image=BENCH_IMAGE, egress={"policy": {"default": "allow", "intercept": intercept, "rules": []}})
+    upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-dev-egress")
+    policy = {"default": "allow", "intercept": intercept, "rules": [{"host": UPSTREAM}, {"host": upstream_ip}]}
+    sid = new_session(image=BENCH_IMAGE, egress={"policy": policy})
 
     rc, out = python(api, sid, PROXY_PROBE, json.dumps(internal_targets()), timeout=300)
     assert rc == 0, out
@@ -1014,6 +1016,5 @@ def test_s9_node_internals_unreachable(api, new_session, intercept):
     connect, code, body = curl(api, sid, f"{insecure} https://{UPSTREAM}/echo")
     assert (connect, code) == (200, 200), body
     if intercept == "credentialed":
-        upstream_ip = container_ip("daiv-sandbox-dev-upstream-1", "daiv-sandbox-dev-egress")
         connect, code, body = curl(api, sid, f"-k https://{upstream_ip}/echo")
         assert (connect, code) == (200, 200), body

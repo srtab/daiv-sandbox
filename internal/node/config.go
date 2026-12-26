@@ -1,12 +1,14 @@
 package node
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"math"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/srtab/daiv-sandbox/internal/dialer"
 	"github.com/srtab/daiv-sandbox/internal/envcfg"
 	"github.com/srtab/daiv-sandbox/internal/sessionid"
 )
@@ -32,6 +35,7 @@ var defaultBrowserImage = "daiv-sandbox-browser:dev"
 type Config struct {
 	Node, Listen, APIKey, Runtime, StateDir, FrameTapFile, AgentDelivery   string
 	CACertFile, CAKeyFile, UpstreamExtraCAFile, DialerImage, EgressNetwork string
+	EgressAllowPrivate, EgressInternal                                     []netip.Prefix
 
 	RunUID, RunGID                  int
 	PidsLimit                       int64
@@ -134,6 +138,8 @@ func LoadConfigUsed() (Config, []string, error) {
 		SentryTracesSampleRate: r.Rate("DAIV_SANDBOX_SENTRY_TRACES_SAMPLE_RATE"),
 		SentrySendDefaultPII:   r.Boolean("DAIV_SANDBOX_SENTRY_SEND_DEFAULT_PII", false),
 	}
+	c.EgressAllowPrivate = readPrefixes(&r, "DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS")
+	c.EgressInternal = readPrefixes(&r, "DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS")
 	c.LogLevel = r.Level("DAIV_SANDBOX_LOG_LEVEL")
 	if c.DockerConfig == "" {
 		c.DockerConfig = defaultDockerConfig()
@@ -166,6 +172,14 @@ func LoadConfigUsed() (Config, []string, error) {
 	return c, r.Used(), r.Err()
 }
 
+func readPrefixes(r *envcfg.Reader, name string) []netip.Prefix {
+	ps, err := dialer.ParsePrefixes(r.Str(name, ""))
+	if err != nil {
+		r.Fail("%s must list CIDR ranges: %v", name, err)
+	}
+	return ps
+}
+
 func splitList(v string) []string {
 	var out []string
 	for _, p := range strings.Split(v, ",") {
@@ -177,11 +191,14 @@ func splitList(v string) []string {
 }
 
 func validateAnnounce(r *envcfg.Reader, c *Config) {
-	for _, router := range c.Routers {
-		if _, _, err := net.SplitHostPort(router); err != nil {
-			r.Fail("DAIV_SANDBOX_ROUTERS entries must be host:port, got %q", router)
+	needsAdvertiseURL := false
+	for i, entry := range c.Routers {
+		router, err := parseRouter(entry)
+		if err != nil {
+			r.Fail("DAIV_SANDBOX_ROUTERS entry %d %v", i+1, err)
 			return
 		}
+		needsAdvertiseURL = needsAdvertiseURL || router.https()
 	}
 	if c.AdvertiseURL != "" {
 		if u, err := url.Parse(c.AdvertiseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -189,6 +206,58 @@ func validateAnnounce(r *envcfg.Reader, c *Config) {
 		}
 		return
 	}
+	if needsAdvertiseURL {
+		r.Fail("DAIV_SANDBOX_ADVERTISE_URL is required with an https URL in DAIV_SANDBOX_ROUTERS: " +
+			"the default is a plain http URL, and the routers send the API key to it")
+	}
+}
+
+type routerAddr struct {
+	host, port string
+	// Empty for a host:port entry, whose requests name the resolved address instead.
+	baseURL string
+}
+
+func (r routerAddr) https() bool { return strings.HasPrefix(r.baseURL, "https://") }
+
+func parseRouter(entry string) (routerAddr, error) {
+	scheme, _, found := strings.Cut(entry, "://")
+	defaultPort := map[string]string{"http": "80", "https": "443"}[strings.ToLower(scheme)]
+	if !found || defaultPort == "" {
+		host, port, err := net.SplitHostPort(entry)
+		if err != nil {
+			return routerAddr{}, fmt.Errorf("must be host:port or an http or https URL, got %q", entry)
+		}
+		return routerAddr{host: host, port: port}, nil
+	}
+	u, err := url.Parse(entry)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return routerAddr{}, errors.New("must be a URL with a host and no credentials, query or fragment")
+	}
+	return routerAddr{
+		host: u.Hostname(), port: cmp.Or(u.Port(), defaultPort), baseURL: strings.TrimRight(u.String(), "/"),
+	}, nil
+}
+
+// WarnPlainHTTP logs once the configured URLs that carry the API key off this host without TLS.
+func WarnPlainHTTP(c Config) {
+	var plain []string
+	for _, entry := range c.Routers {
+		if r, err := parseRouter(entry); err == nil && !r.https() && !isLoopback(r.host) {
+			plain = append(plain, entry)
+		}
+	}
+	if u, err := url.Parse(c.AdvertiseURL); err == nil && u.Scheme == "http" && !isLoopback(u.Hostname()) {
+		plain = append(plain, u.Redacted())
+	}
+	if len(plain) > 0 {
+		slog.Warn("the API key crosses the network in plain http: use https URLs in DAIV_SANDBOX_ROUTERS and "+
+			"DAIV_SANDBOX_ADVERTISE_URL, unless the network itself is encrypted", "plain", plain)
+	}
+}
+
+func isLoopback(host string) bool {
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
 // localAddrToward uses a UDP "connection" to the router, which sends no packet.
