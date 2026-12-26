@@ -354,6 +354,72 @@ func TestGrepGlobSkipsUnreadable(t *testing.T) {
 	eq(t, g.Matches[0].Path, "/workspace/tmp/a.py")
 }
 
+func TestGrepUnreadableDirectory(t *testing.T) {
+	a := newAgent(t)
+	put(t, a.ws, "tmp/locked/a.txt", "hidden\nshared\n")
+	put(t, a.ws, "tmp/public/b.txt", "shared\n")
+	lockDir := func(rel string) {
+		t.Helper()
+		dir := filepath.Join(a.ws.Root, rel)
+		if err := os.Chmod(dir, 0o111); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := os.ReadDir(dir); err == nil {
+			t.Skip("running as a user that bypasses directory permissions")
+		}
+	}
+	lockDir("tmp/locked")
+
+	s := pipeAttach(t, a)
+	grep := func(pattern string, exclude ...string) api.FsGrepResponse {
+		t.Helper()
+		req := api.FsGrepRequest{Pattern: pattern, Path: "/workspace/tmp", Exclude: exclude}
+		var g api.FsGrepResponse
+		if err := call(t, s, wire.OpFsGrep, req, &g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	const warning = "skipped 1 directory that could not be read, such as /workspace/tmp/locked"
+	g := grep("hidden")
+	eq(t, len(g.Matches), 0)
+	eq(t, code(g.Error), "exec_failed")
+	eq(t, g.Error.Message, warning+"; no other file matches")
+
+	g = grep("shared")
+	eq(t, len(g.Matches), 1)
+	eq(t, g.Matches[0].Path, "/workspace/tmp/public/b.txt")
+	eq(t, code(g.Error), "exec_failed")
+	eq(t, g.Error.Message, warning)
+	eq(t, g.Truncated, false)
+
+	g = grep("shared", "locked")
+	eq(t, len(g.Matches), 1)
+	eq(t, code(g.Error), "")
+
+	put(t, a.ws, "tmp/public/many.txt", strings.Repeat("shared\n", grepMatchCap))
+	g = grep("shared", "locked")
+	eq(t, len(g.Matches), grepMatchCap)
+	eq(t, g.Truncated, true)
+	eq(t, code(g.Error), "")
+
+	put(t, a.ws, "tmp/public/private/c.txt", "hidden\n")
+	lockDir("tmp/public/private")
+	if err := os.Chmod(filepath.Join(a.ws.Root, "tmp/public/many.txt"), 0); err != nil {
+		t.Fatal(err)
+	}
+	g = grep("shared")
+	eq(t, len(g.Matches), 1)
+	eq(t, code(g.Error), "exec_failed")
+	eq(t, g.Error.Message, "skipped 1 file(s) that could not be read, such as /workspace/tmp/public/many.txt; "+
+		"skipped 2 directories that could not be read, such as /workspace/tmp/locked")
+}
+
 func TestGrepInvalidPattern(t *testing.T) {
 	w := newWS(t)
 	put(t, w, "tmp/a.txt", "x\n")

@@ -137,13 +137,18 @@ func anyMatch(res []*regexp.Regexp, name string) bool {
 	return false
 }
 
-func (w *Workspace) walk(root string, prune []*regexp.Regexp, fn func(rel string, d fs.DirEntry) error) error {
+func (w *Workspace) walk(root string, prune []*regexp.Regexp, onDirError func(rel string), fn func(rel string, d fs.DirEntry) error) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
+			if d == nil || !d.IsDir() {
+				return nil
 			}
-			return nil
+			if onDirError != nil {
+				if rel, err := filepath.Rel(root, p); err == nil {
+					onDirError(filepath.ToSlash(rel))
+				}
+			}
+			return fs.SkipDir
 		}
 		if p == root {
 			return nil
