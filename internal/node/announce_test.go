@@ -53,12 +53,6 @@ func (s *routerStub) got() []api.NodeAnnouncement {
 	return append([]api.NodeAnnouncement(nil), s.posts...)
 }
 
-func (s *routerStub) setStatus(code int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.status = code
-}
-
 func serveStub(t *testing.T, l net.Listener) (*routerStub, string) {
 	t.Helper()
 	s := &routerStub{}

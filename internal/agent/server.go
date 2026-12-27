@@ -41,7 +41,7 @@ type Agent struct {
 	cfg   Config
 	ws    *Workspace
 	execs *Execs
-	ops   map[string]op
+	ops   map[wire.Op]op
 
 	seedMu      sync.Mutex
 	egressSlots chan struct{}
@@ -76,13 +76,15 @@ func New(cfg Config) *Agent {
 		ready:       make(chan struct{}),
 	}
 	if cfg.Browser {
-		a.ops = map[string]op{
+		//exhaustive:ignore
+		a.ops = map[wire.Op]op{
 			wire.OpPing: {fn: pingOp},
 			wire.OpDial: {stream: dialOp},
 		}
 		return a
 	}
-	a.ops = map[string]op{
+	//exhaustive:ignore
+	a.ops = map[wire.Op]op{
 		wire.OpPing:      {fn: pingOp},
 		wire.OpDial:      {stream: dialOp},
 		wire.OpFsLs:      {fn: plain(a.ws.Ls)},
@@ -157,7 +159,7 @@ func (a *Agent) acceptAttaches(ctx context.Context, ln net.Listener) error {
 		c, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
-				return nil
+				return nil //nolint:nilerr // Run closed the listener because ctx ended
 			}
 			if errors.Is(err, net.ErrClosed) {
 				return err
@@ -175,7 +177,7 @@ func (a *Agent) acceptAttaches(ctx context.Context, ln net.Listener) error {
 }
 
 func pause(ctx context.Context) {
-	t := time.NewTimer(100 * time.Millisecond)
+	t := time.NewTimer(100 * time.Millisecond) //nolint:gocritic // a warped clock only changes the retry pace
 	defer t.Stop()
 	select {
 	case <-ctx.Done():
@@ -323,7 +325,7 @@ func (a *Agent) fsWrite(raw json.RawMessage, in io.Reader) (any, io.Reader, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	return a.ws.Write(args.Path, uint32(args.Mode), in), nil, nil
+	return a.ws.Write(args.Path, uint32(args.Mode&0o7777), in), nil, nil
 }
 
 func (a *Agent) execStart(raw json.RawMessage, _ io.Reader) (any, io.Reader, error) {

@@ -1186,53 +1186,96 @@ func TestWebSocketFrameSentWithHandshake(t *testing.T) {
 	}
 }
 
-func TestWebSocketRelayEndsWithSession(t *testing.T) {
-	e := newEnv(t)
-	release := make(chan struct{})
-	up := e.upstream(false, func(w http.ResponseWriter, r *http.Request) {
-		conn, brw, err := http.NewResponseController(w).Hijack()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		brw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
-		brw.Flush()
-		<-release
-	})
-	t.Cleanup(func() { close(release) })
-	e.set("s", injectConfig("127.0.0.1", "A"))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	a, b := net.Pipe()
-	defer a.Close()
-	served := make(chan struct{})
-	go func() {
-		e.proxy.ServeConn(ctx, "s", b)
-		close(served)
-	}()
-	go a.Write([]byte("GET " + up.URL + "/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"))
-	a.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if resp, err := http.ReadResponse(bufio.NewReader(a), nil); err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
-		t.Fatalf("handshake = %v %v, want 101", resp, err)
+// stuckUpstream answers a websocket handshake and nothing else, and reads no further than the request's head.
+func (e *testEnv) stuckUpstream() (hostport string) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		e.t.Fatal(err)
 	}
-	chunk := make([]byte, 64<<10)
-	for sent := 0; ; sent += len(chunk) {
-		if sent > 64<<20 {
-			t.Fatal("the upstream never pushed back")
+	e.t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			e.t.Cleanup(func() { c.Close() })
+			go func() {
+				req, err := http.ReadRequest(bufio.NewReader(io.LimitReader(c, 4096)))
+				if err == nil && req.URL.Path == "/ws" {
+					io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+				}
+			}()
 		}
-		a.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
-		if _, err := a.Write(chunk); err != nil {
-			if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+	}()
+	return ln.Addr().String()
+}
+
+func TestEveryRelayEndsWithItsSession(t *testing.T) {
+	const upload = "POST /up HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1000000000\r\n\r\n"
+	connect := func(up string) string { return "CONNECT " + up + " HTTP/1.1\r\n\r\n" }
+	for name, mode := range map[string]struct {
+		host   string // the one the policy injects into
+		open   func(up string) string
+		status int
+		then   string
+	}{
+		"websocket": {"127.0.0.1", func(up string) string {
+			return "GET http://" + up + "/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"
+		}, 101, ""},
+		"upload": {"127.0.0.1", func(up string) string {
+			return strings.Replace(upload, "/up", "http://"+up+"/up", 1)
+		}, 0, ""},
+		"tunnel":             {"other.test", connect, 200, ""},
+		"intercepted tunnel": {"127.0.0.1", connect, 200, upload},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			up := e.stuckUpstream()
+			cfg := injectConfig(mode.host, "A")
+			cfg.Policy.Default = "allow"
+			e.set("s", cfg)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			a, b := net.Pipe()
+			defer a.Close()
+			served := make(chan struct{})
+			go func() {
+				e.proxy.ServeConn(ctx, "s", b)
+				close(served)
+			}()
+			a.SetDeadline(time.Now().Add(10 * time.Second))
+			if _, err := io.WriteString(a, mode.open(up)); err != nil {
 				t.Fatal(err)
 			}
-			t.Logf("relay blocked after about %d KiB", sent>>10)
-			break
-		}
-	}
-	cancel()
-	select {
-	case <-served:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the relay outlived its session")
+			if mode.status != 0 {
+				resp, err := http.ReadResponse(bufio.NewReader(a), nil)
+				if err != nil || resp.StatusCode != mode.status {
+					t.Fatalf("opening = %v, %v; want %d", resp, err, mode.status)
+				}
+			}
+			if _, err := io.WriteString(a, mode.then); err != nil {
+				t.Fatal(err)
+			}
+			chunk := make([]byte, 64<<10)
+			for sent := 0; ; sent += len(chunk) {
+				if sent > 64<<20 {
+					t.Fatal("the upstream never pushed back")
+				}
+				a.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+				if _, err := a.Write(chunk); err != nil {
+					if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+						t.Fatal(err)
+					}
+					break
+				}
+			}
+			cancel()
+			select {
+			case <-served:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the relay outlived its session")
+			}
+		})
 	}
 }

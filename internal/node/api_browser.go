@@ -172,7 +172,8 @@ func browserFault(r *http.Request, err error, failed string) error {
 	case errors.As(err, &he), errors.As(err, &fault), errors.Is(err, ErrBusy), errors.Is(err, ErrSessionNotFound),
 		r.Context().Err() != nil:
 		return err
-	case errors.Is(err, driver.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, driver.ErrUnavailable), errors.Is(err, driver.ErrNotFound),
+		errors.Is(err, ErrBrowserNotRunning), errors.Is(err, context.DeadlineExceeded):
 		slog.Warn("browser unavailable", "method", r.Method, "path", r.URL.Path, "error", err)
 		return detailError(http.StatusServiceUnavailable, "browser unavailable")
 	}
@@ -186,7 +187,7 @@ func readStartForm(w http.ResponseWriter, r *http.Request) (startForm, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxExtensionBytes+maxBrowserRequest+formOverhead)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return f, nil
+		return f, nil //nolint:nilerr // parse answers 422 for the missing request field
 	}
 	for {
 		p, err := mr.NextPart()

@@ -1,8 +1,11 @@
 package router
 
 import (
+	"maps"
+	"math/rand/v2"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -147,6 +150,63 @@ func TestTableTiesBreakByNameAndReserveSpreads(t *testing.T) {
 	}
 	if p := tb.pick(false); p != tb.nodes["b"].proxy {
 		t.Fatal("pick without reserve must not change counts: want b (b and c tie at 3, a has 4)")
+	}
+}
+
+// Every batch of concurrent placements ends as placing one by one on the least loaded live node would.
+func TestPlacementModel(t *testing.T) {
+	type model struct {
+		sessions int
+		draining bool
+		seen     time.Time
+	}
+	for seed := range uint64(300) {
+		rng := rand.New(rand.NewPCG(seed, 0))
+		clock := &fakeClock{t: t0}
+		tb := newTestTable(clock)
+		nodes := map[string]*model{}
+		for step := range 30 {
+			for range rng.IntN(3) {
+				name := string(rune('a' + rng.IntN(4)))
+				m := &model{rng.IntN(6), rng.IntN(5) == 0, clock.Now()}
+				nodes[name] = m
+				announceTo(t, tb, name, m.sessions, m.draining)
+			}
+			clock.Advance(time.Duration(rng.IntN(8)) * time.Second)
+			batch := rng.IntN(12)
+			want := map[string]int{}
+			for range batch {
+				best := ""
+				for _, name := range slices.Sorted(maps.Keys(nodes)) {
+					n := nodes[name]
+					live := !n.draining && clock.Now().Sub(n.seen) <= liveIntervals*testInterval
+					if live && (best == "" || n.sessions < nodes[best].sessions) {
+						best = name
+					}
+				}
+				want[best]++
+				if best != "" {
+					nodes[best].sessions++
+				}
+			}
+			placed := make([]*httputil.ReverseProxy, batch)
+			var wg sync.WaitGroup
+			for i := range placed {
+				wg.Go(func() { placed[i] = tb.pick(true) })
+			}
+			wg.Wait()
+			names := map[*httputil.ReverseProxy]string{nil: ""}
+			for name, n := range tb.nodes {
+				names[n.proxy] = name
+			}
+			got := map[string]int{}
+			for _, p := range placed {
+				got[names[p]]++
+			}
+			if !maps.Equal(got, want) {
+				t.Fatalf("seed %d, step %d: placed %v, want %v", seed, step, got, want)
+			}
+		}
 	}
 }
 

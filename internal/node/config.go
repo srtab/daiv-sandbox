@@ -16,6 +16,7 @@ import (
 
 	"github.com/srtab/daiv-sandbox/internal/envcfg"
 	"github.com/srtab/daiv-sandbox/internal/sessionid"
+	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
 const (
@@ -106,7 +107,7 @@ func LoadConfigUsed() (Config, []string, error) {
 		LinkKeepAlive:       r.PositiveSeconds("DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS", 15),
 		LinkWriteTimeout:    r.PositiveSeconds("DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS", 10),
 		DefaultCpus:         r.NonNegativeFloat("DAIV_SANDBOX_DEFAULT_CPUS", 2),
-		CommandTimeout:      time.Duration(r.Int("DAIV_SANDBOX_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
+		CommandTimeout:      wire.Seconds(r.Int32("DAIV_SANDBOX_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)),
 		BrowserImage:        r.Str("DAIV_SANDBOX_BROWSER_IMAGE", defaultBrowserImage),
 		BrowserStartTimeout: r.PositiveSeconds("DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS", 20),
 		// docs/rewrite/evidence/round2/browser-pids.json

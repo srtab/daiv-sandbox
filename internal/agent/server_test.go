@@ -98,7 +98,7 @@ func ctx10s(t *testing.T) context.Context {
 	return ctx
 }
 
-func call(t *testing.T, s *yamux.Session, op string, args, out any) error {
+func call(t *testing.T, s *yamux.Session, op wire.Op, args, out any) error {
 	t.Helper()
 	return wire.Call(ctx10s(t), s, op, args, out)
 }
@@ -408,7 +408,7 @@ func TestSocketPermissions(t *testing.T) {
 	ping(t, dialAttach(t, a))
 }
 
-func sendTruncated(t *testing.T, s *yamux.Session, op string, args any, payload []byte) wire.Response {
+func sendTruncated(t *testing.T, s *yamux.Session, op wire.Op, args any, payload []byte) wire.Response {
 	t.Helper()
 	st, err := s.OpenStream()
 	if err != nil {
@@ -478,5 +478,51 @@ func TestUnknownOpDrainsBody(t *testing.T) {
 	body := bytes.NewReader(bytes.Repeat([]byte("x"), 3<<20))
 	if err := wire.CallWithBody(ctx10s(t), s, "bogus", nil, body, nil); remoteCode(err) != wire.CodeUnknownOp {
 		t.Fatalf("got %v, want code %q", err, wire.CodeUnknownOp)
+	}
+}
+
+// An upload cut off by a broken link must leave the workspace as it was, for every op that takes a body.
+func TestEveryTruncatedBodyChangesNothing(t *testing.T) {
+	//exhaustive:ignore
+	args := map[wire.Op]any{
+		wire.OpFsWrite: wire.FsWriteArgs{Path: "/workspace/repo/f.txt"},
+		wire.OpSeed:    wire.SeedArgs{Kind: "repo"},
+	}
+	bodies := map[string][]byte{"text": []byte("partial"), "tar": newTar(t).file("a.txt", "a", 0).bytes()}
+	a := newAgent(t)
+	s := pipeAttach(t, a)
+	files := func() (names []string) {
+		err := filepath.WalkDir(a.cfg.WorkspaceRoot, func(p string, e os.DirEntry, err error) error {
+			if err == nil && !e.IsDir() {
+				names = append(names, p)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names
+	}
+	before := files()
+	for name, o := range a.ops {
+		if !o.readsBody {
+			continue
+		}
+		arg, ok := args[name]
+		if !ok {
+			t.Errorf("give this test arguments for %s", name)
+			continue
+		}
+		for kind, body := range bodies {
+			resp := sendTruncated(t, s, name, arg, body)
+			var result struct{ Error *api.FsError }
+			_ = json.Unmarshal(resp.Result, &result)
+			if resp.OK && result.Error == nil {
+				t.Errorf("%s took a truncated %s body: %+v", name, kind, resp)
+			}
+			if after := files(); !slices.Equal(before, after) {
+				t.Errorf("%s with a truncated %s body left %v, want %v", name, kind, after, before)
+			}
+		}
 	}
 }

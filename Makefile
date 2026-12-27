@@ -2,6 +2,9 @@ GO_RUN = docker run --rm --init -u $(shell id -u):$(shell id -g) -e HOME=/tmp -e
 	-v $(CURDIR):/src -w /src -v daiv-sandbox-go:/go
 GO_IMAGE = golang:1.27-trixie
 GO = $(GO_RUN) $(GO_IMAGE)
+GOLANGCI_IMAGE = golangci/golangci-lint:v2.16.0
+# golangci-lint's cache does not notice a change to the rules, so each version of them gets its own.
+LINT_RULES = $(shell cat .golangci.yml scripts/lint/rules.go | cksum | cut -d' ' -f1)
 # A local gofmt when there is one (DAIV's sandbox has no Docker), else the Go image's.
 GOFMT = $(if $(shell command -v gofmt 2>/dev/null),gofmt,$(GO) gofmt)
 DOCKER_SOCK = /var/run/docker.sock
@@ -28,7 +31,7 @@ export DOCKER_GID SANDBOX_URL E2E_TARGET DAIV_SANDBOX_RUNTIME DAIV_SANDBOX_AGENT
 	DAIV_SANDBOX_BROWSER_IMAGE DAIV_SANDBOX_BROWSER_PIDS_LIMIT DAIV_SANDBOX_LOG_LEVEL DAIV_SANDBOX_REAPER_ENABLED DAIV_SANDBOX_REAPER_INTERVAL_SECONDS \
 	DAIV_SANDBOX_SESSION_GRACE_SECONDS DAIV_SANDBOX_MAX_STOPPED_SESSIONS DAIV_SANDBOX_RUNNING_SESSION_MAX_IDLE_SECONDS
 
-.PHONY: get build test unit lint fmt vet lint-fix check-names check-deploy check-docs fuzz test-docker docker-free images bench-images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
+.PHONY: get build test unit lint golangci check-dockerfiles fmt vet lint-fix check-names check-deploy check-docs fuzz test-docker docker-free images bench-images check-images up down recreate-node-a fault-up fault-rm e2e smoke contract ca
 
 get:
 	@test -n "$(PKG)" || { echo "PKG is required: make get PKG=<module>@<version>" >&2; exit 2; }
@@ -43,11 +46,18 @@ test:
 unit:
 	uv run --all-extras pytest tests/unit -q
 
-lint: check-names
+lint: check-names golangci check-dockerfiles
 	$(GO) sh -c 'test -z "$$(gofmt -l .)" && go vet ./...'
 	$(GO) sh -c 'if go list -deps ./cmd/daiv-agent | grep -E "getsentry|/internal/obs"; then \
 		echo "cmd/daiv-agent must not depend on sentry or internal/obs" >&2; exit 1; fi'
 	uv run --python 3.13 --no-project -- python -m py_compile browser/launch.py browser/save_tabs.py
+	uv run --python 3.9 --no-project -- python -I -c "import runpy; runpy.run_path('deploy/smoke.py')"
+
+golangci:
+	$(GO_RUN) -e GOCACHE=/go/build-cache -e GOLANGCI_LINT_CACHE=/go/golangci-lint/$(LINT_RULES) $(GOLANGCI_IMAGE) golangci-lint run ./...
+
+check-dockerfiles:
+	set -e; for f in Dockerfile browser/Dockerfile testinfra/Dockerfile; do docker build --quiet --check -f $$f .; done
 
 fmt:
 	$(GOFMT) -w .

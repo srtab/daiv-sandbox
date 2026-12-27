@@ -8,3 +8,11 @@ if [ -n "$hits" ]; then
 	echo "check-names: poc names are left" >&2
 	exit 1
 fi
+# A path in someone's home directory works on their machine only; the listed users are the containers'.
+homes=$(git grep -nIoE '(/home|/Users)/[A-Za-z0-9._-]+/' -- ':!docs/rewrite' ':!CHANGELOG.md' |
+	grep -vE '/home/(app|bench|browser|daiv-sandbox)/$')
+if [ -n "$homes" ]; then
+	printf '%s\n' "$homes" >&2
+	echo "check-names: paths in a home directory" >&2
+	exit 1
+fi

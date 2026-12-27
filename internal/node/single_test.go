@@ -1,6 +1,7 @@
 package node
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -99,5 +100,26 @@ func TestCheckSingleEarliestStays(t *testing.T) {
 	}
 	if err := CheckSingle("b", "n", "", []driver.NodeService{{ID: "c", Node: "n", Started: t1}}); err == nil {
 		t.Error("own container not listed: another sandboxd on the node must still conflict")
+	}
+}
+
+func TestExactlyOneSandboxdStays(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	for seed := range uint64(500) {
+		rng := rand.New(rand.NewPCG(seed, 0))
+		all := make([]driver.NodeService, 2+rng.IntN(3))
+		for i := range all {
+			all[i] = driver.NodeService{ID: string(rune('a' + i)), Node: "n", Started: t0.Add(time.Duration(rng.IntN(3)) * time.Second)}
+		}
+		rng.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
+		var stay []string
+		for _, s := range all {
+			if CheckSingle(s.ID, "n", "", all) == nil {
+				stay = append(stay, s.ID)
+			}
+		}
+		if len(stay) != 1 {
+			t.Fatalf("%v stay of %+v, want one", stay, all)
+		}
 	}
 }
