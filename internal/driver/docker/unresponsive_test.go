@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,28 +41,141 @@ func unresponsiveDaemon(t *testing.T) *client.Client {
 	return c
 }
 
-func TestUnresponsiveDaemonIsUnavailable(t *testing.T) {
-	d := &Driver{c: unresponsiveDaemon(t), apiTimeout: 100 * time.Millisecond, callTimeout: time.Hour}
-	calls := map[string]func(context.Context) error{
-		"Inspect":        func(ctx context.Context) error { _, err := d.Inspect(ctx, "abc"); return err },
-		"Start":          func(ctx context.Context) error { return d.Start(ctx, "abc") },
-		"List":           func(ctx context.Context) error { _, err := d.List(ctx, "node-a"); return err },
-		"ListBrowsers":   func(ctx context.Context) error { _, err := d.ListBrowsers(ctx, "node-a"); return err },
-		"ListWorkspaces": func(ctx context.Context) error { _, err := d.ListWorkspaces(ctx, "node-a"); return err },
+// callerBounded names the methods that run as long as their caller's context allows, with the reason.
+var callerBounded = map[string]string{
+	"ExecRoot":  "runs a command of unknown length",
+	"ExecAs":    "runs a command of unknown length",
+	"Attach":    "the node bounds each attach",
+	"PullImage": "bounded by the pull timeout",
+}
+
+// startupOnly names the methods whose failure stops sandboxd, so nothing tells their errors apart.
+var startupOnly = map[string]bool{"Runtimes": true, "DaemonName": true, "SelfImage": true, "SelfNetworks": true}
+
+// driverCalls calls every driver.Driver method; returnsInTime fails when one is missing.
+func driverCalls(d *Driver, image string) map[string]func(context.Context) error {
+	files := []driver.InitFile{{Path: "/f", Mode: 0o644, Content: []byte("x")}}
+	return map[string]func(context.Context) error{
+		"Runtimes":         func(ctx context.Context) error { _, err := d.Runtimes(ctx); return err },
+		"DaemonName":       func(ctx context.Context) error { _, err := d.DaemonName(ctx); return err },
+		"ListNodeServices": func(ctx context.Context) error { _, err := d.ListNodeServices(ctx); return err },
+		"EnsureAgent": func(ctx context.Context) error {
+			_, err := d.EnsureAgent(ctx, "v1", map[string][]byte{"daiv-agent": []byte("x")})
+			return err
+		},
+		"Create": func(ctx context.Context) error {
+			_, err := d.Create(ctx, driver.SandboxSpec{Image: image})
+			return err
+		},
+		"Start":   func(ctx context.Context) error { return d.Start(ctx, "sbx") },
+		"Stop":    func(ctx context.Context) error { return d.Stop(ctx, "sbx", time.Second) },
+		"Remove":  func(ctx context.Context) error { return d.Remove(ctx, "sbx", true) },
+		"Inspect": func(ctx context.Context) error { _, err := d.Inspect(ctx, "hang"); return err },
+		"List":    func(ctx context.Context) error { _, err := d.List(ctx, "node-a"); return err },
+		"ExecRoot": func(ctx context.Context) error {
+			_, _, err := d.ExecRoot(ctx, "sbx", []string{"true"}, nil)
+			return err
+		},
+		"Attach":  func(ctx context.Context) error { _, err := d.Attach(ctx, "sbx"); return err },
+		"Pause":   func(ctx context.Context) error { return d.Pause(ctx, "sbx") },
+		"Unpause": func(ctx context.Context) error { return d.Unpause(ctx, "sbx") },
+		"CreateBrowser": func(ctx context.Context) error {
+			_, err := d.CreateBrowser(ctx, driver.BrowserSpec{Image: image})
+			return err
+		},
+		"FindBrowser":   func(ctx context.Context) error { _, err := d.FindBrowser(ctx, "node-a", "s"); return err },
+		"StartBrowser":  func(ctx context.Context) error { return d.StartBrowser(ctx, "brw") },
+		"StopBrowser":   func(ctx context.Context) error { return d.StopBrowser(ctx, "brw", time.Second) },
+		"RemoveBrowser": func(ctx context.Context) error { return d.RemoveBrowser(ctx, "brw") },
+		"UpdateBrowser": func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1, 1) },
+		"ExecAs": func(ctx context.Context) error {
+			_, _, _, err := d.ExecAs(ctx, "brw", "browser", []string{"true"})
+			return err
+		},
+		"CopyFiles":       func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
+		"PathExists":      func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
+		"ImagePresent":    func(ctx context.Context) error { _, err := d.ImagePresent(ctx, "hang"); return err },
+		"PullImage":       func(ctx context.Context) error { return d.PullImage(ctx, image) },
+		"ListBrowsers":    func(ctx context.Context) error { _, err := d.ListBrowsers(ctx, "node-a"); return err },
+		"ListWorkspaces":  func(ctx context.Context) error { _, err := d.ListWorkspaces(ctx, "node-a"); return err },
+		"RemoveWorkspace": func(ctx context.Context) error { return d.RemoveWorkspace(ctx, "ws") },
+		"EnsureDialer": func(ctx context.Context) error {
+			_, err := d.EnsureDialer(ctx, driver.DialerSpec{Image: image, Node: "node-a", Network: "bridge"})
+			return err
+		},
+		"AttachDialer": func(ctx context.Context) error { _, err := d.AttachDialer(ctx, "dlr"); return err },
+		"RemoveDialer": func(ctx context.Context) error { return d.RemoveDialer(ctx, "dlr") },
+		"SelfImage":    func(ctx context.Context) error { _, err := d.SelfImage(ctx, "hang"); return err },
+		"SelfNetworks": func(ctx context.Context) error { _, err := d.SelfNetworks(ctx, "hang"); return err },
 	}
-	for name, call := range calls {
+}
+
+// returnsInTime fails unless every method of driver.Driver gives up on a daemon that stopped answering.
+func returnsInTime(t *testing.T, d *Driver) {
+	calls := driverCalls(d, "img")
+	methods := reflect.TypeFor[driver.Driver]()
+	for i := range methods.NumMethod() {
+		name := methods.Method(i).Name
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			call, ok := calls[name]
+			if !ok {
+				t.Fatal("add this method to driverCalls")
+			}
+			ctx := context.Background()
+			if callerBounded[name] != "" {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
+				defer cancel()
+			}
 			done := make(chan error, 1)
-			go func() { done <- call(context.Background()) }()
+			go func() { done <- call(ctx) }()
 			select {
 			case err := <-done:
-				if !errors.Is(err, driver.ErrUnavailable) {
+				if err == nil || errors.Is(err, driver.ErrNotFound) {
+					t.Fatalf("err = %v on a daemon that never answers", err)
+				}
+				if !startupOnly[name] && !errors.Is(err, driver.ErrUnavailable) {
 					t.Fatalf("err = %v, want ErrUnavailable", err)
 				}
 			case <-time.After(5 * time.Second):
 				t.Fatal("hung on a daemon that never answers")
 			}
 		})
+	}
+}
+
+func TestUnresponsiveDaemonIsUnavailable(t *testing.T) {
+	returnsInTime(t, &Driver{
+		c: unresponsiveDaemon(t), apiTimeout: 100 * time.Millisecond, callTimeout: 200 * time.Millisecond, pullTimeout: time.Hour,
+	})
+}
+
+// An error outside the driver's own ones answers 500, which a client does not retry.
+func TestEveryDriverErrorIsClassified(t *testing.T) {
+	known := []error{driver.ErrNotFound, driver.ErrUnavailable, driver.ErrImageUnavailable}
+	for name, answer := range map[string]http.HandlerFunc{
+		"500":  func(w http.ResponseWriter, _ *http.Request) { http.Error(w, `{"message":"boom"}`, 500) },
+		"404":  func(w http.ResponseWriter, _ *http.Request) { http.Error(w, `{"message":"No such object"}`, 404) },
+		"409":  func(w http.ResponseWriter, _ *http.Request) { http.Error(w, `{"message":"conflict"}`, 409) },
+		"junk": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) },
+	} {
+		srv := httptest.NewServer(answer)
+		t.Cleanup(srv.Close)
+		c, err := client.NewClientWithOpts(client.WithHost("tcp://"+srv.Listener.Addr().String()), client.WithVersion("1.45"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		d := &Driver{c: c, apiTimeout: time.Second, callTimeout: time.Second, pullTimeout: time.Second}
+		for _, image := range []string{"img", "::not a reference::"} {
+			for method, call := range driverCalls(d, image) {
+				err := call(context.Background())
+				if err != nil && !startupOnly[method] && !slices.ContainsFunc(known, func(k error) bool { return errors.Is(err, k) }) {
+					t.Errorf("daemon answers %s: %s(%s) = %v, which is none of the driver's errors", name, method, image, err)
+				}
+			}
+		}
 	}
 }
 
@@ -129,10 +245,15 @@ func probeThenHangDaemon(t *testing.T) *client.Client {
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		switch {
+		case strings.Contains(p, "/hang/"):
+			<-r.Context().Done()
 		case strings.Contains(p, "/containers/") && strings.HasSuffix(p, "/json"):
 			kind := kindSandbox
 			if strings.Contains(p, "/containers/brw") {
 				kind = kindBrowser
+			}
+			if strings.Contains(p, "/containers/dlr") {
+				kind = kindDialer
 			}
 			_, _ = w.Write([]byte(`{"Id":"abc","Config":{"Labels":{"` + labelKind + `":"` + kind + `"}},"State":{"Running":true}}`))
 		case strings.Contains(p, "/images/") && strings.HasSuffix(p, "/json"):
@@ -158,46 +279,24 @@ func probeThenHangDaemon(t *testing.T) *client.Client {
 }
 
 func TestHungDockerCallIsBoundedByCallTimeout(t *testing.T) {
-	d := &Driver{
-		c: probeThenHangDaemon(t), apiTimeout: time.Hour, callTimeout: 100 * time.Millisecond, pullTimeout: time.Hour,
-	}
-	files := []driver.InitFile{{Path: "/f", Mode: 0o644, Content: []byte("x")}}
-	calls := map[string]func(context.Context) error{
-		"EnsureAgent": func(ctx context.Context) error {
-			_, err := d.EnsureAgent(ctx, "v1", map[string][]byte{"daiv-agent": []byte("x")})
-			return err
-		},
-		"Create": func(ctx context.Context) error {
-			_, err := d.Create(ctx, driver.SandboxSpec{Image: "img"})
-			return err
-		},
-		"Start":   func(ctx context.Context) error { return d.Start(ctx, "sbx") },
-		"Stop":    func(ctx context.Context) error { return d.Stop(ctx, "sbx", time.Second) },
-		"Pause":   func(ctx context.Context) error { return d.Pause(ctx, "sbx") },
-		"Unpause": func(ctx context.Context) error { return d.Unpause(ctx, "sbx") },
-		"Remove":  func(ctx context.Context) error { return d.Remove(ctx, "sbx", true) },
-		"CreateBrowser": func(ctx context.Context) error {
-			_, err := d.CreateBrowser(ctx, driver.BrowserSpec{Image: "img"})
-			return err
-		},
-		"StartBrowser":    func(ctx context.Context) error { return d.StartBrowser(ctx, "brw") },
-		"StopBrowser":     func(ctx context.Context) error { return d.StopBrowser(ctx, "brw", time.Second) },
-		"RemoveBrowser":   func(ctx context.Context) error { return d.RemoveBrowser(ctx, "brw") },
-		"UpdateBrowser":   func(ctx context.Context) error { return d.UpdateBrowser(ctx, "brw", 1<<20, 1, 1) },
-		"CopyFiles":       func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
-		"PathExists":      func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
-		"RemoveWorkspace": func(ctx context.Context) error { return d.RemoveWorkspace(ctx, "ws") },
-	}
-	for name, call := range calls {
+	returnsInTime(t, &Driver{
+		c: probeThenHangDaemon(t), apiTimeout: 100 * time.Millisecond, callTimeout: 200 * time.Millisecond, pullTimeout: time.Hour,
+	})
+}
+
+// A change cut off at the shorter API timeout would fail while the daemon still works on it.
+func TestOnlyLookupsUseTheAPITimeout(t *testing.T) {
+	lookups := []string{"FindBrowser", "ImagePresent", "Inspect", "List", "ListBrowsers", "ListWorkspaces"}
+	d := &Driver{c: probeThenHangDaemon(t), apiTimeout: time.Hour, callTimeout: 100 * time.Millisecond, pullTimeout: 100 * time.Millisecond}
+	for name, call := range driverCalls(d, "img") {
+		if callerBounded[name] != "" || slices.Contains(lookups, name) {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
-			done := make(chan error, 1)
-			go func() { done <- call(context.Background()) }()
-			select {
-			case err := <-done:
-				if !errors.Is(err, driver.ErrUnavailable) {
-					t.Fatalf("err = %v, want ErrUnavailable", err)
-				}
-			case <-time.After(2 * time.Second):
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if _ = call(ctx); ctx.Err() != nil {
 				t.Fatal("not bounded by the call timeout")
 			}
 		})

@@ -31,13 +31,20 @@ CHECKS = [
 SID = "node-a." + "c" * 64
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 LIVE = [{"name": "node-a", "state": "live", "version": "v1", "sessions": 0}]
-DEVTOOLS_REPLY = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}"
+CDP_REPLIES = {
+    "ok": b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}",
+    "not_found": b"HTTP/1.1 404 Not Found\r\n\r\n",
+    "junk": b"SSH-2.0-OpenSSH_10.0\r\n",
+}
+CLOSE_FRAME = (0x88, (1000).to_bytes(2, "big"))
 
 
 class Fake:
     def __init__(self) -> None:
         self.overrides: dict[tuple[str, str], int] = {}
         self.truncated: set[tuple[str, str]] = set()
+        self.fail_at = 0
+        self.fault = ""
         self.calls: list[tuple[str, str]] = []
         self.keys: set[str] = set()
         self.listings: list[list[dict]] = []
@@ -68,6 +75,13 @@ def fake_router():
             self.end_headers()
             self.wfile.write(body)
 
+        def truncate(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"secret-echo')
+            self.close_connection = True
+
         def handle_any(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             self.rfile.read(length)
@@ -75,18 +89,20 @@ def fake_router():
             fake.keys.add(key)
             path = self.path
             fake.calls.append((self.command, path))
+            if len(fake.calls) == fake.fail_at:
+                if fake.fault == "error":
+                    return self.reply(500, {"detail": "secret-echo"})
+                if fake.fault == "truncated":
+                    return self.truncate()
+                self.close_connection = True
+                return None
             if path.endswith("/browser/cdp"):
                 return self.cdp()
             forced = fake.overrides.get((self.command, path.split("?")[0]))
             if forced is not None:
                 return self.reply(forced, {"detail": "secret-echo"})
             if (self.command, path) in fake.truncated:
-                self.send_response(200)
-                self.send_header("Content-Length", "100")
-                self.end_headers()
-                self.wfile.write(b'{"secret-echo')
-                self.close_connection = True
-                return None
+                return self.truncate()
             if self.command == "GET" and path == "/-/health/":
                 return self.reply(200, {})
             if self.command == "GET" and path == "/-/node/":
@@ -134,16 +150,13 @@ def fake_router():
             self.wfile.flush()
             self.close_connection = True
             self.frame()
-            if fake.cdp_mode == "silent":
-                self.rfile.read()
-                return
             if fake.cdp_mode == "close":
                 self.wfile.write(b"\x88\x02" + (4404).to_bytes(2, "big"))
-                return
-            reply = DEVTOOLS_REPLY if fake.cdp_mode == "ok" else b"HTTP/1.1 404 Not Found\r\n\r\n"
-            self.wfile.write(b"\x89\x00")
-            self.wfile.write(bytes([0x02, 10]) + reply[:10])
-            self.wfile.write(bytes([0x80, len(reply) - 10]) + reply[10:])
+            elif fake.cdp_mode != "silent":
+                reply = CDP_REPLIES[fake.cdp_mode]
+                self.wfile.write(b"\x89\x00")
+                self.wfile.write(bytes([0x02, 10]) + reply[:10])
+                self.wfile.write(bytes([0x80, len(reply) - 10]) + reply[10:])
             self.wfile.flush()
             while self.frame()[0] != 0x88:
                 pass
@@ -197,6 +210,35 @@ def test_failure_after_create_still_closes(fake_router):
     assert not {"read", "egress", "browser_start", "cdp", "browser_stop"} & set(names)
     assert ("DELETE", f"/session/{SID}/?force=true") in fake_router.calls
     assert "secret-echo" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize("fault", ["error", "truncated", "dropped"])
+def test_whichever_request_fails_the_session_is_deleted(fake_router, fault):
+    run_smoke(fake_router)
+    requests, outputs = fake_router.calls, [(0, "daiv-smoke"), (0, "status 200\nfirst <!doctype html>\n")]
+    created = requests.index(("POST", "/session/")) + 1
+
+    for at, request in enumerate(requests, 1):
+        fake_router.calls, fake_router.exec_outputs = [], list(outputs)
+        fake_router.fail_at, fake_router.fault = at, fault
+        code, lines = run_smoke(fake_router, nodes_wait=0)
+
+        assert code == 1, (request, lines)
+        assert "secret-echo" not in "\n".join(lines)
+        if at > created:
+            assert fake_router.calls[-1] == ("DELETE", f"/session/{SID}/?force=true"), (request, lines)
+
+
+@pytest.mark.parametrize("mode", [*CDP_REPLIES, "close", "silent"])
+def test_however_the_tunnel_answers_it_is_closed(fake_router, mode):
+    fake_router.cdp_mode = mode
+
+    run_smoke(fake_router, SMOKE_TIMEOUT_SECONDS="1")
+
+    deadline = time.monotonic() + 2
+    while fake_router.cdp_frames[-1] != CLOSE_FRAME and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert fake_router.cdp_frames[-1] == CLOSE_FRAME
 
 
 def test_legacy_id_must_be_404(fake_router):

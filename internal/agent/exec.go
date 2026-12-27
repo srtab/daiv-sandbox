@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/srtab/daiv-sandbox/internal/api"
+	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
 const (
@@ -132,7 +133,7 @@ func (e *Execs) Start(cmd, workdir string, timeout time.Duration, env map[string
 		go e.waitOne(x)
 	}
 	if timeout > 0 {
-		x.timer = time.AfterFunc(addSaturating(timeout, backstopSlack), func() { _ = e.expire(x) })
+		x.timer = time.AfterFunc(addSaturating(timeout, backstopSlack), func() { _ = e.expire(x) }) //nolint:gocritic // a backstop: the node times commands
 	}
 	go e.collect(x)
 	return id, nil
@@ -146,7 +147,7 @@ func (e *Execs) Get(id string, wait time.Duration) (api.ExecStatus, error) {
 		return api.ExecStatus{}, ErrUnknownExec
 	}
 	if wait > 0 {
-		t := time.NewTimer(wait)
+		t := time.NewTimer(wait) //nolint:gocritic // the node polls again when this ends early
 		select {
 		case <-x.done:
 		case <-t.C:
@@ -226,7 +227,7 @@ func (e *Execs) reapedLocked(x *execution, ws syscall.WaitStatus) {
 		x.exitCode = 128 + int(ws.Signal())
 	}
 	if !x.outDone {
-		_ = x.pipe.SetReadDeadline(time.Now().Add(drainAfterExit))
+		_ = x.pipe.SetReadDeadline(time.Now().Add(drainAfterExit)) //nolint:gocritic // short, and only after the exit
 	}
 	e.maybeFinishLocked(x)
 }
@@ -312,7 +313,7 @@ func (e *Execs) resolveWorkdir(workdir string) (logical, real string) {
 
 func validateStart(cmd, workdir string, env map[string]string) error {
 	if strings.ContainsRune(cmd, 0) || strings.ContainsRune(workdir, 0) {
-		return errors.New("command and workdir must not contain NUL")
+		return &wire.RemoteError{Code: wire.CodeBadRequest, Message: "command and workdir must not contain NUL"}
 	}
 	for k, v := range env {
 		if k == "" || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) {

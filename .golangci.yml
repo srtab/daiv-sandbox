@@ -1,0 +1,47 @@
+version: "2"
+
+run:
+  build-tags: [docker]
+  timeout: 10m
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - durationcheck
+    - exhaustive
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - nilerr
+    - nilnesserr
+    - nolintlint
+    - staticcheck
+    - unused
+  settings:
+    exhaustive:
+      check: [switch, mapliteral]
+      default-signifies-exhaustive: true
+    gocritic:
+      disable-all: true
+      enabled-checks: [ruleguard]
+      settings:
+        ruleguard:
+          failOn: all
+          rules: "${base-path}/scripts/lint/rules.go"
+    gosec:
+      includes: [G110, G112, G114, G115, G402]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    staticcheck:
+      checks: ["SA*", "-SA1019"]
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, gosec]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

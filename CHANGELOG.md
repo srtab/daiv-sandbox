@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
 - `fs/edit` answers `too_large` when `old` and `new` together exceed 4 MiB, instead of `500`.
 - `fs/ls` and `fs/glob` answer `too_large` when their result exceeds 4 MiB, instead of `500`.
+- A path, pattern or command over 4 MiB answers `413`, and a command that holds a NUL byte `422`, instead of `500`.
+- Creating a session or starting a browser answers `503` when the new container disappears meanwhile, instead of `500`.
+- A corrupt compressed seed archive answers `422` instead of `500`, and one that turns a directory into a file and back is extracted instead of failing.
+- The egress proxy frees a WebSocket as soon as the upstream ends it, instead of waiting for the sandbox's side.
+- Configuration errors no longer print a secret pasted into the wrong setting, or into a `_FILE` one.
+- `sandboxd` no longer sizes a buffer by the length a broken attach stream claims.
+- `router` with an unknown argument prints its usage and exits with 2, instead of starting the server.
+- `deploy/smoke.py` closes the CDP tunnel however the check ends.
 
 ### Changed
 

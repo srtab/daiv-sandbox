@@ -41,7 +41,7 @@ func (h *handler) fsRoutes() map[string]http.HandlerFunc {
 }
 
 // Per-op fs outcomes stay in the 200 body, as today.
-func fsHandler[Req, Resp any](h *handler, op string, defaults Req, required []string, onError func(error, *Resp) error, normalize func(*Resp)) http.HandlerFunc {
+func fsHandler[Req, Resp any](h *handler, op wire.Op, defaults Req, required []string, onError func(error, *Resp) error, normalize func(*Resp)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		req := defaults
 		if err := decodeBody(w, r, &req, required...); err != nil {

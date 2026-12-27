@@ -176,10 +176,10 @@ func skippedError(files, dirs skippedPaths, matches int, kind string) *api.FsErr
 func (w *Workspace) walk(canonical, real string, prune []*regexp.Regexp, fn func(rel string, d fs.DirEntry) error) skippedPaths {
 	var skipped skippedPaths
 	// Without the trailing slash, WalkDir does not descend into a root that is itself a symlink.
-	_ = filepath.WalkDir(real+"/", func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(real+"/", func(p string, d fs.DirEntry, err error) error { //nolint:gocritic // walk itself
 		rel, relErr := filepath.Rel(real, p)
 		if relErr != nil {
-			return nil
+			return nil //nolint:nilerr // p is always below real
 		}
 		rel = filepath.ToSlash(rel)
 		switch {

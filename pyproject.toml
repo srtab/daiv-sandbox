@@ -19,6 +19,7 @@ dependencies = [
   "httpx>=0.28",
   "pydantic==2.14.4",
   "pytest>=9",
+  "pyyaml>=6",
   "websockets>=15",
 ]
 urls.changelog = "https://github.com/srtab/daiv-sandbox/blob/main/CHANGELOG.md"
@@ -95,6 +96,8 @@ lint.isort.section-order = [
 lint.isort.split-on-trailing-comma = false
 # The browser image runs Debian trixie's python3 (3.13), which lacks 3.14-only syntax.
 per-file-target-version."browser/*.py" = "py313"
+# Operators run the deploy smoke with the python3 of their host.
+per-file-target-version."deploy/smoke.py" = "py39"
 
 [tool.pyproject-fmt]
 keep_full_version = true

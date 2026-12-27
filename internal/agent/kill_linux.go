@@ -17,6 +17,7 @@ const (
 	killGraceTicks = int(killGrace / killStep)
 )
 
+//nolint:gocritic // a warped clock only changes how long the grace before SIGKILL is
 func (e *Execs) killTree(x *execution) error {
 	marker := []byte(ExecMarkerEnv + "=" + x.id)
 	sweep := func(sig syscall.Signal) (left bool) {

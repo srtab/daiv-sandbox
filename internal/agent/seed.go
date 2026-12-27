@@ -162,7 +162,7 @@ func normalizedMode(mode int64, isDir bool) os.FileMode {
 	} else {
 		m &^= 0o111
 	}
-	return os.FileMode(m)
+	return os.FileMode(m & 0o777)
 }
 
 type dirStamp struct {
@@ -432,6 +432,20 @@ func (x *extractor) clearLeaf(p string) error {
 	return nil
 }
 
+// archiveReader keeps the error that ended reading r, to tell a bad archive from a failed write.
+type archiveReader struct {
+	r   io.Reader
+	err error
+}
+
+func (a *archiveReader) Read(p []byte) (int, error) {
+	n, err := a.r.Read(p)
+	if err != nil && err != io.EOF {
+		a.err = err
+	}
+	return n, err
+}
+
 func (x *extractor) writeFile(name string, mode os.FileMode, mtime time.Time, body io.Reader) error {
 	p := x.real(name)
 	if err := x.checkParent(name, p); err != nil {
@@ -441,12 +455,14 @@ func (x *extractor) writeFile(name string, mode os.FileMode, mtime time.Time, bo
 		if err := os.RemoveAll(p); err != nil {
 			return err
 		}
+		maps.DeleteFunc(x.seenDirs, func(dir string, _ bool) bool { return dir == name || strings.HasPrefix(dir, name+"/") })
 	}
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}
-	_, cpErr := io.Copy(f, body)
+	src := &archiveReader{r: body}
+	_, cpErr := io.Copy(f, src)
 	if cpErr == nil {
 		cpErr = f.Chmod(mode)
 	}
@@ -454,8 +470,8 @@ func (x *extractor) writeFile(name string, mode os.FileMode, mtime time.Time, bo
 		cpErr = err
 	}
 	if cpErr != nil {
-		if errors.Is(cpErr, io.ErrUnexpectedEOF) || errors.Is(cpErr, tar.ErrHeader) {
-			return invalid("Invalid or truncated archive: %v", cpErr)
+		if src.err != nil {
+			return invalid("Invalid or truncated archive: %v", src.err)
 		}
 		return cpErr
 	}
