@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -483,34 +482,28 @@ func TestGlobUnreadableDirectory(t *testing.T) {
 		"tmp/locked/a.py": "x", "tmp/public/b.py": "x", "tmp/public/private/c.txt": "x", "tmp/top.py": "x",
 	})
 	lockDir(t, w, "tmp/locked")
-	const warning = "skipped 1 directory that could not be read, such as /workspace/tmp/locked"
+	const top, public, locked = "/workspace/tmp/top.py", "/workspace/tmp/public/b.py", "/workspace/tmp/locked"
+	warning := fsErr(api.FsExecFailed, "skipped 1 directory that could not be read, such as %s", locked)
 	for _, c := range []struct {
 		pattern string
 		exclude []string
 		want    []string
-		message string
+		err     *api.FsError
 	}{
-		{pattern: "**/a.py", message: warning + "; no other path matches"},
-		{pattern: "**/*.py", want: []string{"public/b.py", "top.py"}, message: warning},
-		{pattern: "*/*.py", want: []string{"public/b.py"}, message: warning},
-		{pattern: "[lp]*/*.py", want: []string{"public/b.py"}, message: warning},
-		{pattern: "**/*.py", exclude: []string{"locked"}, want: []string{"public/b.py", "top.py"}},
-		{pattern: "*.py", want: []string{"top.py"}},
-		{pattern: "public/**/*.py", want: []string{"public/b.py"}},
-		{pattern: "loc*", want: []string{"locked"}},
+		{pattern: "**/a.py", err: fsErr(api.FsExecFailed, "%s; no other path matches", warning.Message)},
+		{pattern: "**/*.py", want: []string{public, top}, err: warning},
+		{pattern: "*/*.py", want: []string{public}, err: warning},
+		{pattern: "[lp]*/*.py", want: []string{public}, err: warning},
+		{pattern: "**/*.py", exclude: []string{"locked"}, want: []string{public, top}},
+		{pattern: "*.py", want: []string{top}},
+		{pattern: "public/**/*.py", want: []string{public}},
+		{pattern: "loc*", want: []string{locked}},
 	} {
-		r := w.Glob(api.FsGlobRequest{Pattern: c.pattern, Path: "/workspace/tmp", Exclude: c.exclude})
-		var want []string
-		for _, p := range c.want {
-			want = append(want, "/workspace/tmp/"+p)
-		}
-		var wantErr *api.FsError
-		if c.message != "" {
-			wantErr = &api.FsError{Code: api.FsExecFailed, Message: c.message}
-		}
-		if got := paths(r.Matches); !slices.Equal(got, want) || !reflect.DeepEqual(r.Error, wantErr) {
-			t.Errorf("%s (exclude %v): got %v, %+v; want %v, %+v", c.pattern, c.exclude, got, r.Error, want, wantErr)
-		}
+		t.Run(fmt.Sprint(c.pattern, c.exclude), func(t *testing.T) {
+			r := w.Glob(api.FsGlobRequest{Pattern: c.pattern, Path: "/workspace/tmp", Exclude: c.exclude})
+			eq(t, paths(r.Matches), c.want)
+			eq(t, r.Error, c.err)
+		})
 	}
 
 	lockDir(t, w, "tmp/public/private")
@@ -549,16 +542,20 @@ func TestSearchFromSymlinkedDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, root := range []string{"/workspace/tmp/link", "/workspace/tmp/link/", "/workspace/tmp/chain", "/workspace/tmp/link/sub"} {
-		want := strings.TrimSuffix(strings.TrimSuffix(root, "/"), "/sub") + "/sub/a.txt"
-		g := w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: root})
-		if len(g.Matches) != 1 || g.Matches[0].Path != want || g.Error != nil {
-			t.Errorf("grep %s: got %+v, %+v; want %s", root, g.Matches, g.Error, want)
-		}
-		r := w.Glob(api.FsGlobRequest{Pattern: "**/*.txt", Path: root})
-		if got := paths(r.Matches); !slices.Equal(got, []string{want}) || r.Error != nil {
-			t.Errorf("glob %s: got %v, %+v; want %s", root, got, r.Error, want)
-		}
+	for root, want := range map[string]string{
+		"/workspace/tmp/link":     "/workspace/tmp/link/sub/a.txt",
+		"/workspace/tmp/link/":    "/workspace/tmp/link/sub/a.txt",
+		"/workspace/tmp/link/sub": "/workspace/tmp/link/sub/a.txt",
+		"/workspace/tmp/chain":    "/workspace/tmp/chain/sub/a.txt",
+	} {
+		t.Run(root, func(t *testing.T) {
+			g := w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: root})
+			eq(t, g.Matches, []api.FsGrepMatch{{Path: want, Line: 1, Text: "NEEDLE"}})
+			eq(t, code(g.Error), "")
+			r := w.Glob(api.FsGlobRequest{Pattern: "**/*.txt", Path: root})
+			eq(t, paths(r.Matches), []string{want})
+			eq(t, code(r.Error), "")
+		})
 	}
 
 	lockDir(t, w, "repo/pkg/sub")

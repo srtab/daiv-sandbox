@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -116,7 +117,7 @@ func sanitize(s string) string {
 }
 
 func joinLogical(base, rel string) string {
-	return strings.TrimRight(base, "/") + "/" + rel
+	return path.Join(base, rel)
 }
 
 func (w *Workspace) pruneMatchers(extra []string) []*regexp.Regexp {
@@ -153,23 +154,30 @@ func (s skippedPaths) warning(kind string) string {
 	return fmt.Sprintf("skipped %d %s that could not be read, such as %s", s.count, kind, sanitize(s.first))
 }
 
-func (s skippedPaths) dirWarning() string {
-	if s.count == 1 {
-		return s.warning("directory")
+func skippedError(files, dirs skippedPaths, matches int, kind string) *api.FsError {
+	var parts []string
+	if files.count > 0 {
+		parts = append(parts, files.warning("file(s)"))
 	}
-	return s.warning("directories")
+	if dirs.count == 1 {
+		parts = append(parts, dirs.warning("directory"))
+	} else if dirs.count > 1 {
+		parts = append(parts, dirs.warning("directories"))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	if matches == 0 {
+		parts = append(parts, "no other "+kind+" matches")
+	}
+	return fsErr(api.FsExecFailed, "%s", strings.Join(parts, "; "))
 }
 
 func (w *Workspace) walk(canonical, real string, prune []*regexp.Regexp, fn func(rel string, d fs.DirEntry) error) skippedPaths {
 	var skipped skippedPaths
-	// WalkDir does not descend into a root that is itself a symlink.
-	root, err := filepath.EvalSymlinks(real)
-	if err != nil {
-		skipped.add(canonical)
-		return skipped
-	}
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		rel, relErr := filepath.Rel(root, p)
+	// Without the trailing slash, WalkDir does not descend into a root that is itself a symlink.
+	_ = filepath.WalkDir(real+"/", func(p string, d fs.DirEntry, err error) error {
+		rel, relErr := filepath.Rel(real, p)
 		if relErr != nil {
 			return nil
 		}
@@ -177,13 +185,10 @@ func (w *Workspace) walk(canonical, real string, prune []*regexp.Regexp, fn func
 		switch {
 		case notExist(err):
 			return fs.SkipDir
-		case err != nil && p == root:
-			skipped.add(canonical)
-			return fs.SkipDir
 		case err != nil:
 			skipped.add(joinLogical(canonical, rel))
 			return fs.SkipDir
-		case p == root:
+		case rel == ".":
 			return nil
 		case d.IsDir() && anyMatch(prune, d.Name()):
 			return fs.SkipDir

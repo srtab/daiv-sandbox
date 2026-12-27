@@ -101,19 +101,7 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	} else {
 		_ = search(real, canonical, baseName(canonical))
 	}
-	var warnings []string
-	if files.count > 0 {
-		warnings = append(warnings, files.warning("file(s)"))
-	}
-	if dirs.count > 0 {
-		warnings = append(warnings, dirs.dirWarning())
-	}
-	if len(warnings) > 0 {
-		resp.Error = fsErr(api.FsExecFailed, "%s", strings.Join(warnings, "; "))
-		if len(resp.Matches) == 0 {
-			resp.Error.Message += "; no other file matches"
-		}
-	}
+	resp.Error = skippedError(files, dirs, len(resp.Matches), "file")
 	return resp
 }
 

@@ -92,12 +92,7 @@ func (w *Workspace) Glob(req api.FsGlobRequest) api.FsGlobResponse {
 		return nil
 	})
 	sort.Slice(resp.Matches, func(i, j int) bool { return resp.Matches[i].Path < resp.Matches[j].Path })
-	if skipped.count > 0 {
-		resp.Error = fsErr(api.FsExecFailed, "%s", skipped.dirWarning())
-		if len(resp.Matches) == 0 {
-			resp.Error.Message += "; no other path matches"
-		}
-	}
+	resp.Error = skippedError(skippedPaths{}, skipped, len(resp.Matches), "path")
 	return resp
 }
 
@@ -122,16 +117,13 @@ func newGlobDirs(pattern string) globDirs {
 	return g
 }
 
+// mayContain checks only the last part of dir: the walk enters a directory after its parents passed.
 func (g globDirs) mayContain(dir string) bool {
-	for i, name := range strings.Split(dir, "/") {
-		if i == len(g.prefix) {
-			return g.deep
-		}
-		if !g.prefix[i].MatchString(name) {
-			return false
-		}
+	depth := strings.Count(dir, "/")
+	if depth >= len(g.prefix) {
+		return g.deep
 	}
-	return true
+	return g.prefix[depth].MatchString(baseName(dir))
 }
 
 const classAny = `[^\x00-\x{10FFFF}]`
