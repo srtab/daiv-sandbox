@@ -81,14 +81,49 @@ func (w *Workspace) Glob(req api.FsGlobRequest) api.FsGlobResponse {
 	} else {
 		f.Close()
 	}
-	_ = w.walk(real, w.pruneMatchers(req.Exclude), nil, func(rel string, d fs.DirEntry) error {
+	dirs := newGlobDirs(req.Pattern)
+	skipped := w.walk(canonical, real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
 		if re.MatchString(rel) {
 			resp.Matches = append(resp.Matches, api.FsEntry{Path: sanitize(joinLogical(canonical, rel)), IsDir: d.IsDir()})
+		}
+		if d.IsDir() && !dirs.mayContain(rel) {
+			return fs.SkipDir
 		}
 		return nil
 	})
 	sort.Slice(resp.Matches, func(i, j int) bool { return resp.Matches[i].Path < resp.Matches[j].Path })
+	resp.Error = skippedError(skippedPaths{}, skipped, len(resp.Matches), "path")
 	return resp
+}
+
+type globDirs struct {
+	prefix []*regexp.Regexp
+	deep   bool
+}
+
+func newGlobDirs(pattern string) globDirs {
+	var g globDirs
+	parts := strings.Split(pattern, "/")
+	for i, part := range parts {
+		// A class can match "/" itself ("[!x]"), so past one the parts no longer line up with directories.
+		if part == "**" || strings.Contains(part, "[") {
+			g.deep = true
+			break
+		}
+		if i < len(parts)-1 {
+			g.prefix = append(g.prefix, fnmatchRegexp(part))
+		}
+	}
+	return g
+}
+
+// mayContain checks only the last part of dir: the walk enters a directory after its parents passed.
+func (g globDirs) mayContain(dir string) bool {
+	depth := strings.Count(dir, "/")
+	if depth >= len(g.prefix) {
+		return g.deep
+	}
+	return g.prefix[depth].MatchString(baseName(dir))
 }
 
 const classAny = `[^\x00-\x{10FFFF}]`
