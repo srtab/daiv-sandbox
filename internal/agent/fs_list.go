@@ -81,7 +81,7 @@ func (w *Workspace) Glob(req api.FsGlobRequest) api.FsGlobResponse {
 	} else {
 		f.Close()
 	}
-	_ = w.walk(real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
+	_ = w.walk(real, w.pruneMatchers(req.Exclude), nil, func(rel string, d fs.DirEntry) error {
 		if re.MatchString(rel) {
 			resp.Matches = append(resp.Matches, api.FsEntry{Path: sanitize(joinLogical(canonical, rel)), IsDir: d.IsDir()})
 		}

@@ -17,6 +17,22 @@ import (
 
 const binarySniffBytes = 32 * 1024
 
+type skippedPaths struct {
+	count int
+	first string
+}
+
+func (s *skippedPaths) add(path string) {
+	if s.count == 0 {
+		s.first = path
+	}
+	s.count++
+}
+
+func (s skippedPaths) warning(kind string) string {
+	return fmt.Sprintf("skipped %d %s that could not be read, such as %s", s.count, kind, sanitize(s.first))
+}
+
 func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	resp := api.FsGrepResponse{Matches: []api.FsGrepMatch{}}
 	canonical, real, ferr := w.resolve(req.Path, true)
@@ -53,14 +69,14 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 		globRe = fnmatchRegexp(*req.Glob)
 	}
 
-	var unreadable []string
+	var files, dirs skippedPaths
 	search := func(realFile, logical, base string) error {
 		if globRe != nil && !globRe.MatchString(base) {
 			return nil
 		}
 		f, err := os.Open(realFile)
 		if err != nil {
-			unreadable = append(unreadable, logical)
+			files.add(logical)
 			return nil
 		}
 		defer f.Close()
@@ -84,7 +100,7 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 			}
 			if rerr != nil {
 				if rerr != io.EOF {
-					unreadable = append(unreadable, logical)
+					files.add(logical)
 				}
 				return nil
 			}
@@ -92,7 +108,14 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	}
 
 	if info.IsDir() {
-		_ = w.walk(real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
+		onDirError := func(rel string) {
+			if rel == "." {
+				dirs.add(canonical)
+			} else {
+				dirs.add(joinLogical(canonical, rel))
+			}
+		}
+		_ = w.walk(real, w.pruneMatchers(req.Exclude), onDirError, func(rel string, d fs.DirEntry) error {
 			if !d.Type().IsRegular() {
 				return nil
 			}
@@ -101,8 +124,19 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	} else {
 		_ = search(real, canonical, baseName(canonical))
 	}
-	if n := len(unreadable); n > 0 {
-		resp.Error = fsErr(api.FsExecFailed, "skipped %d file(s) that could not be read, such as %s", n, sanitize(unreadable[0]))
+	var warnings []string
+	if files.count > 0 {
+		warnings = append(warnings, files.warning("file(s)"))
+	}
+	if dirs.count > 0 {
+		noun := "directory"
+		if dirs.count > 1 {
+			noun = "directories"
+		}
+		warnings = append(warnings, dirs.warning(noun))
+	}
+	if len(warnings) > 0 {
+		resp.Error = fsErr(api.FsExecFailed, "%s", strings.Join(warnings, "; "))
 		if len(resp.Matches) == 0 {
 			resp.Error.Message += "; no other file matches"
 		}
