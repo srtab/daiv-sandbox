@@ -19,6 +19,7 @@ import (
 	"github.com/srtab/daiv-sandbox/internal/dialer"
 	"github.com/srtab/daiv-sandbox/internal/envcfg"
 	"github.com/srtab/daiv-sandbox/internal/sessionid"
+	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
 const (
@@ -110,7 +111,7 @@ func LoadConfigUsed() (Config, []string, error) {
 		LinkKeepAlive:       r.PositiveSeconds("DAIV_SANDBOX_LINK_KEEPALIVE_SECONDS", 15),
 		LinkWriteTimeout:    r.PositiveSeconds("DAIV_SANDBOX_LINK_WRITE_TIMEOUT_SECONDS", 10),
 		DefaultCpus:         r.NonNegativeFloat("DAIV_SANDBOX_DEFAULT_CPUS", 2),
-		CommandTimeout:      time.Duration(r.Int("DAIV_SANDBOX_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)) * time.Second,
+		CommandTimeout:      wire.Seconds(r.Int32("DAIV_SANDBOX_COMMAND_TIMEOUT", 0, 0, math.MaxInt32)),
 		BrowserImage:        r.Str("DAIV_SANDBOX_BROWSER_IMAGE", defaultBrowserImage),
 		BrowserStartTimeout: r.PositiveSeconds("DAIV_SANDBOX_BROWSER_START_TIMEOUT_SECONDS", 20),
 		// docs/rewrite/evidence/round2/browser-pids.json
@@ -173,11 +174,15 @@ func LoadConfigUsed() (Config, []string, error) {
 }
 
 func readPrefixes(r *envcfg.Reader, name string) []netip.Prefix {
-	ps, err := dialer.ParsePrefixes(r.Str(name, ""))
-	if err != nil {
-		r.Fail("%s must list CIDR ranges: %v", name, err)
+	var out []netip.Prefix
+	for i, entry := range splitList(r.Str(name, "")) {
+		ps, err := dialer.ParsePrefixes(entry)
+		if err != nil {
+			r.Fail("%s entry %d must be a CIDR range, got %q", name, i+1, entry)
+		}
+		out = append(out, ps...)
 	}
-	return ps
+	return out
 }
 
 func splitList(v string) []string {
@@ -226,7 +231,7 @@ func parseRouter(entry string) (routerAddr, error) {
 	if !found || defaultPort == "" {
 		host, port, err := net.SplitHostPort(entry)
 		if err != nil {
-			return routerAddr{}, fmt.Errorf("must be host:port or an http or https URL, got %q", entry)
+			return routerAddr{}, errors.New("must be host:port or an http or https URL")
 		}
 		return routerAddr{host: host, port: port}, nil
 	}

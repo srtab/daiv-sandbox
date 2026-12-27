@@ -275,7 +275,7 @@ func (x *exchange) serveProxy(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	if req.Method == http.MethodConnect {
+	if req.Method == http.MethodConnect { //nolint:gocritic // forward answers 400 to any other spelling
 		x.connect(ctx, req)
 		return
 	}
@@ -391,7 +391,7 @@ func (x *exchange) intercept(ctx context.Context, host, port string) {
 		if err != nil {
 			return
 		}
-		if req.Method == http.MethodConnect || req.URL.Opaque != "" {
+		if strings.EqualFold(req.Method, http.MethodConnect) || req.URL.Opaque != "" {
 			t.writeStatus(http.StatusBadRequest)
 			return
 		}

@@ -17,6 +17,8 @@ import (
 	"github.com/srtab/daiv-sandbox/internal/obs"
 )
 
+const maxShown = 64
+
 // Reader collects every bad setting so a misconfiguration is reported once, whole.
 type Reader struct {
 	errs []error
@@ -40,7 +42,13 @@ func (r *Reader) Used() []string {
 	return slices.Sorted(maps.Keys(r.used))
 }
 
+// Fail prints no long or multi-line string argument: that is a file's contents pasted into the wrong setting.
 func (r *Reader) Fail(format string, args ...any) {
+	for i, a := range args {
+		if s, ok := a.(string); ok && (len(s) > maxShown || strings.ContainsAny(s, "\r\n")) {
+			args[i] = fmt.Sprintf("a value of %d characters", len(s))
+		}
+	}
 	r.errs = append(r.errs, fmt.Errorf("config: "+format, args...))
 }
 
@@ -115,9 +123,10 @@ func (r *Reader) Secret(name string) string {
 }
 
 func (r *Reader) Level(name string) slog.Level {
-	l, err := obs.ParseLevel(r.lookup(name))
+	v := r.lookup(name)
+	l, err := obs.ParseLevel(v)
 	if err != nil {
-		r.Fail("%s: %v", name, err)
+		r.Fail("%s must be debug, info, warning or error, got %q", name, v)
 	}
 	return l
 }

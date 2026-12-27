@@ -69,6 +69,34 @@ jobs:
       - name: Run the Go and harness unit tests
         run: make test unit
 
+  docker-driver:
+    name: docker-driver (${{ matrix.runtime }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [runc, runsc]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install gVisor
+        if: matrix.runtime == 'runsc'
+        env:
+          RELEASE: https://storage.googleapis.com/gvisor/releases/release/20261226.0/x86_64
+        run: |
+          mkdir "$RUNNER_TEMP/gvisor" && cd "$RUNNER_TEMP/gvisor"
+          curl -fsSLO "$RELEASE/gvisor.tar.bz2" -O "$RELEASE/gvisor.tar.bz2.sha512"
+          sha512sum -c gvisor.tar.bz2.sha512
+          tar -xjf gvisor.tar.bz2 && rm gvisor.tar.bz2*
+          sudo cp -r . /usr/bin/
+          sudo /usr/bin/runsc install -- --overlay2=none --file-access=shared
+          sudo systemctl restart docker
+
+      - name: Run the Docker driver's tests against the runner's daemon
+        run: TEST_RUNTIME=${{ matrix.runtime }} make test-docker
+
   e2e-smoke:
     name: e2e-smoke
     runs-on: ubuntu-latest

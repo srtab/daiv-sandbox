@@ -113,7 +113,7 @@ func dialStream(ctx context.Context, st *yamux.Stream, request string) (net.Conn
 		return nil, err
 	}
 	st.SetDeadline(time.Time{})
-	return linkConn{st}, nil
+	return wire.StreamConn{Stream: st}, nil
 }
 
 func (c *Client) session(ctx context.Context) (sess *yamux.Session, fresh bool, err error) {
@@ -187,13 +187,3 @@ func (c *Client) drop(sess *yamux.Session) {
 	c.mu.Unlock()
 	sess.Close()
 }
-
-// yamux's Close only half-closes: CloseWrite uses that, while Close sets a deadline first so it wakes a blocked Read.
-type linkConn struct{ *yamux.Stream }
-
-func (c linkConn) Close() error {
-	_ = c.Stream.SetDeadline(time.Now())
-	return c.Stream.Close()
-}
-
-func (c linkConn) CloseWrite() error { return c.Stream.Close() }

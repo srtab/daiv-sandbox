@@ -14,7 +14,7 @@ import (
 )
 
 // forged answers an exec op in the agent's place; false leaves the call without an answer.
-type forged func(op string, get wire.ExecGetArgs) (reply any, ok bool)
+type forged func(op wire.Op, get wire.ExecGetArgs) (reply any, ok bool)
 
 // takeOver replaces the sandbox's agent, as code in the sandbox can do.
 func takeOver(f *fakeDriver, cid string, answer forged) {
@@ -56,19 +56,20 @@ func takeOver(f *fakeDriver, cid string, answer forged) {
 
 // obliging starts nothing, agrees to every kill and answers exec.get with get.
 func obliging(get func(wire.ExecGetArgs) api.ExecStatus) forged {
-	return func(op string, args wire.ExecGetArgs) (any, bool) {
+	return func(op wire.Op, args wire.ExecGetArgs) (any, bool) {
 		switch op {
 		case wire.OpExecStart:
 			return api.ExecStartResponse{ExecID: "forged"}, true
 		case wire.OpExecGet:
 			return get(args), true
+		default:
+			return struct{}{}, true
 		}
-		return struct{}{}, true
 	}
 }
 
-func silentOn(op string, next forged) forged {
-	return func(got string, args wire.ExecGetArgs) (any, bool) {
+func silentOn(op wire.Op, next forged) forged {
+	return func(got wire.Op, args wire.ExecGetArgs) (any, bool) {
 		if got == op {
 			return nil, false
 		}
@@ -118,7 +119,7 @@ func TestRunStopsSandboxWhoseAgentOverruns(t *testing.T) {
 		"reports running":      obliging(forgedRunning),
 		"silent on exec.get":   silentOn(wire.OpExecGet, obliging(forgedRunning)),
 		"silent on exec.start": silentOn(wire.OpExecStart, obliging(forgedRunning)),
-		"silent on the second exec.start": func(op string, args wire.ExecGetArgs) (any, bool) {
+		"silent on the second exec.start": func(op wire.Op, args wire.ExecGetArgs) (any, bool) {
 			if op == wire.OpExecStart {
 				if starts.Add(1) == 2 {
 					return nil, false

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `fs/grep` reports directories it cannot read and keeps matches from readable directories. Excluded directories do not trigger a warning.
+- `fs/glob` reports directories it cannot read with an `exec_failed` error next to the matches it found, as `fs/grep` does, unless the pattern cannot match anything inside them. It no longer reads the directories its pattern rules out.
+- `fs/grep` and `fs/glob` search a `path` that is a symlink to a directory, instead of returning no matches and no error.
 - `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
 - `fs/grep` returns the matches it found when some files cannot be read, with an `exec_failed` error that counts them and names one, instead of dropping every match.
 - `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
@@ -22,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PUT /session/{id}/egress/` closes the session's open tunnels, WebSockets and requests that the new policy does not allow, instead of leaving them running under the old one.
 - A sandbox's egress requests can no longer fill the disk through `sandboxd`'s log. The egress proxy cuts the method, host and path of a request and the upstream's errors to a short length, and logs each kind of line at most 30 times a minute per session, followed by an `egress log lines dropped` line with the count of the rest. The egress dialer no longer logs each dial: `sandboxd` logs failed dials, and at `debug` every dial, with their session. `sandboxd` no longer logs bytes an upstream sends outside a response.
 - `deploy/compose.yml` and `deploy/stack.yml` keep at most 5 log files of 10 MB for `sandboxd`, with the `json-file` driver. Copy the `logging` block if you run your own file and your Docker daemon does not rotate logs.
+- A path, pattern or command over 4 MiB answers `413`, and a command that holds a NUL byte `422`, instead of `500`.
+- Creating a session or starting a browser answers `503` when the new container disappears meanwhile, instead of `500`.
+- A corrupt compressed seed archive answers `422` instead of `500`, and one that turns a directory into a file and back is extracted instead of failing.
+- The egress proxy frees a WebSocket as soon as the upstream ends it, instead of waiting for the sandbox's side.
+- Configuration errors no longer print a secret pasted into the wrong setting, or into a `_FILE` one.
+- `sandboxd` no longer sizes a buffer by the length a broken attach stream claims.
+- `router` with an unknown argument prints its usage and exits with 2, instead of starting the server.
+- `deploy/smoke.py` closes the CDP tunnel however the check ends.
 
 ### Changed
 

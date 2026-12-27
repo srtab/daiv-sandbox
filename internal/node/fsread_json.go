@@ -36,7 +36,7 @@ func writeFsRead(w http.ResponseWriter, resp api.FsReadResponse, body []byte) {
 		writeJSON(w, http.StatusOK, withContent(resp, body))
 		return
 	}
-	out := make([]byte, 0, len(`{"content":""`)+base64.StdEncoding.EncodedLen(len(body))+len(rest)+1)
+	out := make([]byte, 0, len(`{"content":""`)+base64.StdEncoding.EncodedLen(len(body))+len(rest)+1) //nolint:gocritic // bounded above
 	out = append(out, `{"content":`...)
 	if *resp.Encoding == "base64" {
 		out = append(base64.StdEncoding.AppendEncode(append(out, '"'), body), '"')

@@ -24,7 +24,7 @@ func Lookup(name string) (value string, found bool, err error) {
 	case path != "":
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return "", false, fmt.Errorf("read %s_FILE: %w", name, err)
+			return "", false, fmt.Errorf("read the file that %s_FILE names (it must be a path, not the file's contents): %w", name, cause(err))
 		}
 		return trimLineBreaks(b), true, nil
 	}
@@ -37,6 +37,15 @@ func Lookup(name string) (value string, found bool, err error) {
 		return "", false, fmt.Errorf("read %s: %w", path, err)
 	}
 	return trimLineBreaks(b), true, nil
+}
+
+// cause drops the path from err: it can be a secret set where its path belongs.
+func cause(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
 }
 
 func trimLineBreaks(b []byte) string { return strings.TrimRight(string(b), "\r\n") }

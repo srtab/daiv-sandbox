@@ -129,7 +129,7 @@ func unquote(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		if s[i] == '%' && i+2 < len(s) && hexVal(s[i+1]) >= 0 && hexVal(s[i+2]) >= 0 {
-			b.WriteByte(byte(hexVal(s[i+1])<<4 | hexVal(s[i+2])))
+			b.WriteByte(byte((hexVal(s[i+1])<<4 | hexVal(s[i+2])) & 0xff))
 			i += 2
 			continue
 		}

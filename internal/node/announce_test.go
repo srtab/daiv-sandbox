@@ -55,12 +55,6 @@ func (s *routerStub) got() []api.NodeAnnouncement {
 	return append([]api.NodeAnnouncement(nil), s.posts...)
 }
 
-func (s *routerStub) setStatus(code int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.status = code
-}
-
 func serveStub(t *testing.T, l net.Listener) (*routerStub, string) {
 	t.Helper()
 	s := &routerStub{}
@@ -449,7 +443,8 @@ func TestAnnounceOverTLSChecksTheRouterName(t *testing.T) {
 func TestAnnounceOverTLSFollowsNoRedirect(t *testing.T) {
 	plain, host, plainPort := stubOn(t)
 	target := "http://" + net.JoinHostPort(host, plainPort) + api.AnnouncePath
-	srv := serveTLSStub(t, "127.0.0.1:0", http.RedirectHandler(target, http.StatusTemporaryRedirect))
+	redirect := http.RedirectHandler(target, http.StatusTemporaryRedirect) //nolint:gocritic // the test needs a redirect to another host
+	srv := serveTLSStub(t, "127.0.0.1:0", redirect)
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 
 	a := tlsAnnouncer(t, srv, "https://example.com:"+port, map[string][]string{"example.com": {"127.0.0.1"}})

@@ -4,35 +4,43 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
 
+// unreported names the packages that cannot use obs.Go: the agent's, and obs itself.
+var unreported = []string{"cmd/daiv-agent", "internal/agent", "internal/wire", "internal/obs"}
+
 func TestNoBareGoStatements(t *testing.T) {
-	var dirs []string
-	for _, d := range []string{"sandboxd", "router", "egress-dialer"} {
-		dirs = append(dirs, filepath.Join("..", "..", "cmd", d))
-	}
-	for _, d := range []string{"node", "router", "egress", "dialer", "driver/docker"} {
-		dirs = append(dirs, filepath.Join("..", d))
-	}
+	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
-	for _, dir := range dirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
-				continue
-			}
-			f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, 0)
+	checked := 0
+	for _, top := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
-				t.Fatal(err)
+				return err
 			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if e.IsDir() {
+				if slices.Contains(unreported, filepath.ToSlash(rel)) {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			checked++
 			ast.Inspect(f, func(n ast.Node) bool {
 				if g, ok := n.(*ast.GoStmt); ok {
 					t.Errorf("%s: bare go statement; use obs.Go", fset.Position(g.Pos()))
@@ -42,7 +50,14 @@ func TestNoBareGoStatements(t *testing.T) {
 				}
 				return true
 			})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
+	}
+	if checked < 20 {
+		t.Fatalf("checked %d files; the packages moved", checked)
 	}
 }
 

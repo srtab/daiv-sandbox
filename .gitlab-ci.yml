@@ -20,6 +20,14 @@ go-lint:
     - go vet ./...
     - if go list -deps ./cmd/daiv-agent | grep -E "getsentry|/internal/obs"; then echo "cmd/daiv-agent must not depend on sentry or internal/obs" >&2; exit 1; fi
 
+# The same image as GOLANGCI_IMAGE in the Makefile.
+go-golangci:
+  stage: static
+  image: golangci/golangci-lint:v2.16.0
+  interruptible: true
+  script:
+    - golangci-lint run ./...
+
 harness-lint:
   stage: static
   image: ghcr.io/astral-sh/uv:python3.14-trixie
@@ -28,6 +36,7 @@ harness-lint:
     - uv run --only-group=dev ruff check .
     - uv run --only-group=dev ruff format --check .
     - uv run --python 3.13 --no-project -- python -m py_compile browser/launch.py browser/save_tabs.py
+    - uv run --python 3.9 --no-project -- python -I -c "import runpy; runpy.run_path('deploy/smoke.py')"
 
 go-test:
   stage: test

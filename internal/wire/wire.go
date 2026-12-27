@@ -23,23 +23,26 @@ const (
 	EgressPort  = 3128
 )
 
+// Op names a request on the link.
+type Op string
+
 const (
-	OpPing      = "ping"
-	OpExecStart = "exec.start"
-	OpExecGet   = "exec.get"
-	OpExecKill  = "exec.kill"
-	OpFsLs      = "fs.ls"
-	OpFsRead    = "fs.read"
-	OpFsGrep    = "fs.grep"
-	OpFsGlob    = "fs.glob"
-	OpFsWrite   = "fs.write"
-	OpFsEdit    = "fs.edit"
-	OpFsDelete  = "fs.delete"
-	OpSeed      = "seed"
-	OpSeedDone  = "seed.done"
-	OpEgress    = "egress"
-	OpDial      = "dial"
-	OpLoopback  = "loopback"
+	OpPing      Op = "ping"
+	OpExecStart Op = "exec.start"
+	OpExecGet   Op = "exec.get"
+	OpExecKill  Op = "exec.kill"
+	OpFsLs      Op = "fs.ls"
+	OpFsRead    Op = "fs.read"
+	OpFsGrep    Op = "fs.grep"
+	OpFsGlob    Op = "fs.glob"
+	OpFsWrite   Op = "fs.write"
+	OpFsEdit    Op = "fs.edit"
+	OpFsDelete  Op = "fs.delete"
+	OpSeed      Op = "seed"
+	OpSeedDone  Op = "seed.done"
+	OpEgress    Op = "egress"
+	OpDial      Op = "dial"
+	OpLoopback  Op = "loopback"
 )
 
 const (
@@ -95,7 +98,7 @@ type SeedArgs struct {
 }
 
 type Request struct {
-	Op   string          `json:"op"`
+	Op   Op              `json:"op"`
 	Args json.RawMessage `json:"args,omitempty"`
 }
 
@@ -135,11 +138,11 @@ func frame(v any) ([]byte, error) {
 	if len(data) > MaxMsgBytes {
 		return nil, ErrTooLarge
 	}
-	buf := make([]byte, 4+len(data))
-	binary.BigEndian.PutUint32(buf, uint32(len(data)))
-	copy(buf[4:], data)
-	return buf, nil
+	return append(binary.BigEndian.AppendUint32(nil, msgLen(len(data))), data...), nil
 }
+
+// msgLen converts a length its caller has bounded by MaxMsgBytes.
+func msgLen(n int) uint32 { return uint32(n) } //nolint:gosec // bounded by the caller
 
 func ReadMsg(r io.Reader, v any) error {
 	var hdr [4]byte
@@ -199,11 +202,11 @@ func ServerSession(rwc io.ReadWriteCloser) (*yamux.Session, error) {
 	return yamux.Server(&frameWriter{ReadWriteCloser: rwc}, AgentConfig())
 }
 
-func Call(ctx context.Context, s *yamux.Session, op string, args, out any) error {
+func Call(ctx context.Context, s *yamux.Session, op Op, args, out any) error {
 	return CallWithBody(ctx, s, op, args, nil, out)
 }
 
-func CallWithBody(ctx context.Context, s *yamux.Session, op string, args any, body io.Reader, out any) error {
+func CallWithBody(ctx context.Context, s *yamux.Session, op Op, args any, body io.Reader, out any) error {
 	return roundTrip(ctx, s, op, args, func(st *yamux.Stream, req *Request) error {
 		return exchange(st, req, body, out)
 	})
@@ -211,7 +214,7 @@ func CallWithBody(ctx context.Context, s *yamux.Session, op string, args any, bo
 
 // CallReadBody is Call for ops answered with ReplyWithBody: it returns the body that follows the
 // response, failing with ErrTooLarge past maxBody bytes.
-func CallReadBody(ctx context.Context, s *yamux.Session, op string, args, out any, maxBody int64) ([]byte, error) {
+func CallReadBody(ctx context.Context, s *yamux.Session, op Op, args, out any, maxBody int64) ([]byte, error) {
 	var body []byte
 	err := roundTrip(ctx, s, op, args, func(st *yamux.Stream, req *Request) error {
 		if err := exchange(st, req, nil, out); err != nil {
@@ -228,7 +231,7 @@ func CallReadBody(ctx context.Context, s *yamux.Session, op string, args, out an
 }
 
 // Open sends a request and, on an OK reply, returns the stream for raw bytes in both directions.
-func Open(ctx context.Context, s *yamux.Session, op string, args any) (*yamux.Stream, error) {
+func Open(ctx context.Context, s *yamux.Session, op Op, args any) (*yamux.Stream, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -306,6 +309,16 @@ func Splice(a, b io.ReadWriteCloser) {
 	_ = b.Close()
 }
 
+// StreamConn is a link stream as a net.Conn: Close also wakes a blocked Read, which a yamux Close leaves waiting.
+type StreamConn struct{ *yamux.Stream }
+
+func (c StreamConn) Close() error {
+	_ = c.Stream.SetDeadline(time.Now())
+	return c.Stream.Close()
+}
+
+func (c StreamConn) CloseWrite() error { return c.Stream.Close() }
+
 // Close only half-closes a yamux stream; the deadline also wakes a blocked read.
 func abort(c io.Closer) {
 	if d, ok := c.(interface{ SetDeadline(time.Time) error }); ok {
@@ -322,7 +335,7 @@ func halfClose(c io.Closer) {
 	_ = c.Close()
 }
 
-func roundTrip(ctx context.Context, s *yamux.Session, op string, args any, fn func(*yamux.Stream, *Request) error) error {
+func roundTrip(ctx context.Context, s *yamux.Session, op Op, args any, fn func(*yamux.Stream, *Request) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -382,7 +395,7 @@ func readBody(r io.Reader, maxBody int64) ([]byte, error) {
 			return nil, fmt.Errorf("%w: body over %d bytes", ErrTooLarge, maxBody)
 		}
 		if need := len(body) + int(b.left); need > cap(body) {
-			body = append(make([]byte, 0, max(need, 2*cap(body))), body...)
+			body = append(make([]byte, 0, max(need, 2*cap(body))), body...) //nolint:gocritic // need is at most maxBody
 		}
 		n, err := io.ReadFull(b, body[len(body):len(body)+int(b.left)])
 		body = body[:len(body)+n]
@@ -399,7 +412,7 @@ func writeBody(w io.Writer, body io.Reader) error {
 	for {
 		n, err := body.Read(buf[4:])
 		if n > 0 {
-			binary.BigEndian.PutUint32(buf, uint32(n))
+			binary.BigEndian.PutUint32(buf, msgLen(n))
 			if _, werr := w.Write(buf[:4+n]); werr != nil {
 				return werr
 			}
@@ -452,11 +465,11 @@ func (b *bodyReader) Read(p []byte) (int, error) {
 	if err := b.next(); err != nil {
 		return 0, err
 	}
-	if uint32(len(p)) > b.left {
+	if uint64(len(p)) > uint64(b.left) {
 		p = p[:b.left]
 	}
 	n, err := b.r.Read(p)
-	b.left -= uint32(n)
+	b.left -= msgLen(n)
 	if err != nil {
 		b.err = unexpected(err)
 	}
@@ -516,7 +529,7 @@ func ReplyWithBody(stream net.Conn, result any, body io.Reader) error {
 			n := br.Len()
 			buf := slices.Grow(head, 8+n)
 			if n > 0 {
-				buf = binary.BigEndian.AppendUint32(buf, uint32(n))
+				buf = binary.BigEndian.AppendUint32(buf, msgLen(n))
 				buf = buf[:len(buf)+n]
 				_, _ = br.Read(buf[len(buf)-n:])
 			}
@@ -561,5 +574,5 @@ func Seconds(n int) time.Duration {
 	if int64(n) > math.MaxInt64/int64(time.Second) {
 		return math.MaxInt64
 	}
-	return time.Duration(n) * time.Second
+	return time.Duration(n) * time.Second //nolint:gocritic // bounded above
 }

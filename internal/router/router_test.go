@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -497,6 +498,48 @@ func TestWarmupCreateAnswers503AtTheBound(t *testing.T) {
 	r.clock.Advance(time.Nanosecond)
 	if got := recv(t, ch); got.code != 503 || !strings.Contains(got.body, "No sandbox node is available") {
 		t.Fatalf("got %d %s", got.code, got.body)
+	}
+}
+
+// Nodes keep announcing while routers restart, each at its own moment: no request to a live node may fail for it.
+func TestRestartedRouterLosesNoRequest(t *testing.T) {
+	const interval = 500 * time.Millisecond
+	nodes := []*fakeNode{newFakeNode(t, "node-a", 0), newFakeNode(t, "node-b", 0), newFakeNode(t, "node-c", 0)}
+	for seed := range uint64(20) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			rng := rand.New(rand.NewPCG(seed, 0))
+			cfg := Config{ClientKey: clientKey, NodeKey: nodeKey, AnnounceInterval: interval, ForgetAfter: time.Hour}
+			r := &testRouter{Server: httptest.NewServer(NewHandler(cfg))}
+			t.Cleanup(r.Close)
+			var wg sync.WaitGroup
+			for _, n := range nodes {
+				phase := time.Duration(rng.Int64N(int64(interval)))
+				wg.Go(func() {
+					time.Sleep(phase)
+					for range 3 {
+						if code, body := r.announceRaw(announcement(n.name, n.URL, 0), nodeKey); code != http.StatusNoContent {
+							t.Errorf("announce %s = %d %s", n.name, code, body)
+						}
+						time.Sleep(interval)
+					}
+				})
+			}
+			for range 12 {
+				at := time.Duration(rng.Int64N(int64(2 * interval)))
+				method, path := "POST", "/session/"
+				if n := rng.IntN(len(nodes) + 1); n < len(nodes) {
+					method, path = "GET", "/session/"+nodes[n].name+"."+hexID+"/"
+				}
+				wg.Go(func() {
+					time.Sleep(at)
+					if got := <-r.start(method, path); got.code != http.StatusOK {
+						t.Errorf("%s %s %v after the restart = %d %s", method, path, at, got.code, got.body)
+					}
+				})
+			}
+			wg.Wait()
+		})
 	}
 }
 
@@ -1064,6 +1107,25 @@ func TestRouterSlashRedirects(t *testing.T) {
 		}
 		if got, want := base.ResolveReference(ref).String(), "http://router.example/prefix"+tc.resolved; got != want {
 			t.Errorf("%s %s: Location resolves to %q, want %q", tc.method, tc.path, got, want)
+		}
+	}
+}
+
+// A secret pasted into any setting, or into its _FILE, must not reach the error, which goes to logs and Sentry.
+func TestConfigErrorsNeverShowAPastedSecret(t *testing.T) {
+	const secret = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIHNlY3JldA\n-----END PRIVATE KEY-----"
+	_, used, _ := LoadConfigUsed()
+	if len(used) < 8 {
+		t.Fatalf("only %d settings read: %v", len(used), used)
+	}
+	for _, name := range used {
+		for _, name := range []string{name, name + "_FILE"} {
+			t.Run(name, func(t *testing.T) {
+				t.Setenv(name, secret)
+				if _, _, err := LoadConfigUsed(); err != nil && strings.Contains(err.Error(), "BEGIN PRIVATE") {
+					t.Errorf("the error shows the value: %.200v", err)
+				}
+			})
 		}
 	}
 }

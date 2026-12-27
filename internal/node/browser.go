@@ -264,7 +264,7 @@ func (m *Manager) probe(ctx context.Context, bid string) (*browserReport, error)
 	}
 	var rep browserReport
 	if json.Unmarshal(stdout, &rep) != nil || rep.BrowserWSPath == "" {
-		return nil, nil
+		return nil, nil //nolint:nilerr // an unreadable report means no usable browser
 	}
 	return &rep, nil
 }

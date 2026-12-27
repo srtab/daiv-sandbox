@@ -53,14 +53,14 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 		globRe = fnmatchRegexp(*req.Glob)
 	}
 
-	var unreadable []string
+	var files, dirs skippedPaths
 	search := func(realFile, logical, base string) error {
 		if globRe != nil && !globRe.MatchString(base) {
 			return nil
 		}
 		f, err := os.Open(realFile)
 		if err != nil {
-			unreadable = append(unreadable, logical)
+			files.add(logical)
 			return nil
 		}
 		defer f.Close()
@@ -84,7 +84,7 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 			}
 			if rerr != nil {
 				if rerr != io.EOF {
-					unreadable = append(unreadable, logical)
+					files.add(logical)
 				}
 				return nil
 			}
@@ -92,7 +92,7 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	}
 
 	if info.IsDir() {
-		_ = w.walk(real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
+		dirs = w.walk(canonical, real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
 			if !d.Type().IsRegular() {
 				return nil
 			}
@@ -101,12 +101,7 @@ func (w *Workspace) Grep(req api.FsGrepRequest) api.FsGrepResponse {
 	} else {
 		_ = search(real, canonical, baseName(canonical))
 	}
-	if n := len(unreadable); n > 0 {
-		resp.Error = fsErr(api.FsExecFailed, "skipped %d file(s) that could not be read, such as %s", n, sanitize(unreadable[0]))
-		if len(resp.Matches) == 0 {
-			resp.Error.Message += "; no other file matches"
-		}
-	}
+	resp.Error = skippedError(files, dirs, len(resp.Matches), "file")
 	return resp
 }
 

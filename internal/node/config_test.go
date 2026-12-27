@@ -608,3 +608,45 @@ func TestConfigFsPruneDirsRejectsPaths(t *testing.T) {
 		}
 	}
 }
+
+// A secret pasted into any setting, or into its _FILE, must not reach the error, which goes to logs and Sentry.
+func TestConfigErrorsNeverShowAPastedSecret(t *testing.T) {
+	const secret = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIHNlY3JldA\n-----END PRIVATE KEY-----"
+	_, used, _ := LoadConfigUsed()
+	if len(used) < 20 {
+		t.Fatalf("only %d settings read: %v", len(used), used)
+	}
+	for _, name := range used {
+		for _, name := range []string{name, name + "_FILE"} {
+			t.Run(name, func(t *testing.T) {
+				t.Setenv(name, secret)
+				if _, _, err := LoadConfigUsed(); err != nil && strings.Contains(err.Error(), "BEGIN PRIVATE") {
+					t.Errorf("the error shows the value: %.200v", err)
+				}
+			})
+		}
+	}
+}
+
+// anyText are the settings that may hold any text at load. Every other one must refuse junk, not ignore it.
+var anyText = map[string]bool{
+	"DAIV_SANDBOX_API_KEY": true, "DAIV_SANDBOX_BROWSER_IMAGE": true, "DAIV_SANDBOX_DEBUG_FRAME_TAP_FILE": true,
+	"DAIV_SANDBOX_DIALER_IMAGE": true, "DAIV_SANDBOX_EGRESS_PROXY_NETWORK": true, "DAIV_SANDBOX_EGRESS_UPSTREAM_CA_FILE": true,
+	"DAIV_SANDBOX_HOST": true, "DAIV_SANDBOX_NETWORK": true, "DAIV_SANDBOX_NODE": true, "DAIV_SANDBOX_SENTRY_DSN": true,
+	"DAIV_SANDBOX_STATE_DIR": true,
+}
+
+func TestJunkSettingsAreRefused(t *testing.T) {
+	_, used, _ := LoadConfigUsed()
+	for _, name := range used {
+		if anyText[name] {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, strings.Repeat("/x", 3000))
+			if _, _, err := LoadConfigUsed(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("no error names the setting: %v", err)
+			}
+		})
+	}
+}
