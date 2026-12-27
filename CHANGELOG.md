@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `fs/grep` reports directories it cannot read and keeps matches from readable directories. Excluded directories do not trigger a warning.
+- `fs/glob` reports directories it cannot read with an `exec_failed` error next to the matches it found, as `fs/grep` does, unless the pattern cannot match anything inside them. It no longer reads the directories its pattern rules out.
+- `fs/grep` and `fs/glob` search a `path` that is a symlink to a directory, instead of returning no matches and no error.
 - `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
 - `fs/grep` returns the matches it found when some files cannot be read, with an `exec_failed` error that counts them and names one, instead of dropping every match.
 - `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.

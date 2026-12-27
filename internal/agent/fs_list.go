@@ -81,14 +81,57 @@ func (w *Workspace) Glob(req api.FsGlobRequest) api.FsGlobResponse {
 	} else {
 		f.Close()
 	}
-	_ = w.walk(real, w.pruneMatchers(req.Exclude), nil, func(rel string, d fs.DirEntry) error {
+	dirs := newGlobDirs(req.Pattern)
+	skipped := w.walk(canonical, real, w.pruneMatchers(req.Exclude), func(rel string, d fs.DirEntry) error {
 		if re.MatchString(rel) {
 			resp.Matches = append(resp.Matches, api.FsEntry{Path: sanitize(joinLogical(canonical, rel)), IsDir: d.IsDir()})
+		}
+		if d.IsDir() && !dirs.mayContain(rel) {
+			return fs.SkipDir
 		}
 		return nil
 	})
 	sort.Slice(resp.Matches, func(i, j int) bool { return resp.Matches[i].Path < resp.Matches[j].Path })
+	if skipped.count > 0 {
+		resp.Error = fsErr(api.FsExecFailed, "%s", skipped.dirWarning())
+		if len(resp.Matches) == 0 {
+			resp.Error.Message += "; no other path matches"
+		}
+	}
 	return resp
+}
+
+type globDirs struct {
+	prefix []*regexp.Regexp
+	deep   bool
+}
+
+func newGlobDirs(pattern string) globDirs {
+	var g globDirs
+	parts := strings.Split(pattern, "/")
+	for i, part := range parts {
+		// A class can match "/" itself ("[!x]"), so past one the parts no longer line up with directories.
+		if part == "**" || strings.Contains(part, "[") {
+			g.deep = true
+			break
+		}
+		if i < len(parts)-1 {
+			g.prefix = append(g.prefix, fnmatchRegexp(part))
+		}
+	}
+	return g
+}
+
+func (g globDirs) mayContain(dir string) bool {
+	for i, name := range strings.Split(dir, "/") {
+		if i == len(g.prefix) {
+			return g.deep
+		}
+		if !g.prefix[i].MatchString(name) {
+			return false
+		}
+	}
+	return true
 }
 
 const classAny = `[^\x00-\x{10FFFF}]`

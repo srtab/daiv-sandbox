@@ -137,31 +137,60 @@ func anyMatch(res []*regexp.Regexp, name string) bool {
 	return false
 }
 
-func (w *Workspace) walk(root string, prune []*regexp.Regexp, onDirError func(rel string), fn func(rel string, d fs.DirEntry) error) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if d == nil || !d.IsDir() {
-				return nil
-			}
-			if onDirError != nil {
-				if rel, err := filepath.Rel(root, p); err == nil {
-					onDirError(filepath.ToSlash(rel))
-				}
-			}
-			return fs.SkipDir
-		}
-		if p == root {
-			return nil
-		}
-		if d.IsDir() && anyMatch(prune, d.Name()) {
-			return fs.SkipDir
-		}
+type skippedPaths struct {
+	count int
+	first string
+}
+
+func (s *skippedPaths) add(path string) {
+	if s.count == 0 {
+		s.first = path
+	}
+	s.count++
+}
+
+func (s skippedPaths) warning(kind string) string {
+	return fmt.Sprintf("skipped %d %s that could not be read, such as %s", s.count, kind, sanitize(s.first))
+}
+
+func (s skippedPaths) dirWarning() string {
+	if s.count == 1 {
+		return s.warning("directory")
+	}
+	return s.warning("directories")
+}
+
+func (w *Workspace) walk(canonical, real string, prune []*regexp.Regexp, fn func(rel string, d fs.DirEntry) error) skippedPaths {
+	var skipped skippedPaths
+	// WalkDir does not descend into a root that is itself a symlink.
+	root, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		skipped.add(canonical)
+		return skipped
+	}
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		rel, relErr := filepath.Rel(root, p)
 		if relErr != nil {
 			return nil
 		}
-		return fn(filepath.ToSlash(rel), d)
+		rel = filepath.ToSlash(rel)
+		switch {
+		case notExist(err):
+			return fs.SkipDir
+		case err != nil && p == root:
+			skipped.add(canonical)
+			return fs.SkipDir
+		case err != nil:
+			skipped.add(joinLogical(canonical, rel))
+			return fs.SkipDir
+		case p == root:
+			return nil
+		case d.IsDir() && anyMatch(prune, d.Name()):
+			return fs.SkipDir
+		}
+		return fn(rel, d)
 	})
+	return skipped
 }
 
 func realJoin(root, rel string) string {
