@@ -734,9 +734,12 @@ func (a *attachConn) nextFrame() error {
 		a.left = size
 		return nil
 	case stdcopy.Stderr, stdcopy.Systemerr:
-		payload := make([]byte, size)
-		if _, err := io.ReadFull(a.resp.Reader, payload); err != nil {
+		payload, err := io.ReadAll(io.LimitReader(a.resp.Reader, int64(size)))
+		if err != nil {
 			return err
+		}
+		if len(payload) < size {
+			return io.ErrUnexpectedEOF
 		}
 		if typ == stdcopy.Systemerr {
 			return fmt.Errorf("error from daemon in stream: %s", payload)
@@ -929,7 +932,7 @@ func envList(env map[string]string) []string {
 }
 
 func randomHex(n int) string {
-	b := make([]byte, n)
+	b := make([]byte, n) //nolint:gocritic // a constant at every caller
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }

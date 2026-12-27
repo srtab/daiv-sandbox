@@ -62,6 +62,9 @@ type fakeDriver struct {
 	// Reaper seams: afterList runs once, after the next List has taken its snapshot; both hooks run outside mu.
 	afterList     func()
 	beforeInspect func(id string)
+	afterInspect  func()
+	beforeRemove  func(id string)
+	now           func() time.Time
 	removeErr     map[string]error
 	stopEngineErr error
 	pullGate      chan struct{}    // PullImage waits for it to close, when set
@@ -131,7 +134,7 @@ var _ driver.Driver = (*fakeDriver)(nil)
 func newFakeDriver(t *testing.T) *fakeDriver {
 	return &fakeDriver{t: t, containers: map[string]*fakeContainer{}, aliases: map[string]string{}, images: map[string]bool{},
 		volumes: map[string]time.Time{}, dialers: map[string]*fakeDialer{}, selfImages: map[string]string{},
-		selfNetworks: map[string][]string{}}
+		selfNetworks: map[string][]string{}, now: time.Now}
 }
 
 func randomContainerID() string {
@@ -188,9 +191,9 @@ func (f *fakeDriver) Create(_ context.Context, s driver.SandboxSpec) (string, er
 	defer f.mu.Unlock()
 	f.initCopies += len(s.InitFiles)
 	ws := "daiv-sandbox-ws-" + id[:16]
-	f.volumes[ws] = time.Now()
+	f.volumes[ws] = f.now()
 	f.containers[id] = &fakeContainer{id: id, spec: s, root: root, run: run, files: fileMap(s.InitFiles), workspace: ws,
-		created: time.Now()}
+		created: f.now()}
 	f.created = append(f.created, id)
 	return id, nil
 }
@@ -293,7 +296,7 @@ func (f *fakeDriver) stopLocked(c *fakeContainer) {
 	}
 	c.conns = nil
 	if c.running {
-		c.finishedAt = time.Now()
+		c.finishedAt = f.now()
 	}
 	c.running, c.paused, c.launched = false, false, false
 }
@@ -312,6 +315,12 @@ func (f *fakeDriver) Stop(_ context.Context, id string, timeout time.Duration) e
 }
 
 func (f *fakeDriver) Remove(_ context.Context, id string, withWorkspace bool) error {
+	f.mu.Lock()
+	hook := f.beforeRemove
+	f.mu.Unlock()
+	if hook != nil {
+		hook(id)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.ops = append(f.ops, "Remove")
@@ -337,8 +346,11 @@ func (f *fakeDriver) Remove(_ context.Context, id string, withWorkspace bool) er
 
 func (f *fakeDriver) Inspect(_ context.Context, id string) (driver.State, error) {
 	f.mu.Lock()
-	hook := f.beforeInspect
+	hook, after := f.beforeInspect, f.afterInspect
 	f.mu.Unlock()
+	if after != nil {
+		defer after()
+	}
 	if hook != nil {
 		hook(id)
 	}
@@ -366,8 +378,8 @@ func (f *fakeDriver) List(ctx context.Context, node string) ([]driver.State, err
 		return nil, err
 	}
 	var out []driver.State
-	for _, c := range f.containers {
-		if c.spec.Node == node {
+	for _, id := range f.created {
+		if c := f.containers[id]; c != nil && c.spec.Node == node {
 			out = append(out, driver.State{
 				ID: c.id, Node: c.spec.Node, Running: c.running, Paused: c.paused, Workspace: c.workspace,
 				Created: c.created,

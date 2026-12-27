@@ -25,8 +25,10 @@ const (
 	maxEgressHeader     = 4 << 10
 	egressHeaderTimeout = 10 * time.Second
 	attachTimeout       = 30 * time.Second
-	agentStartWait      = 5 * time.Second
 )
+
+// agentStartWait is a variable for the tests.
+var agentStartWait = 5 * time.Second
 
 var ErrBrowserNotRunning = errors.New("browser is not running")
 
@@ -101,13 +103,8 @@ func (l *link) serveStream(st *yamux.Stream) {
 		return
 	}
 	_ = st.SetReadDeadline(time.Time{})
-	l.serve(l.ctx, req, egressConn{st})
+	l.serve(l.ctx, req, wire.StreamConn{Stream: st})
 }
-
-// egressConn lets the proxy half-close: a yamux Close only sends FIN and keeps reading.
-type egressConn struct{ *yamux.Stream }
-
-func (c egressConn) CloseWrite() error { return c.Stream.Close() }
 
 func egressOnly(serve func(context.Context, net.Conn)) streamServer {
 	return func(ctx context.Context, req wire.Request, c net.Conn) {
@@ -119,6 +116,7 @@ func egressOnly(serve func(context.Context, net.Conn)) streamServer {
 
 func (m *Manager) sandboxStreams(id string) streamServer {
 	return func(ctx context.Context, req wire.Request, c net.Conn) {
+		//exhaustive:ignore
 		switch req.Op {
 		case wire.OpEgress:
 			m.serveEgress(ctx, id, c)
@@ -168,13 +166,32 @@ type slot struct {
 	l      *link // guarded by Manager.mu
 }
 
-var readOnlyOps = map[string]bool{
-	wire.OpPing: true, wire.OpFsLs: true, wire.OpFsRead: true, wire.OpFsGrep: true, wire.OpFsGlob: true, wire.OpExecGet: true,
+// repeatable must name every op (the exhaustive linter checks it): a false one is never sent twice.
+var repeatable = map[wire.Op]bool{
+	wire.OpPing:        true,
+	wire.OpExecStart:   false,
+	wire.OpExecGet:     true,
+	wire.OpExecKill:    false,
+	wire.OpFsLs:        true,
+	wire.OpFsRead:      true,
+	wire.OpFsGrep:      true,
+	wire.OpFsGlob:      true,
+	wire.OpFsWrite:     false,
+	wire.OpFsEdit:      false,
+	wire.OpFsDelete:    false,
+	wire.OpSeed:        false,
+	wire.OpSeedDone:    false,
+	wire.OpEgress:      false,
+	wire.OpDial:        false,
+	wire.OpLoopback:    false,
+	wire.OpDocker:      false,
+	wire.OpDockerPorts: false,
+	wire.OpDockerDial:  false,
 }
 
 // do runs call on the session's link. When the link breaks, the call is retried once on a fresh
-// attach only if op is read-only or its request never left the node: a duplicate is worse than a 503.
-func (m *Manager) do(ctx context.Context, id, op string, call func(*yamux.Session) error) error {
+// attach only if op is repeatable or its request never left the node: a duplicate is worse than a 503.
+func (m *Manager) do(ctx context.Context, id string, op wire.Op, call func(*yamux.Session) error) error {
 	cid, err := m.resolve(id)
 	if err != nil {
 		return err
@@ -186,7 +203,7 @@ func (m *Manager) do(ctx context.Context, id, op string, call func(*yamux.Sessio
 				return err
 			}
 			m.drop(id, l)
-			if !readOnlyOps[op] && !errors.Is(err, wire.ErrStreamOpen) {
+			if !repeatable[op] && !errors.Is(err, wire.ErrStreamOpen) {
 				return unavailable(err)
 			}
 		}

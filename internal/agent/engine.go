@@ -74,7 +74,7 @@ func runEngine(ctx context.Context, argv []string) error {
 
 // dialEngine waits for dockerd to listen, so the first Docker command of a session does not fail while it starts.
 func (a *Agent) dialEngine(ctx context.Context) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, engineStartWait)
+	ctx, cancel := context.WithTimeout(ctx, engineStartWait) //nolint:gocritic // ending early only refuses this connection
 	defer cancel()
 	for {
 		c, err := (&net.Dialer{}).DialContext(ctx, "unix", a.cfg.EngineSocket)
@@ -187,7 +187,7 @@ func (a *Agent) publishedPorts(ctx context.Context) ([]int, error) {
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	_ = conn.SetDeadline(time.Now().Add(engineTimeout))
+	_ = conn.SetDeadline(time.Now().Add(engineTimeout)) //nolint:gocritic // enginePorts asks again when this ends early
 	var containers []struct {
 		Ports []struct {
 			PublicPort int

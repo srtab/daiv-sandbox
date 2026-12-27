@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -477,31 +478,33 @@ func TestSeedFailedArchiveThenRetryExtractsCleanly(t *testing.T) {
 	}
 }
 
+// compressed returns data in every format a seed takes, bar bzip2, which Go cannot write.
+func compressed(t *testing.T, data []byte) map[string][]byte {
+	t.Helper()
+	out := map[string][]byte{"plain": data}
+	for name, open := range map[string]func(io.Writer) (io.WriteCloser, error){
+		"gzip": func(w io.Writer) (io.WriteCloser, error) { return gzip.NewWriter(w), nil },
+		"zstd": func(w io.Writer) (io.WriteCloser, error) { return zstd.NewWriter(w) },
+		"xz":   func(w io.Writer) (io.WriteCloser, error) { return xz.NewWriter(w) },
+	} {
+		var b bytes.Buffer
+		w, err := open(&b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		out[name] = b.Bytes()
+	}
+	return out
+}
+
 func TestSeedCompression(t *testing.T) {
-	plain := newTar(t).file("a/b.txt", "payload", 1_600_000_000).bytes()
-	gz := func() []byte {
-		var b bytes.Buffer
-		w := gzip.NewWriter(&b)
-		_, _ = w.Write(plain)
-		_ = w.Close()
-		return b.Bytes()
-	}()
-	zs := func() []byte {
-		var b bytes.Buffer
-		w, _ := zstd.NewWriter(&b)
-		_, _ = w.Write(plain)
-		_ = w.Close()
-		return b.Bytes()
-	}()
-	cases := map[string][]byte{"plain": plain, "gzip": gz, "zstd": zs}
-	xzData := func() []byte {
-		var b bytes.Buffer
-		w, _ := xz.NewWriter(&b)
-		_, _ = w.Write(plain)
-		_ = w.Close()
-		return b.Bytes()
-	}()
-	cases["xz"] = xzData
+	cases := compressed(t, newTar(t).file("a/b.txt", "payload", 1_600_000_000).bytes())
 	bz, err := base64.StdEncoding.DecodeString(bzip2Fixture)
 	if err != nil {
 		t.Fatal(err)

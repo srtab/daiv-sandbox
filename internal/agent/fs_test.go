@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -354,26 +355,27 @@ func TestGrepGlobSkipsUnreadable(t *testing.T) {
 	eq(t, g.Matches[0].Path, "/workspace/tmp/a.py")
 }
 
+func lockDir(t *testing.T, w *Workspace, rel string) {
+	t.Helper()
+	dir := filepath.Join(w.Root, rel)
+	if err := os.Chmod(dir, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("running as a user that bypasses directory permissions")
+	}
+}
+
 func TestGrepUnreadableDirectory(t *testing.T) {
 	a := newAgent(t)
 	put(t, a.ws, "tmp/locked/a.txt", "hidden\nshared\n")
 	put(t, a.ws, "tmp/public/b.txt", "shared\n")
-	lockDir := func(rel string) {
-		t.Helper()
-		dir := filepath.Join(a.ws.Root, rel)
-		if err := os.Chmod(dir, 0o111); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := os.Chmod(dir, 0o755); err != nil {
-				t.Error(err)
-			}
-		})
-		if _, err := os.ReadDir(dir); err == nil {
-			t.Skip("running as a user that bypasses directory permissions")
-		}
-	}
-	lockDir("tmp/locked")
+	lockDir(t, a.ws, "tmp/locked")
 
 	s := pipeAttach(t, a)
 	grep := func(pattern string, exclude ...string) api.FsGrepResponse {
@@ -409,7 +411,7 @@ func TestGrepUnreadableDirectory(t *testing.T) {
 	eq(t, code(g.Error), "")
 
 	put(t, a.ws, "tmp/public/private/c.txt", "hidden\n")
-	lockDir("tmp/public/private")
+	lockDir(t, a.ws, "tmp/public/private")
 	if err := os.Chmod(filepath.Join(a.ws.Root, "tmp/public/many.txt"), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -473,6 +475,93 @@ func TestGlob(t *testing.T) {
 
 	eq(t, code(w.Glob(api.FsGlobRequest{Pattern: "*", Path: "/workspace/nope"}).Error), "not_found")
 	eq(t, code(w.Glob(api.FsGlobRequest{Pattern: "*", Path: "/workspace/tmp/top.py"}).Error), "not_a_directory")
+}
+
+func TestGlobUnreadableDirectory(t *testing.T) {
+	w := wsWith(t, map[string]string{
+		"tmp/locked/a.py": "x", "tmp/public/b.py": "x", "tmp/public/private/c.txt": "x", "tmp/top.py": "x",
+	})
+	lockDir(t, w, "tmp/locked")
+	const top, public, locked = "/workspace/tmp/top.py", "/workspace/tmp/public/b.py", "/workspace/tmp/locked"
+	warning := fsErr(api.FsExecFailed, "skipped 1 directory that could not be read, such as %s", locked)
+	for _, c := range []struct {
+		pattern string
+		exclude []string
+		want    []string
+		err     *api.FsError
+	}{
+		{pattern: "**/a.py", err: fsErr(api.FsExecFailed, "%s; no other path matches", warning.Message)},
+		{pattern: "**/*.py", want: []string{public, top}, err: warning},
+		{pattern: "*/*.py", want: []string{public}, err: warning},
+		{pattern: "[lp]*/*.py", want: []string{public}, err: warning},
+		{pattern: "**/*.py", exclude: []string{"locked"}, want: []string{public, top}},
+		{pattern: "*.py", want: []string{top}},
+		{pattern: "public/**/*.py", want: []string{public}},
+		{pattern: "loc*", want: []string{locked}},
+	} {
+		t.Run(fmt.Sprint(c.pattern, c.exclude), func(t *testing.T) {
+			r := w.Glob(api.FsGlobRequest{Pattern: c.pattern, Path: "/workspace/tmp", Exclude: c.exclude})
+			eq(t, paths(r.Matches), c.want)
+			eq(t, r.Error, c.err)
+		})
+	}
+
+	lockDir(t, w, "tmp/public/private")
+	r := w.Glob(api.FsGlobRequest{Pattern: "**/*.py", Path: "/workspace/tmp"})
+	eq(t, r.Error.Message, "skipped 2 directories that could not be read, such as /workspace/tmp/locked")
+}
+
+func TestGlobMatchesAcrossSeparators(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a/b": "x", "tmp/a/c/d": "x", "tmp/z/b": "x"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "a[!x]b", Path: "/workspace/tmp"}).Matches), []string{"/workspace/tmp/a/b"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "a/*/d", Path: "/workspace/tmp"}).Matches), []string{"/workspace/tmp/a/c/d"})
+	eq(t, paths(w.Glob(api.FsGlobRequest{Pattern: "a/**", Path: "/workspace/tmp"}).Matches),
+		[]string{"/workspace/tmp/a/b", "/workspace/tmp/a/c", "/workspace/tmp/a/c/d"})
+}
+
+func TestWalkIgnoresVanishedDirectory(t *testing.T) {
+	w := wsWith(t, map[string]string{"tmp/a/x": "x", "tmp/b/y": "x"})
+	var seen []string
+	skipped := w.walk("/workspace/tmp", filepath.Join(w.Root, "tmp"), nil, func(rel string, _ fs.DirEntry) error {
+		seen = append(seen, rel)
+		if rel == "a" {
+			return os.RemoveAll(filepath.Join(w.Root, "tmp/a"))
+		}
+		return nil
+	})
+	eq(t, seen, []string{"a", "b", "b/y"})
+	eq(t, skipped.count, 0)
+}
+
+func TestSearchFromSymlinkedDirectory(t *testing.T) {
+	w := wsWith(t, map[string]string{"repo/pkg/sub/a.txt": "NEEDLE\n", "repo/other/b.txt": "NEEDLE\n", "tmp/keep": ""})
+	for link, target := range map[string]string{
+		"tmp/link": "../repo/pkg", "tmp/chain": "link", "repo/pkg/nested": "../other",
+	} {
+		if err := os.Symlink(target, filepath.Join(w.Root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for root, want := range map[string]string{
+		"/workspace/tmp/link":     "/workspace/tmp/link/sub/a.txt",
+		"/workspace/tmp/link/":    "/workspace/tmp/link/sub/a.txt",
+		"/workspace/tmp/link/sub": "/workspace/tmp/link/sub/a.txt",
+		"/workspace/tmp/chain":    "/workspace/tmp/chain/sub/a.txt",
+	} {
+		t.Run(root, func(t *testing.T) {
+			g := w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: root})
+			eq(t, g.Matches, []api.FsGrepMatch{{Path: want, Line: 1, Text: "NEEDLE"}})
+			eq(t, code(g.Error), "")
+			r := w.Glob(api.FsGlobRequest{Pattern: "**/*.txt", Path: root})
+			eq(t, paths(r.Matches), []string{want})
+			eq(t, code(r.Error), "")
+		})
+	}
+
+	lockDir(t, w, "repo/pkg/sub")
+	const warning = "skipped 1 directory that could not be read, such as /workspace/tmp/link/sub"
+	eq(t, w.Grep(api.FsGrepRequest{Pattern: "NEEDLE", Path: "/workspace/tmp/link"}).Error.Message, warning+"; no other file matches")
+	eq(t, w.Glob(api.FsGlobRequest{Pattern: "**/*.txt", Path: "/workspace/tmp/link"}).Error.Message, warning+"; no other path matches")
 }
 
 func TestLs(t *testing.T) {

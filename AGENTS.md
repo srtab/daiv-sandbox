@@ -15,8 +15,9 @@ and benchmark harness (Python 3.14, `uv`). `docs/rewrite/` is the rewrite's reco
 
 ```bash
 make test                     # go test -race ./...
-make test-docker              # the Docker driver's tests against the host daemon (-tags docker)
-make lint                     # check-names, gofmt -l, go vet, daiv-agent deps, browser scripts under Python 3.13 (CI gate)
+make test-docker              # the Docker driver's tests against the host daemon (-tags docker); CI runs them on runc and runsc
+make lint                     # check-names, golangci, check-dockerfiles, gofmt -l, go vet, daiv-agent deps, scripts under their Python (CI gate)
+make golangci                 # golangci-lint alone, with the project's own rules (scripts/lint/rules.go)
 make lint-fix                 # gofmt -w, ruff check --fix, ruff format
 make unit                     # the harness's unit tests (no Docker)
 make check-docs               # DAIV_SANDBOX_* names: code, deploy/env.example, README and docs agree
@@ -70,6 +71,20 @@ make get PKG=<module>@<ver>   # add or bump a Go dependency
 - **Wire schemas are frozen** in `internal/api/schemas.dump.json` (the Python service's, plus the optional
   `docker` fields), and a Go test fails on drift.
   `/openapi.json`, `/docs` and `/redoc` are built from it.
+
+## Guardrails
+
+Each one stands for a class of past bugs. Extend it rather than work around it.
+
+- **Lint rules** (`.golangci.yml`, `scripts/lint/rules.go`): an exception is `//nolint:<linter> // reason` on the line. For a
+  bug a pattern can catch, add a rule to `rules.go`.
+- **Tests that find new code by themselves** and fail until it is listed: a new route's body (`bodySchemas`, `oversized` in
+  `internal/node/hostile_test.go`), a driver method (`faultyDriver`, `driverCalls`), a wire op (`repeatable`), a setting
+  that takes any text (`anyText`).
+- **Models and random inputs**: the reaper (`reaper_model_test.go`), seed archives, grep patterns and searches
+  (`internal/agent/random*_test.go`). A failure prints its seed. When the documented rules change, change the model too.
+- **`goleak`** in each `main_test.go`: a test that leaves a goroutine behind fails its package.
+- **`tests/unit/test_repo_policy.py`**: what the deploy files, Dockerfiles, workflows and `Makefile` must keep.
 
 ## Invariants / footguns
 

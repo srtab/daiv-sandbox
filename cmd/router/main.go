@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -23,14 +25,22 @@ const (
 	healthTimeout     = 3 * time.Second
 )
 
+func subcommand(args []string, stderr io.Writer) int {
+	if !slices.Equal(args, []string{"healthcheck"}) {
+		fmt.Fprintln(stderr, "usage: router [healthcheck]")
+		return 2
+	}
+	addr, err := envcfg.ListenAddr()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return obs.HealthcheckHTTP(obs.LocalURL(addr, "/-/health/"), healthTimeout)
+}
+
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
-		addr, err := envcfg.ListenAddr()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		os.Exit(obs.HealthcheckHTTP(obs.LocalURL(addr, "/-/health/"), healthTimeout))
+	if len(os.Args) > 1 {
+		os.Exit(subcommand(os.Args[1:], os.Stderr))
 	}
 	cfg, used, err := router.LoadConfigUsed()
 	if err != nil {

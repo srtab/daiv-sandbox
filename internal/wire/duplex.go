@@ -23,7 +23,7 @@ func (d *Duplex) Read(p []byte) (int, error) { return d.r.Read(p) }
 func (d *Duplex) Write(p []byte) (n int, err error) {
 	for len(p) > 0 {
 		chunk := p[:min(len(p), bodyChunk)]
-		d.buf = append(binary.BigEndian.AppendUint32(d.buf[:0], uint32(len(chunk))), chunk...)
+		d.buf = append(binary.BigEndian.AppendUint32(d.buf[:0], msgLen(len(chunk))), chunk...)
 		if _, err := d.Conn.Write(d.buf); err != nil {
 			return n, err
 		}

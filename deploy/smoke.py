@@ -9,6 +9,7 @@ Without a router (GET /-/nodes/ is 404 and GET /-/node/ is 200) the nodes check 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import http.client
 import io
@@ -278,9 +279,12 @@ class Smoke:
                 status = int(status_line[1]) if len(status_line) > 1 and status_line[1].isdigit() else 0
                 self.expect(status, 101)
                 frames = Frames(sock, rest)
-                frames.send(0x2, CDP_PROBE)
-                devtools_status = frames.http_status()
-                frames.send(0x8, (1000).to_bytes(2, "big"))
+                try:
+                    frames.send(0x2, CDP_PROBE)
+                    devtools_status = frames.http_status()
+                finally:
+                    with contextlib.suppress(OSError):
+                        frames.send(0x8, (1000).to_bytes(2, "big"))
                 if devtools_status != 200:
                     raise CheckFailedError(f"devtools answered {devtools_status}")
         except TimeoutError as exc:

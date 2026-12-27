@@ -227,7 +227,7 @@ func TestBothSidesOpenStreams(t *testing.T) {
 		}
 		st.Close()
 	}()
-	var out string
+	var out Op
 	if err := Call(context.Background(), srv, OpEgress, nil, &out); err != nil || out != OpEgress {
 		t.Fatalf("out=%q err=%v", out, err)
 	}

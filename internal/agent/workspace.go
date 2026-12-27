@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -116,7 +117,7 @@ func sanitize(s string) string {
 }
 
 func joinLogical(base, rel string) string {
-	return strings.TrimRight(base, "/") + "/" + rel
+	return path.Join(base, rel)
 }
 
 func (w *Workspace) pruneMatchers(extra []string) []*regexp.Regexp {
@@ -137,31 +138,64 @@ func anyMatch(res []*regexp.Regexp, name string) bool {
 	return false
 }
 
-func (w *Workspace) walk(root string, prune []*regexp.Regexp, onDirError func(rel string), fn func(rel string, d fs.DirEntry) error) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if d == nil || !d.IsDir() {
-				return nil
-			}
-			if onDirError != nil {
-				if rel, err := filepath.Rel(root, p); err == nil {
-					onDirError(filepath.ToSlash(rel))
-				}
-			}
-			return fs.SkipDir
-		}
-		if p == root {
-			return nil
-		}
-		if d.IsDir() && anyMatch(prune, d.Name()) {
-			return fs.SkipDir
-		}
-		rel, relErr := filepath.Rel(root, p)
+type skippedPaths struct {
+	count int
+	first string
+}
+
+func (s *skippedPaths) add(path string) {
+	if s.count == 0 {
+		s.first = path
+	}
+	s.count++
+}
+
+func (s skippedPaths) warning(kind string) string {
+	return fmt.Sprintf("skipped %d %s that could not be read, such as %s", s.count, kind, sanitize(s.first))
+}
+
+func skippedError(files, dirs skippedPaths, matches int, kind string) *api.FsError {
+	var parts []string
+	if files.count > 0 {
+		parts = append(parts, files.warning("file(s)"))
+	}
+	if dirs.count == 1 {
+		parts = append(parts, dirs.warning("directory"))
+	} else if dirs.count > 1 {
+		parts = append(parts, dirs.warning("directories"))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	if matches == 0 {
+		parts = append(parts, "no other "+kind+" matches")
+	}
+	return fsErr(api.FsExecFailed, "%s", strings.Join(parts, "; "))
+}
+
+func (w *Workspace) walk(canonical, real string, prune []*regexp.Regexp, fn func(rel string, d fs.DirEntry) error) skippedPaths {
+	var skipped skippedPaths
+	// Without the trailing slash, WalkDir does not descend into a root that is itself a symlink.
+	_ = filepath.WalkDir(real+"/", func(p string, d fs.DirEntry, err error) error { //nolint:gocritic // walk itself
+		rel, relErr := filepath.Rel(real, p)
 		if relErr != nil {
-			return nil
+			return nil //nolint:nilerr // p is always below real
 		}
-		return fn(filepath.ToSlash(rel), d)
+		rel = filepath.ToSlash(rel)
+		switch {
+		case notExist(err):
+			return fs.SkipDir
+		case err != nil:
+			skipped.add(joinLogical(canonical, rel))
+			return fs.SkipDir
+		case rel == ".":
+			return nil
+		case d.IsDir() && anyMatch(prune, d.Name()):
+			return fs.SkipDir
+		}
+		return fn(rel, d)
 	})
+	return skipped
 }
 
 func realJoin(root, rel string) string {

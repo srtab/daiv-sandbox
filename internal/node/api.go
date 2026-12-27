@@ -166,6 +166,10 @@ func (h *handler) fail(w http.ResponseWriter, r *http.Request, id, notFound stri
 	switch {
 	case errors.As(err, &he):
 		writeJSON(w, he.status, map[string]any{"detail": he.detail})
+	case errors.Is(err, wire.ErrTooLarge):
+		writeDetail(w, http.StatusRequestEntityTooLarge, "Request body too large")
+	case remoteCode(err) == wire.CodeBadRequest:
+		h.fail(w, r, id, notFound, invalid("value_error", "Value error, "+err.Error(), "body"))
 	case errors.Is(err, ErrBusy):
 		writeDetail(w, http.StatusConflict, "Session is busy")
 	case errors.Is(err, ErrSessionNotFound):
@@ -304,7 +308,7 @@ func (h *handler) createSession(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusBadRequest, ErrEgressUnavailable.Error())
 	case errors.Is(err, ErrDockerUnavailable):
 		writeDetail(w, http.StatusBadRequest, ErrDockerUnavailable.Error())
-	case errors.Is(err, driver.ErrUnavailable) && r.Context().Err() == nil:
+	case (errors.Is(err, driver.ErrUnavailable) || errors.Is(err, driver.ErrNotFound)) && r.Context().Err() == nil:
 		slog.Warn("sandbox could not be started", "error", err)
 		writeDetail(w, http.StatusServiceUnavailable, "Sandbox could not be started")
 	default:

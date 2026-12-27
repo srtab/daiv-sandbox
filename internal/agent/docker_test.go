@@ -96,6 +96,7 @@ func (n *fakeEngineNode) serve(s *yamux.Session) {
 				return
 			}
 			d := wire.NewDuplex(st)
+			//exhaustive:ignore
 			switch req.Op {
 			case wire.OpDockerPorts:
 				n.servePorts(d)

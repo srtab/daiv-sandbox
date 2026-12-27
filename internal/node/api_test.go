@@ -127,10 +127,6 @@ func withKey(key string) reqOpt {
 	}
 }
 
-func withContext(ctx context.Context) reqOpt {
-	return func(r *http.Request) { *r = *r.WithContext(ctx) }
-}
-
 func (a *apiRig) send(method, path string, body any, opts ...reqOpt) (int, []byte) {
 	a.t.Helper()
 	var rd io.Reader

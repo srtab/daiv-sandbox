@@ -29,7 +29,7 @@ type closeWriter interface{ CloseWrite() error }
 
 func bufPool(size int) *sync.Pool {
 	return &sync.Pool{New: func() any {
-		b := make([]byte, size)
+		b := make([]byte, size) //nolint:gocritic // a constant at both callers
 		return &b
 	}}
 }

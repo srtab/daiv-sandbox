@@ -427,7 +427,7 @@ func (m *Manager) ownedAgent(dir, path string) (volume string, files []driver.In
 }
 
 // Call runs op on the session's agent; exec.get takes wire.ExecGetArgs and *api.ExecStatus.
-func (m *Manager) Call(ctx context.Context, id, op string, args, out any) error {
+func (m *Manager) Call(ctx context.Context, id string, op wire.Op, args, out any) error {
 	if op == wire.OpExecGet {
 		return m.execGet(ctx, id, args, out)
 	}
@@ -451,7 +451,7 @@ func (m *Manager) execGet(ctx context.Context, id string, args, out any) error {
 	if !okArgs || !okOut {
 		return fmt.Errorf("node: %s takes wire.ExecGetArgs and *api.ExecStatus", wire.OpExecGet)
 	}
-	wait := time.Duration(min(max(a.WaitSeconds, 0), math.MaxInt32)) * time.Second
+	wait := wire.Seconds(min(a.WaitSeconds, math.MaxInt32))
 	ctx, cancel := context.WithTimeout(ctx, callTimeout+wait)
 	defer cancel()
 	return m.do(ctx, id, wire.OpExecGet, func(s *yamux.Session) error {
@@ -475,7 +475,7 @@ func (m *Manager) ReadFile(ctx context.Context, id string, req api.FsReadRequest
 	return resp, body, err
 }
 
-func (m *Manager) CallWithBody(ctx context.Context, id, op string, args any, body io.Reader, out any) error {
+func (m *Manager) CallWithBody(ctx context.Context, id string, op wire.Op, args any, body io.Reader, out any) error {
 	if body == nil {
 		body = strings.NewReader("")
 	}

@@ -39,7 +39,7 @@ func (a *Agent) acceptDocker(ctx context.Context, ln net.Listener) {
 }
 
 // forward joins c to a stream the node serves.
-func (a *Agent) forward(ctx context.Context, c net.Conn, op string, args any) {
+func (a *Agent) forward(ctx context.Context, c net.Conn, op wire.Op, args any) {
 	defer c.Close()
 	sess := a.newestAttach()
 	if sess == nil {
@@ -121,7 +121,7 @@ type containerInfo struct {
 func (a *Agent) checkPorts(ctx context.Context, container string) (publishes bool, conflict error) {
 	var c containerInfo
 	if err := a.askEngine(ctx, "GET", container+"/json", &c); err != nil {
-		return true, nil
+		return true, nil //nolint:nilerr // the engine reports what is wrong when the container starts
 	}
 	for _, port := range c.wantedPorts() {
 		if err := a.portTaken(port); err != nil {
@@ -168,7 +168,7 @@ func (c *containerInfo) wantedPorts() (ports []string) {
 }
 
 func (a *Agent) askEngine(ctx context.Context, method, path string, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, engineTimeout)
+	ctx, cancel := context.WithTimeout(ctx, engineTimeout) //nolint:gocritic // ending early only skips the port check
 	defer cancel()
 	sess := a.newestAttach()
 	if sess == nil {
@@ -244,7 +244,7 @@ func (f *portForwards) signal() {
 
 // sync waits, for a limited time, until the ports the engine publishes now are open.
 func (f *portForwards) sync(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, portsSyncWait)
+	ctx, cancel := context.WithTimeout(ctx, portsSyncWait) //nolint:gocritic // ending early only sends the reply before the ports open
 	defer cancel()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -286,7 +286,7 @@ func (f *portForwards) apply(ctx context.Context, u wire.DockerPorts) {
 
 // retry opens a port once whatever held it lets go.
 func (f *portForwards) retry(ctx context.Context) {
-	t := time.NewTicker(portsRetryMax)
+	t := time.NewTicker(portsRetryMax) //nolint:gocritic // a warped clock only changes the retry pace
 	defer t.Stop()
 	for {
 		select {

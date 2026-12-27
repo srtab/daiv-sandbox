@@ -193,7 +193,11 @@ func (m *Manager) reviveEngine(ctx context.Context, id string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, engineReviveTimeout)
 	defer cancel()
-	if err := m.tryRevive(ctx, id); err != nil {
+	err := m.tryRevive(ctx, id)
+	switch {
+	case errors.Is(err, driver.ErrNotFound):
+		slog.Warn("the session's Docker engine disappeared while starting", obs.SessionKey, id, "error", err)
+	case err != nil:
 		slog.Error("the session's Docker engine could not be started", obs.SessionKey, id, "error", err)
 	}
 }
@@ -318,7 +322,7 @@ func (m *Manager) spliceEngine(ctx context.Context, id string, req wire.Request,
 	wire.Splice(wire.NewDuplex(c), wire.NewDuplex(st))
 }
 
-func (m *Manager) openEngine(ctx context.Context, id, op string, args any) (*yamux.Stream, error) {
+func (m *Manager) openEngine(ctx context.Context, id string, op wire.Op, args any) (*yamux.Stream, error) {
 	ctx, cancel := context.WithTimeout(ctx, engineOpenTimeout)
 	defer cancel()
 	for attempt := 1; ; attempt++ {

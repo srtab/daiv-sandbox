@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -573,6 +574,93 @@ func TestRecoverAbortsAfterHeadersAreWritten(t *testing.T) {
 	defer resp.Body.Close()
 	if _, err := io.ReadAll(resp.Body); err == nil {
 		t.Error("truncated response looked complete")
+	}
+}
+
+func TestNoPanicLooksLikeACompleteReply(t *testing.T) {
+	setup(t, obs.Options{})
+	replies := map[string]func(http.ResponseWriter){
+		"nothing": func(http.ResponseWriter) {},
+		"headers": func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) },
+		"body":    func(w http.ResponseWriter) { _, _ = w.Write([]byte("partial")) },
+		"flushed": func(w http.ResponseWriter) { _, _ = w.Write([]byte("partial")); w.(http.Flusher).Flush() },
+		"large":   func(w http.ResponseWriter) { _, _ = w.Write(make([]byte, 1<<20)) },
+		"declared": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("partial"))
+			w.(http.Flusher).Flush()
+		},
+	}
+	panics := map[string]any{
+		"text": "late", "error": errors.New("late"), "typed nil": (*nilErr)(nil), "abort": http.ErrAbortHandler,
+	}
+	chains := map[string]func(http.Handler) http.Handler{
+		"recover":  obs.Recover,
+		"sandboxd": func(h http.Handler) http.Handler { return obs.AccessLog(obs.Recover(h)) },
+		"router":   func(h http.Handler) http.Handler { return obs.AccessLogQuiet(obs.Recover(h), "/") },
+	}
+	for chain, wrap := range chains {
+		for wrote, reply := range replies {
+			for kind, value := range panics {
+				srv := httptest.NewServer(wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					reply(w)
+					panic(value)
+				})))
+				resp, err := http.Get(srv.URL)
+				if err == nil {
+					_, err = io.Copy(io.Discard, resp.Body)
+					resp.Body.Close()
+				}
+				if err == nil && resp.StatusCode < http.StatusInternalServerError {
+					t.Errorf("%s: a panic (%s) after writing %s looks like a complete %d", chain, kind, wrote, resp.StatusCode)
+				}
+				srv.Close()
+			}
+		}
+	}
+}
+
+func groupKey(e *sentry.Event) string {
+	key := e.Message + "|" + strings.Join(e.Fingerprint, "|")
+	for _, x := range e.Exception {
+		key += "|" + x.Type
+		if x.Stacktrace != nil {
+			for _, f := range x.Stacktrace.Frames {
+				key += "|" + f.Function
+			}
+		}
+	}
+	return key
+}
+
+func logFromC(err error) { slog.Error("request failed", "error", err) }
+func logFromD(err error) { slog.Error("request failed", "error", err) }
+func panicIn(err error)  { _ = obs.Safe("job", func() error { panic(err) }) }
+func panicAt(err error)  { _ = obs.Safe("job", func() error { panic(err) }) }
+
+func TestErrorsGroupByOriginNotByValue(t *testing.T) {
+	_, tr := setup(t, obs.Options{})
+	origins := map[string]func(id int){
+		"log, plain error":         func(id int) { logFromC(fmt.Errorf("session %d", id)) },
+		"log, path error":          func(id int) { logFromC(fmt.Errorf("session %d: %w", id, &os.PathError{Err: syscall.ENOENT})) },
+		"log, elsewhere":           func(id int) { logFromD(fmt.Errorf("session %d", id)) },
+		"panic":                    func(id int) { panicIn(fmt.Errorf("session %d", id)) },
+		"panic, elsewhere":         func(id int) { panicAt(fmt.Errorf("session %d", id)) },
+		"panic, another goroutine": func(id int) { _ = obs.Safe("other", func() error { panic(id) }) },
+	}
+	seen := map[string]string{}
+	for origin, fail := range origins {
+		fail(1)
+		fail(2)
+		evs := tr.captured()
+		first, second := groupKey(evs[len(evs)-2]), groupKey(evs[len(evs)-1])
+		if first != second {
+			t.Errorf("%s: another value makes another group:\n%s\n%s", origin, first, second)
+		}
+		if other, ok := seen[first]; ok {
+			t.Errorf("%q and %q share a group: %s", origin, other, first)
+		}
+		seen[first] = origin
 	}
 }
 
