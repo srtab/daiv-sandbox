@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nodes that have it. Register that runtime with `--file-access-mounts=exclusive` too, or the engine unpacks images
   about 2.7 times slower; `sandboxd` warns about it at start. Needs Docker 24 or later.
 
+### Fixed
+
+- `fs/grep` reports directories it cannot read and keeps matches from readable directories. Excluded directories do not trigger a warning.
+- `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
+- `fs/grep` returns the matches it found when some files cannot be read, with an `exec_failed` error that counts them and names one, instead of dropping every match.
+- `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
+- `fs/edit` answers `too_large` when `old` and `new` together exceed 4 MiB, instead of `500`.
+- `fs/ls` and `fs/glob` answer `too_large` when their result exceeds 4 MiB, instead of `500`.
+
 ### Changed
 
 - Bumped the Go toolchain to 1.27 (`go.mod`, the `golang:1.27-trixie` build images). Go 1.27's `encoding/json` writes
@@ -29,14 +38,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.31.6 and `prek` to 0.6.2, with the `ruff-pre-commit` and `pyproject-fmt` hooks on the harness's versions. The
   workflow pins `setup-uv` to v10.4.2, which it requires since it stopped publishing major tags, and `actions/cache`
   to v6.
-
-### Fixed
-
-- `fs/grep` checks the `glob` filter before opening a file, so a non-matching file the sandbox user cannot read no longer fails the whole search with `exec_failed`.
-- `fs/grep` returns the matches it found when some files cannot be read, with an `exec_failed` error that counts them and names one, instead of dropping every match.
-- `fs/grep` cuts a matching line over 2000 characters to a window around the match and says how much it left out, so a search over minified files no longer fails with `500`.
-- `fs/edit` answers `too_large` when `old` and `new` together exceed 4 MiB, instead of `500`.
-- `fs/ls` and `fs/glob` answer `too_large` when their result exceeds 4 MiB, instead of `500`.
 
 ## [1.0.0] - 2026-12-10
 
