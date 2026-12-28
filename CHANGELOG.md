@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.31.6 and `prek` to 0.6.2, with the `ruff-pre-commit` and `pyproject-fmt` hooks on the harness's versions. The
   workflow pins `setup-uv` to v10.4.2, which it requires since it stopped publishing major tags, and `actions/cache`
   to v6.
+- Bumped `go-ruleguard/dsl` to 0.3.23 and `annotated-types` to 0.9.0 (it needs Python 3.11 or later).
 
 ## [1.0.0] - 2026-12-10
 
