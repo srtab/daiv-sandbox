@@ -14,7 +14,7 @@ import (
 
 func echoVia(t *testing.T, cl *Client, upstream string) {
 	t.Helper()
-	conn, err := cl.Dial(context.Background(), upstream)
+	conn, err := cl.Dial(context.Background(), upstream, true)
 	if err != nil {
 		t.Error(err)
 		return
@@ -38,7 +38,7 @@ func TestClientReportsDialError(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
-	_, err := linkClient(t).Dial(context.Background(), addr)
+	_, err := linkClient(t).Dial(context.Background(), addr, true)
 	if err == nil || !strings.HasPrefix(err.Error(), "dialer: ") || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("got %v", err)
 	}
@@ -51,7 +51,7 @@ func TestClientReopensAfterLinkLoss(t *testing.T) {
 		opens.Add(1)
 		a, b := net.Pipe()
 		servers <- b
-		go ServeLink(b, 2*time.Second)
+		go ServeLink(b, 2*time.Second, Filter{})
 		return a, nil
 	})
 	defer cl.Close()
@@ -69,7 +69,7 @@ func TestClientFailsFastWhenOpenFails(t *testing.T) {
 	cl := NewClient(func(context.Context) (io.ReadWriteCloser, error) { return nil, cause })
 	defer cl.Close()
 	start := time.Now()
-	_, err := cl.Dial(context.Background(), "example.com:80")
+	_, err := cl.Dial(context.Background(), "example.com:80", false)
 	if err == nil || !strings.Contains(err.Error(), "dialer unavailable") || !errors.Is(err, cause) {
 		t.Fatalf("got %v", err)
 	}
@@ -83,12 +83,12 @@ func TestClientDialAfterClose(t *testing.T) {
 	cl := NewClient(func(context.Context) (io.ReadWriteCloser, error) {
 		opens.Add(1)
 		a, b := net.Pipe()
-		go ServeLink(b, 2*time.Second)
+		go ServeLink(b, 2*time.Second, Filter{})
 		return a, nil
 	})
 	echoVia(t, cl, echoServer(t))
 	cl.Close()
-	if _, err := cl.Dial(context.Background(), "example.com:80"); err == nil {
+	if _, err := cl.Dial(context.Background(), "example.com:80", false); err == nil {
 		t.Fatal("want error after Close")
 	}
 	if got := opens.Load(); got != 1 {
@@ -101,7 +101,7 @@ func TestConcurrentDials(t *testing.T) {
 	cl := NewClient(func(context.Context) (io.ReadWriteCloser, error) {
 		opens.Add(1)
 		a, b := net.Pipe()
-		go ServeLink(b, 2*time.Second)
+		go ServeLink(b, 2*time.Second, Filter{})
 		return a, nil
 	})
 	defer cl.Close()
@@ -133,7 +133,7 @@ func TestClientConnCloseUnblocksRead(t *testing.T) {
 			io.Copy(io.Discard, c)
 		}
 	}()
-	conn, err := linkClient(t).Dial(context.Background(), ln.Addr().String())
+	conn, err := linkClient(t).Dial(context.Background(), ln.Addr().String(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestClientOpensOnceWhenFreshLinkIsDead(t *testing.T) {
 		return a, nil
 	})
 	defer cl.Close()
-	if _, err := cl.Dial(context.Background(), "example.com:80"); err == nil {
+	if _, err := cl.Dial(context.Background(), "example.com:80", false); err == nil {
 		t.Fatal("want error")
 	}
 	if got := opens.Load(); got != 1 {

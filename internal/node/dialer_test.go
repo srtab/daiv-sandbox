@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -156,7 +157,7 @@ func TestDialAfterDialerRemovedByHand(t *testing.T) {
 	t.Cleanup(func() { client.Close() })
 	echo := func() {
 		t.Helper()
-		conn, err := client.Dial(testCtx(t), target)
+		conn, err := client.Dial(testCtx(t), target, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,6 +232,42 @@ func TestDialerImageFromSelf(t *testing.T) {
 	}
 	if _, err := StartDialer(testCtx(t), f, egressConfig(), "elsewhere"); err == nil || !strings.Contains(err.Error(), "DAIV_SANDBOX_DIALER_IMAGE") {
 		t.Fatalf("own container not on the Docker daemon: err %v, want it to name DAIV_SANDBOX_DIALER_IMAGE", err)
+	}
+}
+
+func TestStartDialerPassesTheRefusedRanges(t *testing.T) {
+	f := newFakeDriver(t)
+	f.set(func(f *fakeDriver) {
+		f.selfImages["self"] = "sha256:self"
+		f.hostNetworks = []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32"), netip.MustParsePrefix("2001:db8::/64")}
+	})
+	cfg := egressConfig()
+	cfg.EgressInternal = []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
+	cfg.EgressAllowPrivate = []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16")}
+	if _, err := StartDialer(testCtx(t), f, cfg, "self"); err != nil {
+		t.Fatal(err)
+	}
+	created, _ := f.dialerLists()
+	want := []string{
+		"HostNetworks sha256:self", "EnsureDialer sha256:self",
+		"AttachDialer " + created[0] + " -internal=192.0.2.7/32,2001:db8::/64,198.51.100.0/24 -allow=10.1.0.0/16",
+	}
+	if !slices.Equal(f.journal(), want) {
+		t.Fatalf("calls %q, want %q", f.journal(), want)
+	}
+}
+
+func TestStartDialerNeedsTheHostsAddresses(t *testing.T) {
+	f := newFakeDriver(t)
+	f.set(func(f *fakeDriver) {
+		f.selfImages["self"] = "sha256:self"
+		f.hostNetworks = nil
+	})
+	if _, err := StartDialer(testCtx(t), f, egressConfig(), "self"); err == nil || !strings.Contains(err.Error(), "host's own addresses") {
+		t.Fatalf("err %v, want the start to fail without the host's addresses", err)
+	}
+	if created, _ := f.dialerLists(); len(created) != 0 {
+		t.Fatalf("created %v, want no dialer", created)
 	}
 }
 

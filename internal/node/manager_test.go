@@ -670,7 +670,7 @@ func newEgressRig(t *testing.T, upstream string) *egressRig {
 		t.Fatal(err)
 	}
 	store := openStore(t)
-	dial := func(ctx context.Context, _ string) (net.Conn, error) {
+	dial := func(ctx context.Context, _ string, _ bool) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "tcp", upstream)
 	}
@@ -804,6 +804,63 @@ func TestSetEgress(t *testing.T) {
 	if err := rig.m.SetEgress(ctx, id, empty); !errors.Is(err, api.ErrPermitsNothing) || !errors.Is(err, ErrInvalidEgress) {
 		t.Fatalf("SetEgress(deny, no rules) = %v", err)
 	}
+}
+
+// The tunnel crosses a real yamux link, where Close alone only half-closes.
+func TestSetEgressClosesRevokedTunnel(t *testing.T) {
+	port, _ := echoListener(t, "127.0.0.1:0")
+	target := fmt.Sprintf("127.0.0.1:%d", port)
+	rig := newEgressRig(t, target)
+	ctx := testCtx(t)
+	policy := func(hosts ...string) api.EgressConfigRequest {
+		p := api.EgressPolicy{Default: "deny", Intercept: "credentialed"}
+		for _, h := range hosts {
+			p.Rules = append(p.Rules, api.EgressRule{Host: h})
+		}
+		return api.EgressConfigRequest{Policy: p}
+	}
+	open := policy("127.0.0.1")
+	id, cid := create(t, rig.m, api.StartSessionRequest{Egress: &open})
+
+	var c net.Conn
+	waitFor(t, 5*time.Second, func() bool {
+		var err error
+		c, err = net.Dial("tcp", rig.f.container(cid).egress)
+		return err == nil
+	})
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+	br := bufio.NewReader(c)
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\n\r\n", target)
+	if resp, err := http.ReadResponse(br, nil); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT = %v, %v", resp, err)
+	}
+	echoes := func() {
+		t.Helper()
+		buf := make([]byte, 4)
+		if _, err := c.Write([]byte("ping")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(br, buf); err != nil || string(buf) != "ping" {
+			t.Fatalf("tunnel echoed %q, %v", buf, err)
+		}
+	}
+	echoes()
+	if err := rig.m.SetEgress(ctx, id, policy("192.0.2.1", "127.0.0.1")); err != nil {
+		t.Fatal(err)
+	}
+	echoes()
+	if err := rig.m.SetEgress(ctx, id, policy("192.0.2.1")); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := br.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("read on the revoked tunnel = %d, %v; want EOF", n, err)
+	}
+	l := rig.m.current(id)
+	if l == nil {
+		t.Fatal("the update dropped the session's link")
+	}
+	waitFor(t, 5*time.Second, func() bool { return len(l.slots) == 0 })
 }
 
 func TestRemove(t *testing.T) {

@@ -26,6 +26,7 @@ type BlockReason struct {
 
 type Decision struct {
 	Allow, Intercept bool
+	Named            bool // the allowing rule's host has no glob
 	Inject           *Header
 	Block            *BlockReason
 }
@@ -36,6 +37,8 @@ type compiledRule struct {
 	inject     *string
 	pathPrefix *string
 }
+
+func (r *compiledRule) namesHost() bool { return !strings.ContainsAny(r.host, "*?[") }
 
 func (r *compiledRule) needsInterception() bool {
 	return r.inject != nil || !slices.Contains(r.methods, "*") || r.pathPrefix != nil
@@ -133,7 +136,7 @@ func (e *Evaluator) Evaluate(host, method string, path *string) Decision {
 			}
 		}
 		intercept := e.intercept == "all" || slices.ContainsFunc(hostRules, (*compiledRule).needsInterception)
-		return Decision{Allow: true, Intercept: intercept, Inject: inject}
+		return Decision{Allow: true, Intercept: intercept, Named: r.namesHost(), Inject: inject}
 	}
 	if method != "CONNECT" && len(pathRules) > 0 {
 		h := pathRules[0].host

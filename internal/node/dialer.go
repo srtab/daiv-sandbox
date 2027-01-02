@@ -14,12 +14,13 @@ import (
 )
 
 type DialerSupervisor struct {
-	d    driver.Driver
-	spec driver.DialerSpec
+	d     driver.Driver
+	spec  driver.DialerSpec
+	flags []string
 }
 
-func NewDialerSupervisor(d driver.Driver, spec driver.DialerSpec) *DialerSupervisor {
-	return &DialerSupervisor{d: d, spec: spec}
+func NewDialerSupervisor(d driver.Driver, spec driver.DialerSpec, flags ...string) *DialerSupervisor {
+	return &DialerSupervisor{d: d, spec: spec, flags: flags}
 }
 
 func (s *DialerSupervisor) Open(ctx context.Context) (io.ReadWriteCloser, error) {
@@ -27,7 +28,7 @@ func (s *DialerSupervisor) Open(ctx context.Context) (io.ReadWriteCloser, error)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", dialer.ErrUnavailable, err)
 	}
-	rw, err := s.d.AttachDialer(ctx, id)
+	rw, err := s.d.AttachDialer(ctx, id, s.flags)
 	if err == nil {
 		return rw, nil
 	}
@@ -36,7 +37,7 @@ func (s *DialerSupervisor) Open(ctx context.Context) (io.ReadWriteCloser, error)
 		return nil, fmt.Errorf("%w: %w", dialer.ErrUnavailable, err)
 	}
 	if id, err = s.d.EnsureDialer(ctx, s.spec); err == nil {
-		rw, err = s.d.AttachDialer(ctx, id)
+		rw, err = s.d.AttachDialer(ctx, id, s.flags)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", dialer.ErrUnavailable, err)
@@ -63,9 +64,14 @@ func StartDialer(ctx context.Context, d driver.Driver, cfg Config, selfID string
 	if selfID != "" {
 		warnSharedNetwork(ctx, d, selfID, cfg.EgressNetwork)
 	}
+	hostNets, err := d.HostNetworks(ctx, image)
+	if err != nil {
+		return nil, fmt.Errorf("egress dialer: listing the host's own addresses, which sessions must not reach: %w", err)
+	}
+	filter := dialer.Filter{Internal: slices.Concat(hostNets, cfg.EgressInternal), Allow: cfg.EgressAllowPrivate}
 	s := NewDialerSupervisor(d, driver.DialerSpec{
 		Image: image, Node: cfg.Node, Network: cfg.EgressNetwork, LogLevel: strings.ToLower(cfg.LogLevel.String()),
-	})
+	}, filter.Flags()...)
 	rw, err := s.Open(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("egress dialer: %w", err)

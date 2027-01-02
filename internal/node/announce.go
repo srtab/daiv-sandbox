@@ -31,6 +31,7 @@ type Announcer struct {
 	client *http.Client
 
 	localAddr func(router string) (string, error)
+	clientTo  func(target string) *http.Client
 
 	mu            sync.Mutex
 	failing       map[string]bool
@@ -47,9 +48,33 @@ func NewAnnouncer(m *Manager, cfg Config, lookup func(ctx context.Context, host 
 		lookup = net.DefaultResolver.LookupHost
 	}
 	if client == nil {
-		client = http.DefaultClient
+		client = proxylessClient()
 	}
-	return &Announcer{m: m, cfg: cfg, lookup: lookup, client: client, localAddr: localAddrToward, failing: map[string]bool{}}
+	return &Announcer{
+		m: m, cfg: cfg, lookup: lookup, client: client, localAddr: localAddrToward, clientTo: clientTo, failing: map[string]bool{},
+	}
+}
+
+func proxylessClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	return &http.Client{Transport: t}
+}
+
+// clientTo dials target whatever host the URL names, so the certificate is checked against that name.
+// One client per address: a shared pool would reuse one router's connection for every address of the name.
+func clientTo(target string) *http.Client {
+	d := &net.Dialer{Timeout: announceTimeout}
+	return &http.Client{
+		Transport: &http.Transport{
+			DisableKeepAlives:   true,
+			TLSHandshakeTimeout: announceTimeout,
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return d.DialContext(ctx, network, target)
+			},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 // Run announces at once, then every interval and whenever the drain flag changes, until ctx ends.
@@ -88,27 +113,31 @@ func (a *Announcer) announce(ctx context.Context, forceDrain bool) {
 	}
 	var wg sync.WaitGroup
 	for _, router := range a.cfg.Routers {
-		host, port, err := net.SplitHostPort(router)
+		r, err := parseRouter(router)
 		if err != nil {
 			continue
 		}
 		lctx, cancel := context.WithTimeout(ctx, announceTimeout)
-		addrs, err := a.lookup(lctx, host)
+		addrs, err := a.lookup(lctx, r.host)
 		cancel()
 		if err != nil || len(addrs) == 0 {
 			if err == nil {
-				err = fmt.Errorf("no addresses for %s", host)
+				err = fmt.Errorf("no addresses for %s", r.host)
 			}
 			a.record(router, err)
 			continue
 		}
 		a.record(router, nil)
 		for _, addr := range addrs {
-			target := net.JoinHostPort(addr, port)
+			target := net.JoinHostPort(addr, r.port)
+			client, endpoint := a.client, announceURL(target)
+			if r.baseURL != "" {
+				client, endpoint = a.clientTo(target), r.baseURL+api.AnnouncePath
+			}
 			wg.Add(1)
 			obs.Go("announce "+target, func() {
 				defer wg.Done()
-				a.record(target, a.post(ctx, target, body))
+				a.record(target, a.post(ctx, client, endpoint, body))
 			})
 		}
 	}
@@ -153,7 +182,11 @@ func (a *Announcer) deriveAdvertiseURL() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	host, err := a.localAddr(a.cfg.Routers[0])
+	r, err := parseRouter(a.cfg.Routers[0])
+	if err != nil {
+		return "", err
+	}
+	host, err := a.localAddr(net.JoinHostPort(r.host, r.port))
 	if err != nil {
 		return "", err
 	}
@@ -185,16 +218,16 @@ func (a *Announcer) sessionCount(ctx context.Context) (int, bool) {
 	return n, true
 }
 
-func (a *Announcer) post(ctx context.Context, target string, body []byte) error {
+func (a *Announcer) post(ctx context.Context, client *http.Client, endpoint string, body []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, announceTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, announceURL(target), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-API-Key", a.cfg.APIKey)
-	resp, err := a.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

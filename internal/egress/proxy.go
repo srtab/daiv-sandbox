@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,15 +48,29 @@ var (
 	}
 	hopByHop  = []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
 	authority = regexp.MustCompile(`^(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::[0-9]{1,5})?$`)
+	// RFC 9110's port is *DIGIT, so "host:" is valid; a request that gets a secret keeps the stricter form above.
+	authorityAnyPort = regexp.MustCompile(`^(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::[0-9]*)?$`)
 )
 
-type DialFunc func(ctx context.Context, hostport string) (net.Conn, error)
+type DialFunc func(ctx context.Context, hostport string, named bool) (net.Conn, error)
 
 type Proxy struct {
 	store *Store
 	dial  DialFunc
 	certs *leafCache
 	roots *x509.CertPool
+	logs  *logLimit
+
+	mu    sync.Mutex
+	flows map[*flow]struct{}
+}
+
+// flow is a tunnel or request in progress, kept so a policy update can evaluate it again.
+type flow struct {
+	session, host, method string
+	path                  *string
+	named                 bool
+	end                   context.CancelFunc
 }
 
 func NewProxy(store *Store, caCertPEM, caKeyPEM []byte, dial DialFunc, extraRootsPEM []byte) (*Proxy, error) {
@@ -70,7 +85,7 @@ func NewProxy(store *Store, caCertPEM, caKeyPEM []byte, dial DialFunc, extraRoot
 	if len(extraRootsPEM) > 0 && !roots.AppendCertsFromPEM(extraRootsPEM) {
 		return nil, errors.New("egress: extra roots PEM holds no certificate")
 	}
-	return &Proxy{store: store, dial: dial, certs: certs, roots: roots}, nil
+	return &Proxy{store: store, dial: dial, certs: certs, roots: roots, logs: newLogLimit(), flows: map[*flow]struct{}{}}, nil
 }
 
 // ServeConn serves one connection the sandbox opened to its proxy port, then closes c.
@@ -86,10 +101,16 @@ func (p *Proxy) ServeBrowserConn(ctx context.Context, sessionID string, c net.Co
 
 func (p *Proxy) serve(ctx context.Context, sessionID string, c net.Conn, browser bool) {
 	defer c.Close()
-	stop := context.AfterFunc(ctx, func() { c.Close() })
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	stop := context.AfterFunc(ctx, func() {
+		// A yamux Close leaves a blocked Read waiting; the deadline wakes it.
+		c.SetReadDeadline(time.Now())
+		c.Close()
+	})
 	defer stop()
 	x := p.newExchange(sessionID, c, c)
-	x.browser = browser
+	x.browser, x.end = browser, end
 	defer x.closeUpstream()
 	defer func() {
 		if r := recover(); r != nil {
@@ -102,19 +123,48 @@ func (p *Proxy) serve(ctx context.Context, sessionID string, c net.Conn, browser
 func (p *Proxy) evaluate(sessionID, host, method string, path *string) (d policy.Decision) {
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("egress policy evaluation panicked, failing closed", obs.SessionKey, sessionID, "method", method, "host", host, "panic", fmt.Sprint(r))
+			slog.Error("egress policy evaluation panicked, failing closed", obs.SessionKey, sessionID,
+				"method", clip(method, maxLoggedValue), "host", host, "panic", fmt.Sprint(r))
 			d = policy.Decision{}
 		}
 	}()
 	ev, ok := p.store.Get(sessionID)
 	if !ok {
-		slog.Warn("session has no egress policy, failing closed", obs.SessionKey, sessionID)
+		p.logs.log(slog.LevelWarn, sessionID, "session has no egress policy, failing closed")
 		return policy.Decision{}
 	}
 	return ev.Evaluate(host, method, path)
 }
 
-func (p *Proxy) transport(target string) *http.Transport {
+// Recheck closes the session's open connections that its current policy no longer allows.
+func (p *Proxy) Recheck(sessionID string) {
+	p.mu.Lock()
+	var open []*flow
+	for f := range p.flows {
+		if f.session == sessionID {
+			open = append(open, f)
+		}
+	}
+	p.mu.Unlock()
+	for _, f := range open {
+		p.recheck(f)
+	}
+}
+
+func (p *Proxy) recheck(f *flow) {
+	d := p.evaluate(f.session, f.host, f.method, f.path)
+	tunnelNowIntercepted := f.method == http.MethodConnect && d.Intercept
+	// The dialer checked the address with f.named, and would refuse a private one without it.
+	privateNowRefused := f.named && !d.Named
+	if d.Allow && !tunnelNowIntercepted && !privateNowRefused {
+		return
+	}
+	p.logs.log(slog.LevelInfo, f.session, "closing an egress connection the policy no longer allows",
+		"request", requestLabel(f.method, f.host))
+	f.end()
+}
+
+func (p *Proxy) transport(target string, named bool, dial DialFunc) *http.Transport {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	return &http.Transport{
@@ -122,7 +172,7 @@ func (p *Proxy) transport(target string) *http.Transport {
 			if addr != target {
 				return nil, fmt.Errorf("egress: transport for %s asked to dial %s", target, addr)
 			}
-			return p.dial(ctx, target)
+			return dial(ctx, target, named)
 		},
 		TLSClientConfig:     &tls.Config{RootCAs: p.roots},
 		TLSHandshakeTimeout: handshakeTimeout,
@@ -184,6 +234,7 @@ type exchange struct {
 	upKey   string
 	up      *http.Transport
 	browser bool
+	end     context.CancelFunc
 }
 
 func (p *Proxy) newExchange(session string, conn net.Conn, r io.Reader) *exchange {
@@ -191,6 +242,21 @@ func (p *Proxy) newExchange(session string, conn net.Conn, r io.Reader) *exchang
 	return &exchange{
 		p: p, session: session, conn: conn, limit: limit,
 		br: bufio.NewReader(limit), bw: bufio.NewWriterSize(conn, 16<<10),
+	}
+}
+
+// track exposes an allowed tunnel or request to Recheck until release is called.
+func (x *exchange) track(host, method string, path *string, named bool) (release func()) {
+	p, f := x.p, &flow{session: x.session, host: host, method: method, path: path, named: named, end: x.end}
+	p.mu.Lock()
+	p.flows[f] = struct{}{}
+	p.mu.Unlock()
+	// A policy stored after the caller's evaluation but before the insert was not applied to f.
+	p.recheck(f)
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.flows, f)
 	}
 }
 
@@ -235,7 +301,7 @@ func (x *exchange) connect(ctx context.Context, req *http.Request) {
 		x.writeStatus(http.StatusBadRequest)
 		return
 	}
-	label := "CONNECT " + strconv.Quote(host)
+	label := requestLabel(http.MethodConnect, host)
 	if !validHost(host) {
 		x.deny(req, label, &policy.BlockReason{Code: reasonInvalidHost})
 		return
@@ -249,7 +315,8 @@ func (x *exchange) connect(ctx context.Context, req *http.Request) {
 		x.intercept(ctx, host, port)
 		return
 	}
-	x.passthrough(ctx, net.JoinHostPort(host, port))
+	defer x.track(host, http.MethodConnect, nil, d.Named)()
+	x.passthrough(ctx, net.JoinHostPort(host, port), d.Named)
 }
 
 func (x *exchange) established() bool {
@@ -257,10 +324,15 @@ func (x *exchange) established() bool {
 	return x.bw.Flush() == nil
 }
 
-func (x *exchange) passthrough(ctx context.Context, target string) {
-	up, err := x.p.dial(ctx, target)
+func (x *exchange) dial(ctx context.Context, target string, named bool) (net.Conn, error) {
+	x.p.logs.log(slog.LevelDebug, x.session, "egress dial", "target", target)
+	return x.p.dial(ctx, target, named)
+}
+
+func (x *exchange) passthrough(ctx context.Context, target string, named bool) {
+	up, err := x.dial(ctx, target, named)
 	if err != nil {
-		slog.Warn("egress dial failed", obs.SessionKey, x.session, "target", target, "error", err)
+		x.p.logs.log(slog.LevelWarn, x.session, "egress dial failed", "target", target, "error", clipError(err))
 		x.writeStatus(http.StatusBadGateway)
 		return
 	}
@@ -305,14 +377,14 @@ func (x *exchange) intercept(ctx context.Context, host, port string) {
 	if first[0] == tlsHandshakeRecord {
 		tc := tls.Server(inner, x.p.certs.serverTLS(host))
 		if err := tc.Handshake(); err != nil {
-			slog.Warn("egress TLS handshake failed", obs.SessionKey, x.session, "host", host, "error", err)
+			x.p.logs.log(slog.LevelWarn, x.session, "egress TLS handshake failed", "host", host, "error", clipError(err))
 			return
 		}
 		inner, scheme = tc, "https"
 	}
 	x.conn.SetDeadline(time.Time{})
 	t := x.p.newExchange(x.session, inner, inner)
-	t.browser = x.browser
+	t.browser, t.end = x.browser, x.end
 	defer t.closeUpstream()
 	for {
 		req, err := t.readRequest()
@@ -338,7 +410,7 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 		x.writeStatus(http.StatusBadRequest)
 		return false
 	}
-	label := req.Method + " " + strconv.Quote(host)
+	label := requestLabel(req.Method, host)
 	if !validHost(host) {
 		x.deny(req, label, &policy.BlockReason{Code: reasonInvalidHost})
 		return false
@@ -354,19 +426,27 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 		x.deny(req, label, d.Block)
 		return false
 	}
-	if d.Inject != nil && !hostHeaderMatches(req.Host, host) {
-		label = fmt.Sprintf("%s (Host header %q)", label, req.Host)
+	form := authorityAnyPort
+	if d.Inject != nil {
+		form = authority
+	}
+	if !hostHeaderMatches(form, req.Host, host) {
+		label = fmt.Sprintf("%s (Host header %q)", label, clip(req.Host, maxLoggedValue))
 		x.deny(req, label, &policy.BlockReason{Code: policy.ReasonHostHeaderMismatch})
 		return false
 	}
+	defer x.track(host, req.Method, &path, d.Named)()
 	// A body would leave the transport reading x.br while relayUpgrade reads it too.
 	upgrade := req.Body == http.NoBody && upgradeRequested(req.Header)
 	removeHopByHop(req.Header)
 	if d.Inject != nil {
 		deleteHeader(req.Header, d.Inject.Name)
-		if fromAnotherOrigin(req.Header, scheme, host, port, x.browser) {
-			slog.Warn("did not inject the header: another origin's page may have sent it",
-				obs.SessionKey, x.session, "header", d.Inject.Name, "host", host)
+		if echoesHeaders(req.Method) {
+			x.p.logs.log(slog.LevelWarn, x.session, "did not inject the header: the reply to this method may echo it",
+				"header", d.Inject.Name, "method", clip(req.Method, maxLoggedValue), "host", host)
+		} else if fromAnotherOrigin(req.Header, scheme, host, port, x.browser) {
+			x.p.logs.log(slog.LevelWarn, x.session, "did not inject the header: another origin's page may have sent it",
+				"header", d.Inject.Name, "host", host)
 		} else {
 			req.Header.Set(d.Inject.Name, d.Inject.Value)
 		}
@@ -398,9 +478,9 @@ func (x *exchange) forward(ctx context.Context, req *http.Request, scheme, host,
 			}
 		}
 	}
-	resp, err := x.upstream(scheme, target).RoundTrip(out.WithContext(ctx))
+	resp, err := x.upstream(scheme, target, d.Named).RoundTrip(out.WithContext(ctx))
 	if err != nil {
-		slog.Warn("egress upstream failed", obs.SessionKey, x.session, "request", label, "error", err)
+		x.p.logs.log(slog.LevelWarn, x.session, "egress upstream failed", "request", label, "error", clipError(err))
 		x.writeStatus(http.StatusBadGateway)
 		return false
 	}
@@ -445,10 +525,10 @@ func (x *exchange) relayUpgrade(ctx context.Context, resp *http.Response) bool {
 	return false
 }
 
-func (x *exchange) upstream(scheme, target string) *http.Transport {
-	if key := scheme + "://" + target; x.up == nil || x.upKey != key {
+func (x *exchange) upstream(scheme, target string, named bool) *http.Transport {
+	if key := fmt.Sprintf("%s://%s named=%t", scheme, target, named); x.up == nil || x.upKey != key {
 		x.closeUpstream()
-		x.up, x.upKey = x.p.transport(target), key
+		x.up, x.upKey = x.p.transport(target, named, x.dial), key
 	}
 	return x.up
 }
@@ -539,7 +619,7 @@ func copyFlushing(dst io.Writer, src io.Reader, bw *bufio.Writer) error {
 // deny commits the 403 before formatting the reason, as addon.py's _deny does.
 func (x *exchange) deny(req *http.Request, label string, block *policy.BlockReason) {
 	x.writeStatus(http.StatusForbidden)
-	slog.Info("egress blocked", obs.SessionKey, x.session, "request", label, "reason", describe(block))
+	x.p.logs.log(slog.LevelInfo, x.session, "egress blocked", "request", label, "reason", describe(block))
 	if req.Body == http.NoBody || strings.EqualFold(req.Header.Get("Expect"), "100-continue") {
 		return
 	}
@@ -565,7 +645,7 @@ func describe(b *policy.BlockReason) string {
 	case policy.ReasonHostNotListed:
 		return "reason=host-not-listed (no rule matched; default=deny)"
 	case policy.ReasonPathNotListed:
-		return fmt.Sprintf("reason=path-not-listed (no path_prefix rule covers path=%q; default=deny)", deref(b.Path))
+		return fmt.Sprintf("reason=path-not-listed (no path_prefix rule covers path=%q; default=deny)", clip(deref(b.Path), maxLoggedValue))
 	}
 	return "reason=" + b.Code
 }
@@ -609,12 +689,16 @@ func parsePort(s, def string) (string, bool) {
 
 // hostHeaderMatches ports addon.py's _host_header_matches: an absent Host header matches, and
 // the port is ignored. hostHeader is req.Host, which for absolute-form is the URL authority.
-func hostHeaderMatches(hostHeader, host string) bool {
+func hostHeaderMatches(form *regexp.Regexp, hostHeader, host string) bool {
 	if hostHeader == "" {
 		return true
 	}
-	m := authority.FindStringSubmatch(hostHeader)
+	m := form.FindStringSubmatch(hostHeader)
 	return m != nil && strings.EqualFold(m[1]+m[2], host)
+}
+
+func echoesHeaders(method string) bool {
+	return strings.EqualFold(method, http.MethodTrace) || strings.EqualFold(method, "TRACK")
 }
 
 func deleteHeader(h http.Header, name string) {

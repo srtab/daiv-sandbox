@@ -76,6 +76,8 @@ First, on either path, move your settings across:
 - Egress needs a CA certificate and key (PEM) in `DAIV_SANDBOX_EGRESS_CA_CERT_FILE` and
   `DAIV_SANDBOX_EGRESS_CA_KEY_FILE`. Without them, an egress request answers `400`. Reuse the pair the old service
   used.
+- If sessions reach internal hosts through `default: allow` or a wildcard rule, name each host exactly in a rule, or
+  list their ranges in `DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS`; otherwise those requests answer `502`.
 
 Then take the path that matches your setup. Keep `failure_action: rollback` on Swarm: with the default, `pause`, a
 failed start-first update stops halfway and leaves replicas on different versions. A rolled-back update still
@@ -133,8 +135,9 @@ one `sandboxd` per host (`mode: global`).
    docker network create --driver overlay --attachable daiv-sandbox-egress
    ```
 
-   `sandboxd` must not join it: with `default: allow`, a session reaches whatever its dialer reaches. `sandboxd` warns
-   at start when it is on the dialer's network.
+   `sandboxd` must not join it, and warns at start when it is on the dialer's network. The dialer refuses private
+   addresses and those of its own host under `default: allow`, but not the public addresses of the other hosts: list
+   those in `DAIV_SANDBOX_EGRESS_INTERNAL_CIDRS`.
 
 3. Export the hosts' docker group in the shell that runs **every** `docker stack deploy`, or the next deploy puts the
    default (991) back. With `mode: global`, all hosts must share that group id:
@@ -278,6 +281,9 @@ cases answer differently. DAIV's own traffic does not reach them.
   egress through its agent. 0.6.1's browser joins the session's egress network.
 - **The egress dialer keeps running** after the last egress session ends, because `sandboxd` supervises it.
   Removing it by hand does nothing while `sandboxd` runs.
+- **Egress does not reach internal addresses by default.** Private addresses and the host's own need a rule that names
+  the host exactly, or `DAIV_SANDBOX_EGRESS_ALLOW_PRIVATE_CIDRS`; cloud metadata and other link-local addresses need a
+  rule whose `host` is the address, or the setting. 0.6.1 connects to whatever its proxy's network reaches.
 
 ## Known limitations
 

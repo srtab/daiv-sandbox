@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -390,9 +391,9 @@ func TestAttachDialerLinksToEgressDialer(t *testing.T) {
 	_, ids := dialerImages(t)
 	id := ensureDialer(t, driver.DialerSpec{Image: ids[0], Node: dialerNode(t), Network: "bridge"})
 	client := dialer.NewClient(func(ctx context.Context) (io.ReadWriteCloser, error) {
-		return testDriver.AttachDialer(ctx, id)
+		return testDriver.AttachDialer(ctx, id, nil)
 	})
-	_, err := client.Dial(testCtx(t), "127.0.0.1:1")
+	_, err := client.Dial(testCtx(t), "127.0.0.1:1", true)
 	if err == nil || !strings.Contains(err.Error(), "connection refused") {
 		t.Fatalf("dial through the dialer: %v, want the dialer's connection refused", err)
 	}
@@ -406,6 +407,58 @@ func TestAttachDialerLinksToEgressDialer(t *testing.T) {
 			t.Fatal("the link process outlived sandboxd's end of the link")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestAttachDialerPassesFlags(t *testing.T) {
+	_, ids := dialerImages(t)
+	id := ensureDialer(t, driver.DialerSpec{Image: ids[0], Node: dialerNode(t), Network: "bridge"})
+	allowed := netip.MustParsePrefix("127.0.0.2/32")
+	client := dialer.NewClient(func(ctx context.Context) (io.ReadWriteCloser, error) {
+		return testDriver.AttachDialer(ctx, id, dialer.Filter{Allow: []netip.Prefix{allowed}}.Flags())
+	})
+	defer client.Close()
+	for target, want := range map[string]string{
+		"127.0.0.1:1": "refused: 127.0.0.1 is a loopback",
+		"127.0.0.2:1": "connection refused",
+	} {
+		if _, err := client.Dial(testCtx(t), target, false); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("dial %s: %v, want %q", target, err, want)
+		}
+	}
+}
+
+func TestHostNetworksListsTheHostsAddresses(t *testing.T) {
+	_, ids := dialerImages(t)
+	ctx := testCtx(t)
+	nets, err := testDriver.HostNetworks(ctx, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge, err := testDriver.c.NetworkInspect(ctx, "bridge", network.InspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"127.0.0.1", bridge.IPAM.Config[0].Gateway} {
+		if !slices.Contains(nets, netip.PrefixFrom(netip.MustParseAddr(want), 32)) {
+			t.Errorf("HostNetworks = %v, lacks %s", nets, want)
+		}
+	}
+	left := filters.NewArgs(filters.Arg("label", labelKind+"="+kindHostNetworks), filters.Arg("ancestor", ids[0]))
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		cs, err := testDriver.c.ContainerList(ctx, container.ListOptions{All: true, Filters: left})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cs) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d containers left behind", len(cs))
+		}
+	}
+	if _, err := testDriver.HostNetworks(ctx, helperImage); err == nil {
+		t.Error("an image without egress-dialer gave no error")
 	}
 }
 
@@ -431,7 +484,7 @@ func TestAttachDialerOnlyAttachesDialers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer testDriver.Remove(ctx, id, true)
-	if _, err := testDriver.AttachDialer(ctx, id); !errors.Is(err, driver.ErrNotFound) {
+	if _, err := testDriver.AttachDialer(ctx, id, nil); !errors.Is(err, driver.ErrNotFound) {
 		t.Fatalf("AttachDialer on a sandbox: %v, want ErrNotFound", err)
 	}
 	if err := testDriver.RemoveDialer(ctx, id); !errors.Is(err, driver.ErrNotFound) {

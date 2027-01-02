@@ -114,9 +114,10 @@ func driverCalls(d *Driver, image string) map[string]func(context.Context) error
 			_, err := d.EnsureDialer(ctx, driver.DialerSpec{Image: image, Node: "node-a", Network: "bridge"})
 			return err
 		},
-		"AttachDialer": func(ctx context.Context) error { _, err := d.AttachDialer(ctx, "dlr"); return err },
+		"AttachDialer": func(ctx context.Context) error { _, err := d.AttachDialer(ctx, "dlr", nil); return err },
 		"RemoveDialer": func(ctx context.Context) error { return d.RemoveDialer(ctx, "dlr") },
 		"SelfImage":    func(ctx context.Context) error { _, err := d.SelfImage(ctx, "hang"); return err },
+		"HostNetworks": func(ctx context.Context) error { _, err := d.HostNetworks(ctx, image); return err },
 		"SelfNetworks": func(ctx context.Context) error { _, err := d.SelfNetworks(ctx, "hang"); return err },
 	}
 }

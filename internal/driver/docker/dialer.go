@@ -2,11 +2,14 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -14,17 +17,19 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/pkg/stdcopy"
 
 	"github.com/srtab/daiv-sandbox/internal/driver"
 )
 
 const (
-	labelNetwork  = "daiv.sandbox.network"
-	kindDialer    = "dialer"
-	dialerPrefix  = "daiv-sandbox-dialer-"
-	dialerBinary  = "/usr/local/bin/egress-dialer"
-	dialerUser    = "1001:1001"
-	dialerRuntime = "runc"
+	labelNetwork     = "daiv.sandbox.network"
+	kindDialer       = "dialer"
+	kindHostNetworks = "host-networks"
+	dialerPrefix     = "daiv-sandbox-dialer-"
+	dialerBinary     = "/usr/local/bin/egress-dialer"
+	dialerUser       = "1001:1001"
+	dialerRuntime    = "runc"
 
 	dialerHealthInterval = 30 * time.Second
 	dialerHealthTimeout  = 5 * time.Second
@@ -154,14 +159,61 @@ func (d *Driver) removeDialer(ctx context.Context, id string) error {
 	return nil
 }
 
-func (d *Driver) AttachDialer(ctx context.Context, id string) (io.ReadWriteCloser, error) {
+func (d *Driver) AttachDialer(ctx context.Context, id string, flags []string) (io.ReadWriteCloser, error) {
 	ctx, cancel := d.callCtx(ctx)
 	defer cancel()
 	c, err := d.running(ctx, id, kindDialer)
 	if err != nil {
 		return nil, err
 	}
-	return d.attachExec(ctx, c.ID, dialerUser, []string{dialerBinary, "link"}, "dialer link")
+	return d.attachExec(ctx, c.ID, dialerUser, slices.Concat([]string{dialerBinary}, flags, []string{"link"}), "dialer link")
+}
+
+// HostNetworks runs egress-dialer once on the host's network, the only place where the host's addresses can be read.
+func (d *Driver) HostNetworks(ctx context.Context, dialerImage string) ([]netip.Prefix, error) {
+	ctx, cancel := d.callCtx(ctx)
+	defer cancel()
+	c, err := d.c.ContainerCreate(ctx,
+		&container.Config{
+			Image: dialerImage, User: dialerUser, Entrypoint: []string{dialerBinary, "host-networks"},
+			Labels:      map[string]string{labelKind: kindHostNetworks},
+			Healthcheck: &container.HealthConfig{Test: []string{"NONE"}},
+		},
+		&container.HostConfig{
+			NetworkMode: "host", UsernsMode: "host", Runtime: dialerRuntime, AutoRemove: true, ReadonlyRootfs: true,
+			CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"},
+		}, nil, nil, "")
+	if err != nil {
+		return nil, wrap(err)
+	}
+	resp, err := d.c.ContainerAttach(ctx, c.ID, container.AttachOptions{Stream: true, Stdout: true, Stderr: true})
+	if err != nil {
+		d.forceRemove(ctx, c.ID)
+		return nil, unavailable(err)
+	}
+	defer resp.Close()
+	defer context.AfterFunc(ctx, resp.Close)()
+	if err := d.c.ContainerStart(ctx, c.ID, container.StartOptions{}); err != nil {
+		d.forceRemove(ctx, c.ID)
+		return nil, unavailable(err)
+	}
+	stdout, stderr := &cappedBuffer{limit: execOutputCap}, &cappedBuffer{limit: stderrTailCap}
+	if _, err := stdcopy.StdCopy(stdout, stderr, resp.Reader); err != nil || ctx.Err() != nil {
+		d.forceRemove(ctx, c.ID)
+		return nil, unavailable(errors.Join(ctx.Err(), err))
+	}
+	var nets []netip.Prefix
+	for _, line := range strings.Fields(stdout.String()) {
+		p, err := netip.ParsePrefix(line)
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		nets = append(nets, p)
+	}
+	if len(nets) == 0 {
+		return nil, unavailable(fmt.Errorf("egress-dialer listed no address: %s", strings.TrimSpace(stderr.String())))
+	}
+	return nets, nil
 }
 
 func (d *Driver) RemoveDialer(ctx context.Context, id string) error {

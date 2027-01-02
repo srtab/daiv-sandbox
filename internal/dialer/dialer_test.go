@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ func linkClient(t *testing.T) *Client {
 	t.Helper()
 	c := NewClient(func(context.Context) (io.ReadWriteCloser, error) {
 		a, b := net.Pipe()
-		go ServeLink(b, 2*time.Second)
+		go ServeLink(b, 2*time.Second, Filter{})
 		return a, nil
 	})
 	t.Cleanup(func() { c.Close() })
@@ -49,7 +50,7 @@ func echoServer(t *testing.T) string {
 }
 
 func TestDialEcho(t *testing.T) {
-	conn, err := linkClient(t).Dial(context.Background(), echoServer(t))
+	conn, err := linkClient(t).Dial(context.Background(), echoServer(t), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func TestDialEcho(t *testing.T) {
 }
 
 func TestDialHalfClose(t *testing.T) {
-	conn, err := linkClient(t).Dial(context.Background(), echoServer(t))
+	conn, err := linkClient(t).Dial(context.Background(), echoServer(t), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,16 +83,39 @@ func TestDialRefused(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
-	_, err := cl.Dial(context.Background(), addr)
+	_, err := cl.Dial(context.Background(), addr, true)
 	if err == nil || !strings.Contains(err.Error(), "ERR") {
 		t.Fatalf("want ERR error, got %v", err)
+	}
+}
+
+// sandboxd copies the dialer's log into its own, where no per-session limit applies.
+func TestDialsLogNothing(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	cl := linkClient(t)
+	conn, err := cl.Dial(context.Background(), echoServer(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	addr := ln.Addr().String()
+	ln.Close()
+	if _, err := cl.Dial(context.Background(), addr, true); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("want the reason in the reply, got %v", err)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("the dialer logged %q", logs.String())
 	}
 }
 
 func TestInvalidTargets(t *testing.T) {
 	cl := linkClient(t)
 	for _, target := range []string{"nohost", "host:0", "host:65536", "host:abc", ":80"} {
-		if _, err := cl.Dial(context.Background(), target); err == nil || !strings.Contains(err.Error(), "ERR") {
+		if _, err := cl.Dial(context.Background(), target, false); err == nil || !strings.Contains(err.Error(), "ERR") {
 			t.Errorf("%q: want ERR, got %v", target, err)
 		}
 	}
@@ -100,7 +124,7 @@ func TestInvalidTargets(t *testing.T) {
 func rawRequest(t *testing.T, n int) string {
 	t.Helper()
 	a, b := net.Pipe()
-	go ServeLink(b, 2*time.Second)
+	go ServeLink(b, 2*time.Second, Filter{})
 	sess, err := wire.ClientSession(a)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +153,7 @@ func TestRequestTooLong(t *testing.T) {
 }
 
 func TestLongErrorStillReportsERR(t *testing.T) {
-	_, err := linkClient(t).Dial(context.Background(), strings.Repeat("a", 509)+":80")
+	_, err := linkClient(t).Dial(context.Background(), strings.Repeat("a", 509)+":80", false)
 	if err == nil || !strings.Contains(err.Error(), "ERR") || strings.Contains(err.Error(), "too long") {
 		t.Fatalf("got %v", err)
 	}
@@ -153,7 +177,7 @@ func TestDialHonoursContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := cl.Dial(ctx, "example.com:80"); err == nil {
+	if _, err := cl.Dial(ctx, "example.com:80", false); err == nil {
 		t.Fatal("want error")
 	}
 	if time.Since(start) > time.Second {

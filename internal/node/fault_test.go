@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -279,11 +280,11 @@ func (f faultyDriver) EnsureDialer(ctx context.Context, s driver.DialerSpec) (st
 	return f.d.EnsureDialer(ctx, s)
 }
 
-func (f faultyDriver) AttachDialer(ctx context.Context, id string) (io.ReadWriteCloser, error) {
+func (f faultyDriver) AttachDialer(ctx context.Context, id string, flags []string) (io.ReadWriteCloser, error) {
 	if err := f.fault("AttachDialer"); err != nil {
 		return nil, err
 	}
-	return f.d.AttachDialer(ctx, id)
+	return f.d.AttachDialer(ctx, id, flags)
 }
 
 func (f faultyDriver) RemoveDialer(ctx context.Context, id string) error {
@@ -305,6 +306,13 @@ func (f faultyDriver) SelfNetworks(ctx context.Context, selfID string) ([]string
 		return nil, err
 	}
 	return f.d.SelfNetworks(ctx, selfID)
+}
+
+func (f faultyDriver) HostNetworks(ctx context.Context, dialerImage string) ([]netip.Prefix, error) {
+	if err := f.fault("HostNetworks"); err != nil {
+		return nil, err
+	}
+	return f.d.HostNetworks(ctx, dialerImage)
 }
 
 type faultRig struct {

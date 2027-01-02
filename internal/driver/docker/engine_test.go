@@ -207,7 +207,7 @@ func newEgressEngineRig(t *testing.T) *engineRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dial := func(ctx context.Context, _ string) (net.Conn, error) {
+	dial := func(ctx context.Context, _ string, _ bool) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", upstream.Listener.Addr().String())
 	}
 	proxy, err := egress.NewProxy(store, certPEM, keyPEM, dial, nil)

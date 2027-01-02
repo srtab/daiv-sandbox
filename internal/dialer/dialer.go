@@ -3,7 +3,6 @@ package dialer
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ const (
 	maxRequestLine = 512
 	requestTimeout = 10 * time.Second
 	maxErrMessage  = 400
+	namedPrefix    = "named "
 )
 
 var (
@@ -73,20 +73,19 @@ func reply(c net.Conn, msg string) {
 	c.Write([]byte("ERR " + msg + "\n"))
 }
 
-func handle(c net.Conn, dialTimeout time.Duration) {
+func handle(c net.Conn, dialTimeout time.Duration, f Filter) {
 	defer c.Close()
-	target, err := readRequest(c)
+	line, err := readRequest(c)
 	if err != nil {
 		return
 	}
+	target, named := strings.CutPrefix(line, namedPrefix)
 	if err := validTarget(target); err != nil {
 		reply(c, err.Error())
 		return
 	}
-	slog.Debug("dial", "target", target)
-	up, err := (&net.Dialer{Timeout: dialTimeout}).Dial("tcp", target)
+	up, err := f.dialer(target, named, dialTimeout).Dial("tcp", target)
 	if err != nil {
-		slog.Warn("dial failed", "target", target, "error", err)
 		reply(c, err.Error())
 		return
 	}
@@ -145,8 +144,8 @@ func awaitData(c net.Conn) {
 	})
 }
 
-func handshake(c net.Conn, hostport string) error {
-	if _, err := c.Write([]byte(hostport + "\n")); err != nil {
+func handshake(c net.Conn, request string) error {
+	if _, err := c.Write([]byte(request + "\n")); err != nil {
 		return fmt.Errorf("dialer: %w", err)
 	}
 	var line []byte
