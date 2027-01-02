@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -207,29 +206,16 @@ func TestRegistryAuthHelperOnly(t *testing.T) {
 type recordedPull struct{ ref, auth string }
 
 func recordingDaemon(t *testing.T) (*client.Client, func() []recordedPull) {
-	t.Helper()
-	sock := filepath.Join(t.TempDir(), "docker.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var mu sync.Mutex
 	var pulls []recordedPull
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	c := fakeDaemon(t, client.WithVersion("1.45"), func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/images/create") {
 			mu.Lock()
 			pulls = append(pulls, recordedPull{r.URL.Query().Get("fromImage"), r.Header.Get("X-Registry-Auth")})
 			mu.Unlock()
 		}
 		_, _ = w.Write([]byte(`{"status":"done"}`))
-	})}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { srv.Close() })
-	c, err := client.NewClientWithOpts(client.WithHost("unix://"+sock), client.WithVersion("1.45"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.Close() })
+	})
 	return c, func() []recordedPull {
 		mu.Lock()
 		defer mu.Unlock()

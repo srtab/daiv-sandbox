@@ -176,6 +176,19 @@ func TestExecOverrunStopsSandboxUnpolled(t *testing.T) {
 	}
 }
 
+func TestExecOverrunStopsTheEngineToo(t *testing.T) {
+	m, f := newTestManager(t, withEngine(testConfig()))
+	m.execGrace = 300 * time.Millisecond
+	a := serveAPI(t, m, f)
+	id := a.createSession(api.StartSessionRequest{Docker: true})
+	takeOver(f, a.cid(id), obliging(forgedRunning))
+	timeoutExec(t, a, id, "a", 1)
+	a.waitStopped(a.cid(id), 5*time.Second)
+	if a.isRunning(f.engineOf(id).id) {
+		t.Fatal("the sandbox was stopped but its engine still runs")
+	}
+}
+
 func TestExecOverrunStopRetriedWhenDockerFails(t *testing.T) {
 	a, id, cid := overrunRig(t, 300*time.Millisecond)
 	a.f.set(func(f *fakeDriver) { f.stopErrs = 1 })

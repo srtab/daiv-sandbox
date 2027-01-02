@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +89,7 @@ func buildAgent() ([]byte, error) {
 func sweep() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	sweepEngines(ctx)
 	states, _ := testDriver.List(ctx, testNode)
 	for _, st := range states {
 		_ = testDriver.Remove(ctx, st.ID, true)
@@ -330,6 +332,10 @@ func TestSandboxSettings(t *testing.T) {
 	vol, err := testDriver.c.VolumeInspect(ctx, ws)
 	if err != nil {
 		t.Fatal(err)
+	}
+	_, shared := workspaceMount(vol)
+	if got := ins.HostConfig.Annotations; !maps.Equal(got, shared) || vol.Mountpoint == "" {
+		t.Errorf("annotations %v do not mark %s as shared", got, vol.Mountpoint)
 	}
 	if vol.Labels[labelNode] != testNode || vol.Labels[labelKind] != "workspace" {
 		t.Errorf("workspace volume labels %v", vol.Labels)

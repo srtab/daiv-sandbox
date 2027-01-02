@@ -1,38 +1,12 @@
 package agent
 
 import (
-	"context"
-	"errors"
 	"io"
-	"log"
 	"net"
 	"time"
 
 	"github.com/srtab/daiv-sandbox/internal/wire"
 )
-
-func (a *Agent) acceptEgress(ctx context.Context, ln net.Listener) {
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				return
-			}
-			log.Printf("accept egress: %v", err)
-			pause(ctx)
-			continue
-		}
-		select {
-		case a.egressSlots <- struct{}{}:
-			go func() {
-				defer func() { <-a.egressSlots }()
-				a.forwardEgress(c)
-			}()
-		default:
-			c.Close()
-		}
-	}
-}
 
 func (a *Agent) forwardEgress(c net.Conn) {
 	defer c.Close()

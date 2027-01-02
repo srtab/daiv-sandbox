@@ -10,9 +10,10 @@ require (
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/hashicorp/yamux v0.1.2
 	github.com/klauspost/compress v1.21.0
-	github.com/quasilyte/go-ruleguard/dsl v0.3.22
+	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/ulikunitz/xz v0.5.18
 	go.uber.org/goleak v1.3.0
+	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
 require (
@@ -40,6 +41,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.12.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

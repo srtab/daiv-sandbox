@@ -17,9 +17,9 @@ const loopbackDialTimeout = 10 * time.Second
 // spliceLoopback joins a browser's stream for localhost:<port> to the same port inside the session's
 // sandbox; it never starts a stopped sandbox.
 func (m *Manager) spliceLoopback(ctx context.Context, id string, raw json.RawMessage, c net.Conn) {
-	var args wire.DialArgs
 	// A page reaching the sandbox's egress listener would pass as the sandbox's traffic and skip the browser rule.
-	if err := json.Unmarshal(raw, &args); err != nil || args.Port < 1 || args.Port > 65535 || args.Port == wire.EgressPort {
+	args, ok := dialArgs(raw)
+	if !ok {
 		refuse(c, args.Port)
 		return
 	}
@@ -33,6 +33,12 @@ func (m *Manager) spliceLoopback(ctx context.Context, id string, raw json.RawMes
 		return
 	}
 	wire.Splice(c, st)
+}
+
+// dialArgs refuses the egress listener's port: every container of a session has its own.
+func dialArgs(raw json.RawMessage) (args wire.DialArgs, ok bool) {
+	err := json.Unmarshal(raw, &args)
+	return args, err == nil && args.Port >= 1 && args.Port <= 65535 && args.Port != wire.EgressPort
 }
 
 func (m *Manager) dialSandbox(ctx context.Context, id string, port int) (*yamux.Stream, error) {

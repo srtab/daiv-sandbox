@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/textproto"
 	"strconv"
@@ -29,29 +28,6 @@ const (
 	socksCmdNotSupport = 7
 	socksAtypNotSupp   = 8
 )
-
-func (a *Agent) acceptSocks(ctx context.Context, ln net.Listener) {
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				return
-			}
-			log.Printf("accept socks: %v", err)
-			pause(ctx)
-			continue
-		}
-		select {
-		case a.egressSlots <- struct{}{}:
-			go func() {
-				defer func() { <-a.egressSlots }()
-				a.serveSocks(c)
-			}()
-		default:
-			c.Close()
-		}
-	}
-}
 
 func (a *Agent) serveSocks(conn net.Conn) {
 	defer conn.Close()
@@ -99,7 +75,7 @@ func (a *Agent) serveSocks(conn net.Conn) {
 		return
 	}
 	br := bufio.NewReader(st)
-	code, err := readConnectReply(br)
+	code, err := readReplyHead(br)
 	if err != nil || code != 200 {
 		socksReply(conn, socksNotAllowed)
 		return
@@ -135,8 +111,8 @@ func validDomain(host string) bool {
 	return true
 }
 
-// readConnectReply returns the proxy's CONNECT status code. Not http.ReadResponse: net/http would bloat the agent binary.
-func readConnectReply(br *bufio.Reader) (int, error) {
+// readReplyHead returns an HTTP reply's status code and leaves its body. Not http.ReadResponse: net/http would bloat the agent binary.
+func readReplyHead(br *bufio.Reader) (int, error) {
 	tp := textproto.NewReader(br)
 	line, err := tp.ReadLine()
 	if err != nil {
@@ -146,7 +122,7 @@ func readConnectReply(br *bufio.Reader) (int, error) {
 	codeText, _, _ := strings.Cut(rest, " ")
 	code, err := strconv.Atoi(codeText)
 	if err != nil || len(codeText) != 3 || !strings.HasPrefix(proto, "HTTP/1.") {
-		return 0, fmt.Errorf("malformed CONNECT reply %q", line)
+		return 0, fmt.Errorf("malformed HTTP reply %q", line)
 	}
 	if _, err := tp.ReadMIMEHeader(); err != nil {
 		return 0, err

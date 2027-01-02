@@ -115,7 +115,7 @@ func (m *Manager) checkOverrun(id, execID string) {
 
 // stopOverrun goes through Docker, as the agent has failed; when Docker fails too, it is tried again.
 func (m *Manager) stopOverrun(id, execID string) {
-	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout+m.cfg.StopTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout+2*m.cfg.StopTimeout)
 	defer cancel()
 	slog.Warn("the agent does not hold to a command's timeout; stopping its sandbox", obs.SessionKey, id, "exec", execID)
 	if err := m.Stop(ctx, id); err != nil && !errors.Is(err, ErrSessionNotFound) {

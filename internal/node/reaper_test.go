@@ -792,7 +792,7 @@ func TestDiscardOfGoneSandboxIsNotAnError(t *testing.T) {
 	if err := r.f.Remove(r.ctx, cid, true); err != nil {
 		t.Fatal(err)
 	}
-	r.m.discard(r.ctx, id, cid)
+	r.m.discard(r.ctx, id, cid, false)
 	if n := r.logs.count(slog.LevelError); n != 0 {
 		t.Fatalf("%d error logs for a sandbox that was already gone", n)
 	}
@@ -802,7 +802,7 @@ func TestDiscardLogsRealRemoveFailureAsError(t *testing.T) {
 	r := newReapRig(t)
 	id, cid := r.sandbox("node-a")
 	r.f.removeErr = map[string]error{cid: errors.New("boom")}
-	r.m.discard(r.ctx, id, cid)
+	r.m.discard(r.ctx, id, cid, false)
 	if n := r.logs.count(slog.LevelError); n != 1 {
 		t.Fatalf("%d error logs, want 1", n)
 	}

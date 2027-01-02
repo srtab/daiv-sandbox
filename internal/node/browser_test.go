@@ -520,12 +520,12 @@ func TestBrowserCapabilities(t *testing.T) {
 
 	t.Run("image present", func(t *testing.T) {
 		a := newAPI(t, withBrowser(testConfig()))
-		if got := caps(a); got != `{"browser":false}` {
+		if got := caps(a); got != `{"browser":false,"docker":false}` {
 			t.Fatalf("capabilities before the probe = %s", got)
 		}
 		a.f.set(func(f *fakeDriver) { f.images[testBrowserImage] = true })
 		a.m.ProbeBrowserImage(testCtx(t))
-		if got := caps(a); got != `{"browser":true}` || len(a.f.pulls) != 0 {
+		if got := caps(a); got != `{"browser":true,"docker":false}` || len(a.f.pulls) != 0 {
 			t.Fatalf("capabilities = %s after %d pulls", got, len(a.f.pulls))
 		}
 	})
@@ -534,7 +534,7 @@ func TestBrowserCapabilities(t *testing.T) {
 		a := newAPI(t, withBrowser(testConfig()))
 		a.f.set(func(f *fakeDriver) { f.pullErr = errors.New("registry down") })
 		a.m.ProbeBrowserImage(testCtx(t))
-		if got := caps(a); got != `{"browser":false}` || !slices.Equal(a.f.pulls, []string{testBrowserImage}) {
+		if got := caps(a); got != `{"browser":false,"docker":false}` || !slices.Equal(a.f.pulls, []string{testBrowserImage}) {
 			t.Fatalf("capabilities = %s after pulls %v", got, a.f.pulls)
 		}
 		id := a.createSession(api.StartSessionRequest{})

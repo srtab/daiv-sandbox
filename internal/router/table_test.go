@@ -29,11 +29,17 @@ func newTestTable(clock *fakeClock) *table {
 
 func announceTo(t *testing.T, tb *table, name string, sessions int, draining bool) {
 	t.Helper()
-	u, err := url.Parse("http://" + name + ":8000")
+	announceNode(t, tb, api.NodeAnnouncement{Name: name, Sessions: sessions, Draining: draining})
+}
+
+func announceNode(t *testing.T, tb *table, a api.NodeAnnouncement) {
+	t.Helper()
+	u, err := url.Parse("http://" + a.Name + ":8000")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tb.announce(api.NodeAnnouncement{Name: name, URL: u.String(), Sessions: sessions, Draining: draining}, u)
+	a.URL = u.String()
+	tb.announce(a, u)
 }
 
 func stateOf(tb *table, name string) string {
@@ -127,12 +133,12 @@ func TestTableAnnounceClearsReservations(t *testing.T) {
 	tb := newTestTable(clock)
 	announceTo(t, tb, "a", 0, false)
 	announceTo(t, tb, "b", 0, false)
-	tb.pick(true)
-	tb.pick(true)
-	tb.pick(true)
+	tb.pick(true, false)
+	tb.pick(true, false)
+	tb.pick(true, false)
 	announceTo(t, tb, "a", 0, false)
 	announceTo(t, tb, "b", 1, false)
-	if p, want := tb.pick(true), tb.nodes["a"].proxy; p != want {
+	if p, want := tb.pick(true, false), tb.nodes["a"].proxy; p != want {
 		t.Fatal("after the announce a (0) should beat b (1): reservations were not cleared")
 	}
 }
@@ -144,20 +150,21 @@ func TestTableTiesBreakByNameAndReserveSpreads(t *testing.T) {
 		announceTo(t, tb, name, 2, false)
 	}
 	for _, want := range []string{"a", "b", "c", "a"} {
-		if p := tb.pick(true); p != tb.nodes[want].proxy {
+		if p := tb.pick(true, false); p != tb.nodes[want].proxy {
 			t.Fatalf("want %s", want)
 		}
 	}
-	if p := tb.pick(false); p != tb.nodes["b"].proxy {
+	if p := tb.pick(false, false); p != tb.nodes["b"].proxy {
 		t.Fatal("pick without reserve must not change counts: want b (b and c tie at 3, a has 4)")
 	}
 }
 
-// Every batch of concurrent placements ends as placing one by one on the least loaded live node would.
+// Every batch of concurrent placements ends as placing one by one on the least loaded live node that can take them would.
 func TestPlacementModel(t *testing.T) {
 	type model struct {
 		sessions int
 		draining bool
+		docker   bool
 		seen     time.Time
 	}
 	for seed := range uint64(300) {
@@ -168,18 +175,18 @@ func TestPlacementModel(t *testing.T) {
 		for step := range 30 {
 			for range rng.IntN(3) {
 				name := string(rune('a' + rng.IntN(4)))
-				m := &model{rng.IntN(6), rng.IntN(5) == 0, clock.Now()}
+				m := &model{rng.IntN(6), rng.IntN(5) == 0, rng.IntN(2) == 0, clock.Now()}
 				nodes[name] = m
-				announceTo(t, tb, name, m.sessions, m.draining)
+				announceNode(t, tb, api.NodeAnnouncement{Name: name, Sessions: m.sessions, Draining: m.draining, Docker: m.docker})
 			}
 			clock.Advance(time.Duration(rng.IntN(8)) * time.Second)
-			batch := rng.IntN(12)
+			batch, docker := rng.IntN(12), rng.IntN(2) == 0
 			want := map[string]int{}
 			for range batch {
 				best := ""
 				for _, name := range slices.Sorted(maps.Keys(nodes)) {
 					n := nodes[name]
-					live := !n.draining && clock.Now().Sub(n.seen) <= liveIntervals*testInterval
+					live := !n.draining && (n.docker || !docker) && clock.Now().Sub(n.seen) <= liveIntervals*testInterval
 					if live && (best == "" || n.sessions < nodes[best].sessions) {
 						best = name
 					}
@@ -192,7 +199,7 @@ func TestPlacementModel(t *testing.T) {
 			placed := make([]*httputil.ReverseProxy, batch)
 			var wg sync.WaitGroup
 			for i := range placed {
-				wg.Go(func() { placed[i] = tb.pick(true) })
+				wg.Go(func() { placed[i] = tb.pick(true, docker) })
 			}
 			wg.Wait()
 			names := map[*httputil.ReverseProxy]string{nil: ""}
@@ -225,7 +232,7 @@ func TestTableConcurrentAnnouncePickList(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range 200 {
-				tb.pick(true)
+				tb.pick(true, false)
 				tb.proxyFor("n0")
 				tb.warmingUp()
 				tb.nextAnnounce()
