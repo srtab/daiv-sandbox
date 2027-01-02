@@ -34,6 +34,13 @@ func (f faultyDriver) Runtimes(ctx context.Context) ([]string, error) {
 	return f.d.Runtimes(ctx)
 }
 
+func (f faultyDriver) RuntimeCommand(ctx context.Context, name string) (string, []string, error) {
+	if err := f.fault("RuntimeCommand"); err != nil {
+		return "", nil, err
+	}
+	return f.d.RuntimeCommand(ctx, name)
+}
+
 func (f faultyDriver) DaemonName(ctx context.Context) (string, error) {
 	if err := f.fault("DaemonName"); err != nil {
 		return "", err
@@ -202,7 +209,49 @@ func (f faultyDriver) PullImage(ctx context.Context, ref string) error {
 	return f.d.PullImage(ctx, ref)
 }
 
-func (f faultyDriver) ListBrowsers(ctx context.Context, node string) ([]driver.BrowserRef, error) {
+func (f faultyDriver) CreateEngine(ctx context.Context, s driver.EngineSpec) (string, error) {
+	if err := f.fault("CreateEngine"); err != nil {
+		return "", err
+	}
+	return f.d.CreateEngine(ctx, s)
+}
+
+func (f faultyDriver) FindEngine(ctx context.Context, node, sessionID string) (driver.EngineState, error) {
+	if err := f.fault("FindEngine"); err != nil {
+		return driver.EngineState{}, err
+	}
+	return f.d.FindEngine(ctx, node, sessionID)
+}
+
+func (f faultyDriver) StartEngine(ctx context.Context, id string) error {
+	if err := f.fault("StartEngine"); err != nil {
+		return err
+	}
+	return f.d.StartEngine(ctx, id)
+}
+
+func (f faultyDriver) StopEngine(ctx context.Context, id string, timeout time.Duration) error {
+	if err := f.fault("StopEngine"); err != nil {
+		return err
+	}
+	return f.d.StopEngine(ctx, id, timeout)
+}
+
+func (f faultyDriver) RemoveEngine(ctx context.Context, id string) error {
+	if err := f.fault("RemoveEngine"); err != nil {
+		return err
+	}
+	return f.d.RemoveEngine(ctx, id)
+}
+
+func (f faultyDriver) ListEngines(ctx context.Context, node string) ([]driver.OwnedRef, error) {
+	if err := f.fault("ListEngines"); err != nil {
+		return nil, err
+	}
+	return f.d.ListEngines(ctx, node)
+}
+
+func (f faultyDriver) ListBrowsers(ctx context.Context, node string) ([]driver.OwnedRef, error) {
 	if err := f.fault("ListBrowsers"); err != nil {
 		return nil, err
 	}
@@ -297,10 +346,10 @@ func newFaultRig(t *testing.T) *faultRig {
 	t.Cleanup(func() { slog.SetDefault(prev); agentStartWait = wait })
 
 	stub, host, port := stubOn(t)
-	cfg := withBrowser(announceCfg(t, "r:"+port))
+	cfg := withEngine(withBrowser(announceCfg(t, "r:"+port)))
 	cfg.SessionGrace, cfg.MaxStopped, cfg.RunningMaxIdle = time.Hour, 10, time.Hour
 	f := newFakeDriver(t)
-	f.images[cfg.BrowserImage] = true
+	f.images[cfg.BrowserImage], f.images[cfg.EngineImage] = true, true
 	fault := &atomic.Pointer[driverFault]{}
 	d := faultyDriver{d: f, fault: func(method string) error { return fault.Load().of(method) }}
 	m := NewManager(cfg, d, openStore(t), nil)
@@ -323,7 +372,7 @@ func (r *faultRig) body(route api.Route) any {
 	case "/session/{id}/seed/":
 		return multipartForm(r.t, part{"repo_archive", tarOf(r.t, map[string]string{"f": "x"})})
 	case "/session/":
-		return map[string]any{"base_image": "alpine:latest"}
+		return map[string]any{"base_image": "alpine:latest", "docker": true}
 	}
 	if route.Method == http.MethodGet || route.Method == http.MethodDelete {
 		return nil
@@ -373,7 +422,7 @@ func TestAnyDriverFaultKeepsTheContract(t *testing.T) {
 			}
 			t.Run(kind+"/"+method, func(t *testing.T) {
 				r := newFaultRig(t)
-				ids := map[string]string{"running": r.createSession(api.StartSessionRequest{}), "stopped": r.createSession(api.StartSessionRequest{})}
+				ids := map[string]string{"running": r.createSession(api.StartSessionRequest{Docker: true}), "stopped": r.createSession(api.StartSessionRequest{Docker: true})}
 				browser := api.Route{Method: "POST", Path: "/session/{id}/browser/"}
 				r.expect(200, "POST", "/session/"+ids["running"]+"/browser/", r.body(browser))
 				r.expect(204, "DELETE", "/session/"+ids["stopped"]+"/", nil)

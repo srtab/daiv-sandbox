@@ -25,6 +25,7 @@ type nodeState struct {
 	reserved     int
 	version      string
 	draining     bool
+	docker       bool
 	lastSeen     time.Time
 	clockWarning string
 }
@@ -35,6 +36,7 @@ type nodeInfo struct {
 	Sessions int       `json:"sessions"`
 	Version  string    `json:"version"`
 	Draining bool      `json:"draining"`
+	Docker   bool      `json:"docker"`
 	State    string    `json:"state"`
 	LastSeen time.Time `json:"last_seen"`
 
@@ -73,7 +75,7 @@ func (t *table) announce(a api.NodeAnnouncement, u *url.URL) (changed bool) {
 	}
 	n.sessions, n.reserved = a.Sessions, 0
 	n.version, n.draining, n.clockWarning = a.Version, a.Draining, a.ClockWarning
-	n.lastSeen = t.now()
+	n.docker, n.lastSeen = a.Docker, t.now()
 	if t.firstSeen.IsZero() {
 		t.firstSeen = n.lastSeen
 	}
@@ -108,15 +110,15 @@ func (t *table) warmingUp() bool {
 }
 
 // pick returns the live node with the fewest sessions plus reservations, ties by name. With reserve the
-// placement is counted locally until the node's next announcement.
-func (t *table) pick(reserve bool) *httputil.ReverseProxy {
+// placement is counted locally until the node's next announcement; with docker only nodes that run engines count.
+func (t *table) pick(reserve, docker bool) *httputil.ReverseProxy {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.dropForgotten()
 	var best *nodeState
 	bestName := ""
 	for name, n := range t.nodes {
-		if t.state(n) != stateLive {
+		if t.state(n) != stateLive || docker && !n.docker {
 			continue
 		}
 		if best == nil || n.sessions+n.reserved < best.sessions+best.reserved ||
@@ -133,6 +135,19 @@ func (t *table) pick(reserve bool) *httputil.ReverseProxy {
 	return best.proxy
 }
 
+// knowsDocker reports whether a remembered node runs engines, even one that takes no sessions now.
+func (t *table) knowsDocker() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.dropForgotten()
+	for _, n := range t.nodes {
+		if n.docker {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *table) list() []nodeInfo {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -140,7 +155,7 @@ func (t *table) list() []nodeInfo {
 	out := make([]nodeInfo, 0, len(t.nodes))
 	for name, n := range t.nodes {
 		out = append(out, nodeInfo{
-			Name: name, URL: n.url.String(), Sessions: n.sessions, Version: n.version, Draining: n.draining,
+			Name: name, URL: n.url.String(), Sessions: n.sessions, Version: n.version, Draining: n.draining, Docker: n.docker,
 			State: t.state(n), LastSeen: n.lastSeen, ClockWarning: n.clockWarning,
 		})
 	}

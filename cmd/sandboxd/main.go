@@ -130,6 +130,23 @@ func run(cfg node.Config) error {
 	if runtimeWarning != "" {
 		slog.Warn("runtime warning", "detail", runtimeWarning)
 	}
+	if cfg.EngineRuntime != "" {
+		command, args, err := d.RuntimeCommand(ctx, cfg.EngineRuntime)
+		if err != nil {
+			return err
+		}
+		warning, err := node.CheckEngineRuntime(cfg.EngineRuntime, command, args)
+		if err != nil {
+			return err
+		}
+		if err := d.CheckEngineDaemon(ctx); err != nil {
+			return err
+		}
+		if warning != "" {
+			slog.Warn("engine runtime warning", "detail", warning)
+		}
+		slog.Info("docker engines enabled", "runtime", cfg.EngineRuntime, "image", cfg.EngineImage)
+	}
 	cfg.Clocksource, cfg.ClockWarning = node.CheckClock(cfg.Runtime)
 	if cfg.ClockWarning != "" {
 		slog.Warn("clock warning", "detail", cfg.ClockWarning)
@@ -147,6 +164,9 @@ func run(cfg node.Config) error {
 	}
 	m := node.NewManager(cfg, d, store, proxy)
 	obs.Go("probe browser image", func() { m.ProbeBrowserImage(ctx) })
+	if m.EngineAvailable() {
+		obs.Go("pull engine image", func() { m.PullEngineImage(ctx) })
+	}
 	startReaper(ctx, cfg, m)
 	var announcer *node.Announcer
 	if len(cfg.Routers) > 0 {

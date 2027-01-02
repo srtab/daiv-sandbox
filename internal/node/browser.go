@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -160,13 +159,8 @@ func (m *Manager) createBrowser(ctx context.Context, id string, req api.BrowserS
 		MemoryBytes: req.MemoryBytes, NanoCPUs: nanoCPUs(req.Cpus), PidsLimit: m.browserPidsLimit(req.MemoryBytes),
 		InitFiles: []driver.InitFile{{Path: agentRunDir, Dir: true, Mode: 0o700, UID: browserUID, GID: browserUID}},
 	}
-	if m.cfg.AgentDelivery == DeliveryVolume {
-		spec.AgentVolume = m.cfg.AgentVolume
-	} else {
-		spec.InitFiles = append(spec.InitFiles,
-			driver.InitFile{Path: driver.BrowserAgentDir, Dir: true, Mode: 0o755},
-			driver.InitFile{Path: driver.BrowserAgentPath, Mode: 0o555, Content: m.cfg.AgentBinary})
-	}
+	volume, files := m.ownedAgent(driver.BrowserAgentDir, driver.BrowserAgentPath)
+	spec.AgentVolume, spec.InitFiles = volume, append(spec.InitFiles, files...)
 	bid, err := m.d.CreateBrowser(ctx, spec)
 	if errors.Is(err, driver.ErrImageUnavailable) {
 		slog.Warn("creating the browser failed: image unavailable", obs.SessionKey, id, "error", err)
@@ -241,15 +235,12 @@ func (m *Manager) ensureExtension(ctx context.Context, bid, digest string, archi
 }
 
 func (m *Manager) stageCA(ctx context.Context, id, bid string) (bool, error) {
-	if m.store == nil || m.cfg.CACertFile == "" {
+	if m.cfg.CACertFile == "" || !m.hasEgress(id) {
 		return false, nil
 	}
-	if _, ok := m.store.Get(id); !ok {
-		return false, nil
-	}
-	pem, err := os.ReadFile(m.cfg.CACertFile)
+	pem, err := m.egressCA()
 	if err != nil {
-		return false, fmt.Errorf("node: egress CA: %w", err)
+		return false, err
 	}
 	return true, m.d.CopyFiles(ctx, bid, []driver.InitFile{
 		{Path: browserCADir, Dir: true, Mode: 0o755, UID: browserUID, GID: browserUID},

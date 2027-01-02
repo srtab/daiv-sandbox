@@ -13,6 +13,11 @@ const (
 
 	BrowserAgentDir  = "/opt/daiv-agent"
 	BrowserAgentPath = BrowserAgentDir + "/daiv-agent"
+
+	// Containers of the engine reach the egress listener at its default bridge's address, from any network.
+	EngineBridge       = "172.17.0.1/16"
+	EngineEgressListen = "0.0.0.0:3128"
+	EngineEgressURL    = "http://172.17.0.1:3128"
 )
 
 var (
@@ -24,6 +29,7 @@ var (
 
 type Driver interface {
 	Runtimes(ctx context.Context) ([]string, error)
+	RuntimeCommand(ctx context.Context, name string) (path string, args []string, err error)
 	DaemonName(ctx context.Context) (string, error)
 	ListNodeServices(ctx context.Context) ([]NodeService, error)
 	EnsureAgent(ctx context.Context, version string, binaries map[string][]byte) (volume string, err error)
@@ -50,7 +56,14 @@ type Driver interface {
 	ImagePresent(ctx context.Context, ref string) (bool, error)
 	PullImage(ctx context.Context, ref string) error
 
-	ListBrowsers(ctx context.Context, node string) ([]BrowserRef, error)
+	CreateEngine(ctx context.Context, s EngineSpec) (containerID string, err error)
+	FindEngine(ctx context.Context, node, sessionID string) (EngineState, error)
+	StartEngine(ctx context.Context, id string) error
+	StopEngine(ctx context.Context, id string, timeout time.Duration) error
+	RemoveEngine(ctx context.Context, id string) error
+	ListEngines(ctx context.Context, node string) ([]OwnedRef, error)
+
+	ListBrowsers(ctx context.Context, node string) ([]OwnedRef, error)
 	ListWorkspaces(ctx context.Context, node string) ([]Workspace, error)
 	RemoveWorkspace(ctx context.Context, name string) error
 
@@ -70,8 +83,25 @@ type NodeService struct {
 	Started        time.Time
 }
 
-type BrowserRef struct {
+// OwnedRef is a session's browser or engine.
+type OwnedRef struct {
 	ID, SessionID string
+}
+
+type EngineSpec struct {
+	Image, Node, Runtime, SessionID string
+	Workspace                       string
+	MemoryBytes, NanoCPUs           int64
+	PidsLimit                       int64
+	Env                             map[string]string
+	AgentVolume                     string // "" = no agent volume
+	InitFiles                       []InitFile
+}
+
+type EngineState struct {
+	ID                 string
+	Running, OOMKilled bool
+	WorkspaceShared    bool // false: its runtime may cache the workspace as if nothing else changed it
 }
 
 type Workspace struct {
@@ -101,6 +131,7 @@ type SandboxSpec struct {
 	AgentVolume                string // "" = no agent volume
 	InitFiles                  []InitFile
 	PruneDirs                  []string // nil = the agent's default list
+	Docker                     bool     // the session has a Docker engine
 }
 
 type InitFile struct {
@@ -115,6 +146,7 @@ type InitFile struct {
 type State struct {
 	ID, Node        string
 	Running, Paused bool
+	Docker          bool      // only Inspect fills it
 	FinishedAt      time.Time // zero when unknown; only Inspect fills it
 	Created         time.Time // zero when unknown
 	Workspace       string

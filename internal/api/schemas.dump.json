@@ -1217,6 +1217,12 @@
         "description": "Whether the service can run a browser beside a session.",
         "title": "Browser",
         "type": "boolean"
+      },
+      "docker": {
+        "default": false,
+        "description": "Whether the service can run a Docker engine beside a session.",
+        "title": "Docker",
+        "type": "boolean"
       }
     },
     "title": "SandboxCapabilities",
@@ -1351,6 +1357,12 @@
         "default": null,
         "description": "CPUs to be used for the sandbox.",
         "title": "Cpus"
+      },
+      "docker": {
+        "default": false,
+        "description": "Run a Docker engine beside the session, which the sandbox reaches through DOCKER_HOST. Immutable for the session's life.",
+        "title": "Docker",
+        "type": "boolean"
       },
       "egress": {
         "anyOf": [

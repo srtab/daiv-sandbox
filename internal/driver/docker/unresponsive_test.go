@@ -18,27 +18,28 @@ import (
 	"github.com/srtab/daiv-sandbox/internal/driver"
 )
 
-// A paused daemon accepts connections and never answers.
-func unresponsiveDaemon(t *testing.T) *client.Client {
+// fakeDaemon ends its requests' contexts with the test, so a handler can block on them.
+func fakeDaemon(t *testing.T, version client.Opt, h http.HandlerFunc) *client.Client {
 	t.Helper()
 	sock := filepath.Join(t.TempDir(), "docker.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := make(chan struct{})
-	srv := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })}
+	srv := &http.Server{Handler: h, BaseContext: func(net.Listener) context.Context { return t.Context() }}
 	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() {
-		close(release)
-		srv.Close()
-	})
-	c, err := client.NewClientWithOpts(client.WithHost("unix://"+sock), client.WithAPIVersionNegotiation())
+	t.Cleanup(func() { srv.Close() })
+	c, err := client.NewClientWithOpts(client.WithHost("unix://"+sock), version)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
 	return c
+}
+
+// A paused daemon accepts connections and never answers.
+func unresponsiveDaemon(t *testing.T) *client.Client {
+	return fakeDaemon(t, client.WithAPIVersionNegotiation(), func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 }
 
 // callerBounded names the methods that run as long as their caller's context allows, with the reason.
@@ -50,13 +51,14 @@ var callerBounded = map[string]string{
 }
 
 // startupOnly names the methods whose failure stops sandboxd, so nothing tells their errors apart.
-var startupOnly = map[string]bool{"Runtimes": true, "DaemonName": true, "SelfImage": true, "SelfNetworks": true}
+var startupOnly = map[string]bool{"Runtimes": true, "RuntimeCommand": true, "DaemonName": true, "SelfImage": true, "SelfNetworks": true}
 
 // driverCalls calls every driver.Driver method; returnsInTime fails when one is missing.
 func driverCalls(d *Driver, image string) map[string]func(context.Context) error {
 	files := []driver.InitFile{{Path: "/f", Mode: 0o644, Content: []byte("x")}}
 	return map[string]func(context.Context) error{
 		"Runtimes":         func(ctx context.Context) error { _, err := d.Runtimes(ctx); return err },
+		"RuntimeCommand":   func(ctx context.Context) error { _, _, err := d.RuntimeCommand(ctx, "runsc"); return err },
 		"DaemonName":       func(ctx context.Context) error { _, err := d.DaemonName(ctx); return err },
 		"ListNodeServices": func(ctx context.Context) error { _, err := d.ListNodeServices(ctx); return err },
 		"EnsureAgent": func(ctx context.Context) error {
@@ -92,10 +94,19 @@ func driverCalls(d *Driver, image string) map[string]func(context.Context) error
 			_, _, _, err := d.ExecAs(ctx, "brw", "browser", []string{"true"})
 			return err
 		},
-		"CopyFiles":       func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
-		"PathExists":      func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
-		"ImagePresent":    func(ctx context.Context) error { _, err := d.ImagePresent(ctx, "hang"); return err },
-		"PullImage":       func(ctx context.Context) error { return d.PullImage(ctx, image) },
+		"CopyFiles":    func(ctx context.Context) error { return d.CopyFiles(ctx, "sbx", files) },
+		"PathExists":   func(ctx context.Context) error { _, err := d.PathExists(ctx, "sbx", "/x"); return err },
+		"ImagePresent": func(ctx context.Context) error { _, err := d.ImagePresent(ctx, "hang"); return err },
+		"PullImage":    func(ctx context.Context) error { return d.PullImage(ctx, image) },
+		"CreateEngine": func(ctx context.Context) error {
+			_, err := d.CreateEngine(ctx, driver.EngineSpec{Image: image, Runtime: "runsc", Workspace: "ws"})
+			return err
+		},
+		"FindEngine":      func(ctx context.Context) error { _, err := d.FindEngine(ctx, "node-a", "s"); return err },
+		"StartEngine":     func(ctx context.Context) error { return d.StartEngine(ctx, "eng") },
+		"StopEngine":      func(ctx context.Context) error { return d.StopEngine(ctx, "eng", time.Second) },
+		"RemoveEngine":    func(ctx context.Context) error { return d.RemoveEngine(ctx, "eng") },
+		"ListEngines":     func(ctx context.Context) error { _, err := d.ListEngines(ctx, "node-a"); return err },
 		"ListBrowsers":    func(ctx context.Context) error { _, err := d.ListBrowsers(ctx, "node-a"); return err },
 		"ListWorkspaces":  func(ctx context.Context) error { _, err := d.ListWorkspaces(ctx, "node-a"); return err },
 		"RemoveWorkspace": func(ctx context.Context) error { return d.RemoveWorkspace(ctx, "ws") },
@@ -180,15 +191,7 @@ func TestEveryDriverErrorIsClassified(t *testing.T) {
 }
 
 func pullDaemon(t *testing.T, delay time.Duration) *client.Client {
-	t.Helper()
-	sock := filepath.Join(t.TempDir(), "docker.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	return fakeDaemon(t, client.WithVersion("1.45"), func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/images/create") {
 			http.NotFound(w, r)
 			return
@@ -196,22 +199,24 @@ func pullDaemon(t *testing.T, delay time.Duration) *client.Client {
 		select {
 		case <-time.After(delay):
 			_, _ = w.Write([]byte(`{"status":"done"}`))
-		case <-done:
 		case <-r.Context().Done():
 		}
 	})
-	srv := &http.Server{Handler: mux}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() {
-		close(done)
-		srv.Close()
-	})
-	c, err := client.NewClientWithOpts(client.WithHost("unix://"+sock), client.WithVersion("1.45"))
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestCheckEngineDaemon(t *testing.T) {
+	for version, ok := range map[string]bool{"1.42": false, "1.43": true, "1.52": true} {
+		c := fakeDaemon(t, client.WithAPIVersionNegotiation(), func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Api-Version", version)
+		})
+		if err := (&Driver{c: c}).CheckEngineDaemon(context.Background()); (err == nil) != ok {
+			t.Errorf("API %s: %v", version, err)
+		}
 	}
-	t.Cleanup(func() { c.Close() })
-	return c
+	d := &Driver{c: unresponsiveDaemon(t), callTimeout: 100 * time.Millisecond}
+	if err := d.CheckEngineDaemon(context.Background()); err == nil {
+		t.Error("accepted a daemon that never answers")
+	}
 }
 
 func TestPullUsesPullTimeout(t *testing.T) {
@@ -235,14 +240,7 @@ func TestPullTimesOut(t *testing.T) {
 
 // probeThenHangDaemon answers the inspect calls a method makes first, then hangs every other request.
 func probeThenHangDaemon(t *testing.T) *client.Client {
-	t.Helper()
-	sock := filepath.Join(t.TempDir(), "docker.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	release := make(chan struct{})
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return fakeDaemon(t, client.WithVersion("1.45"), func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		switch {
 		case strings.Contains(p, "/hang/"):
@@ -252,6 +250,9 @@ func probeThenHangDaemon(t *testing.T) *client.Client {
 			if strings.Contains(p, "/containers/brw") {
 				kind = kindBrowser
 			}
+			if strings.Contains(p, "/containers/eng") {
+				kind = kindEngine
+			}
 			if strings.Contains(p, "/containers/dlr") {
 				kind = kindDialer
 			}
@@ -259,23 +260,9 @@ func probeThenHangDaemon(t *testing.T) *client.Client {
 		case strings.Contains(p, "/images/") && strings.HasSuffix(p, "/json"):
 			_, _ = w.Write([]byte(`{"Id":"sha256:abc"}`))
 		default:
-			select {
-			case <-release:
-			case <-r.Context().Done():
-			}
+			<-r.Context().Done()
 		}
-	})}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() {
-		close(release)
-		srv.Close()
 	})
-	c, err := client.NewClientWithOpts(client.WithHost("unix://"+sock), client.WithVersion("1.45"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { c.Close() })
-	return c
 }
 
 func TestHungDockerCallIsBoundedByCallTimeout(t *testing.T) {

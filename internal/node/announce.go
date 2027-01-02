@@ -80,7 +80,7 @@ func (a *Announcer) announce(ctx context.Context, forceDrain bool) {
 	sessions, counted := a.sessionCount(ctx)
 	body, err := json.Marshal(api.NodeAnnouncement{
 		Name: a.cfg.Node, URL: advertise, Sessions: sessions, Version: obs.Version,
-		Draining: forceDrain || !counted || a.m.Draining(), ClockWarning: a.cfg.ClockWarning,
+		Draining: forceDrain || !counted || a.m.Draining(), Docker: a.m.EngineAvailable(), ClockWarning: a.cfg.ClockWarning,
 	})
 	if err != nil {
 		slog.Warn("announce skipped: encoding failed", "error", err)

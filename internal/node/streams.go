@@ -13,13 +13,14 @@ import (
 
 	"github.com/hashicorp/yamux"
 
+	"github.com/srtab/daiv-sandbox/internal/agent"
 	"github.com/srtab/daiv-sandbox/internal/driver"
 	"github.com/srtab/daiv-sandbox/internal/obs"
 	"github.com/srtab/daiv-sandbox/internal/wire"
 )
 
 const (
-	maxAgentStreams     = 256
+	maxAgentStreams     = agent.MaxStreams + 64 // the agent reuses a slot before the node has freed it
 	maxLinkStreams      = 2 * maxAgentStreams
 	maxEgressHeader     = 4 << 10
 	egressHeaderTimeout = 10 * time.Second
@@ -114,10 +115,21 @@ func egressOnly(serve func(context.Context, net.Conn)) streamServer {
 }
 
 func (m *Manager) sandboxStreams(id string) streamServer {
-	if m.proxy == nil {
-		return nil
+	return func(ctx context.Context, req wire.Request, c net.Conn) {
+		//exhaustive:ignore
+		switch req.Op {
+		case wire.OpEgress:
+			m.serveEgress(ctx, id, c)
+		case wire.OpDocker, wire.OpDockerPorts, wire.OpDockerDial:
+			m.spliceEngine(ctx, id, req, c)
+		}
 	}
-	return egressOnly(func(ctx context.Context, c net.Conn) { m.proxy.ServeConn(ctx, id, c) })
+}
+
+func (m *Manager) serveEgress(ctx context.Context, id string, c net.Conn) {
+	if m.proxy != nil {
+		m.proxy.ServeConn(ctx, id, c)
+	}
 }
 
 func (m *Manager) browserStreams(id string) streamServer {
@@ -156,22 +168,25 @@ type slot struct {
 
 // repeatable must name every op (the exhaustive linter checks it): a false one is never sent twice.
 var repeatable = map[wire.Op]bool{
-	wire.OpPing:      true,
-	wire.OpExecStart: false,
-	wire.OpExecGet:   true,
-	wire.OpExecKill:  false,
-	wire.OpFsLs:      true,
-	wire.OpFsRead:    true,
-	wire.OpFsGrep:    true,
-	wire.OpFsGlob:    true,
-	wire.OpFsWrite:   false,
-	wire.OpFsEdit:    false,
-	wire.OpFsDelete:  false,
-	wire.OpSeed:      false,
-	wire.OpSeedDone:  false,
-	wire.OpEgress:    false,
-	wire.OpDial:      false,
-	wire.OpLoopback:  false,
+	wire.OpPing:        true,
+	wire.OpExecStart:   false,
+	wire.OpExecGet:     true,
+	wire.OpExecKill:    false,
+	wire.OpFsLs:        true,
+	wire.OpFsRead:      true,
+	wire.OpFsGrep:      true,
+	wire.OpFsGlob:      true,
+	wire.OpFsWrite:     false,
+	wire.OpFsEdit:      false,
+	wire.OpFsDelete:    false,
+	wire.OpSeed:        false,
+	wire.OpSeedDone:    false,
+	wire.OpEgress:      false,
+	wire.OpDial:        false,
+	wire.OpLoopback:    false,
+	wire.OpDocker:      false,
+	wire.OpDockerPorts: false,
+	wire.OpDockerDial:  false,
 }
 
 // do runs call on the session's link. When the link breaks, the call is retried once on a fresh

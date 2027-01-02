@@ -15,13 +15,14 @@ import (
 )
 
 // ReapResult counts what each step of a sweep removed.
-type ReapResult struct{ Stopped, Capped, Idle, Browsers, Volumes, Policies int }
+type ReapResult struct{ Stopped, Capped, Idle, Browsers, Engines, Volumes, Policies int }
 
-// sweep is one sweep's view of the node. Policies, activity and browsers are read before the
+// sweep is one sweep's view of the node. Policies, activity, browsers and engines are read before the
 // sandboxes: each is created only once its sandbox exists, so a session created meanwhile keeps them.
 type sweep struct {
 	policies, known  []string
-	browsers         []driver.BrowserRef
+	browsers         []driver.OwnedRef
+	engines          []driver.OwnedRef
 	workspaces       []driver.Workspace
 	live, used       map[string]bool
 	running, stopped []string
@@ -61,7 +62,7 @@ func logSweep(r ReapResult) {
 		return
 	}
 	slog.Info("reaper: sweep done", "stopped", r.Stopped, "capped", r.Capped, "idle", r.Idle,
-		"browsers", r.Browsers, "volumes", r.Volumes, "policies", r.Policies)
+		"browsers", r.Browsers, "engines", r.Engines, "volumes", r.Volumes, "policies", r.Policies)
 }
 
 // reapFailed logs a failed step as an Error, or as Debug once ctx is done: a sweep cut short by
@@ -87,7 +88,9 @@ func (m *Manager) Reap(ctx context.Context) ReapResult {
 	r.Stopped, kept = m.reapPastGrace(ctx, now, m.finishTimes(ctx, s.stopped))
 	r.Capped = m.reapOverCap(ctx, kept)
 	r.Idle = m.reapIdle(ctx, now, s.running)
-	r.Browsers = m.reapOrphanBrowsers(ctx, s)
+	r.Browsers = m.reapOrphans(ctx, s, "browser", s.browsers, browserKey, m.d.RemoveBrowser)
+	// Before the volumes: an engine mounts its session's workspace.
+	r.Engines = m.reapOrphans(ctx, s, "engine", s.engines, engineKey, m.d.RemoveEngine)
 	r.Volumes = m.reapOrphanVolumes(ctx, now, s)
 	r.Policies = m.reapOrphanPolicies(s)
 	for _, id := range s.known {
@@ -107,6 +110,9 @@ func (m *Manager) survey(ctx context.Context) (s sweep, err error) {
 	m.mu.Unlock()
 	if s.browsers, err = m.d.ListBrowsers(ctx, m.cfg.Node); err != nil {
 		return s, fmt.Errorf("browsers: %w", err)
+	}
+	if s.engines, err = m.d.ListEngines(ctx, m.cfg.Node); err != nil {
+		return s, fmt.Errorf("engines: %w", err)
 	}
 	if s.workspaces, err = m.d.ListWorkspaces(ctx, m.cfg.Node); err != nil {
 		return s, fmt.Errorf("workspaces: %w", err)
@@ -204,17 +210,18 @@ func (m *Manager) idle(id string, now time.Time) bool {
 	return ok && !m.hasTunnels(id) && now.Sub(last) >= m.cfg.RunningMaxIdle
 }
 
-func (m *Manager) reapOrphanBrowsers(ctx context.Context, s sweep) (n int) {
-	for _, b := range s.browsers {
-		if s.live[b.SessionID] {
+func (m *Manager) reapOrphans(ctx context.Context, s sweep, kind string, refs []driver.OwnedRef,
+	key func(string) string, remove func(context.Context, string) error) (n int) {
+	for _, r := range refs {
+		if s.live[r.SessionID] {
 			continue
 		}
-		m.forget(browserKey(b.SessionID))
-		if err := m.d.RemoveBrowser(ctx, b.ID); err != nil && !errors.Is(err, driver.ErrNotFound) {
-			reapFailed(ctx, "reaper: removing an orphan browser failed", obs.SessionKey, b.SessionID, "error", err)
+		m.forget(key(r.SessionID))
+		if err := remove(ctx, r.ID); err != nil && !errors.Is(err, driver.ErrNotFound) {
+			reapFailed(ctx, "reaper: removing an orphan "+kind+" failed", obs.SessionKey, r.SessionID, "error", err)
 			continue
 		}
-		slog.Info("reaper: removed", obs.SessionKey, b.SessionID, "reason", "orphan browser")
+		slog.Info("reaper: removed", obs.SessionKey, r.SessionID, "reason", "orphan "+kind)
 		n++
 	}
 	return n
